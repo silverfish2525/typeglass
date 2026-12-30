@@ -34,6 +34,27 @@ type ValidThreads<Count extends number> =
         ? Rejected<"Pool threads must be a nonnegative integer">
         : unknown;
 
+/** The parts of a standard `AbortSignal` that a job uses. */
+export interface AbortSignalLike {
+  readonly aborted: boolean;
+  readonly reason: unknown;
+  readonly addEventListener: (type: "abort", listener: () => void) => void;
+  readonly removeEventListener: (type: "abort", listener: () => void) => void;
+}
+
+export interface JobOptions {
+  /**
+   * An `AbortSignal` that cancels the job; an aborted job rejects with `signal.reason`, as `fetch`
+   * does. An already aborted signal rejects before the input is split or a worker starts, including
+   * small jobs on the calling thread, which cannot stop once started. Aborting a running job
+   * rejects at once, drops waiting parts, and ignores a reply from a part already in a worker; that
+   * part finishes in the background without terminating the worker, and other jobs are unaffected.
+   * The listener is removed whenever the job settles. An already aborted signal wins over a closed
+   * or failed pool; otherwise a closed or failed pool rejects as before.
+   */
+  readonly signal?: AbortSignalLike | undefined;
+}
+
 export interface PoolOptions<Count extends number = number> {
   readonly threads?: Count;
   readonly createWorker?: () => PoolWorker;
@@ -71,25 +92,47 @@ type NearestHit<S> = readonly [TreePoint<S>, TreeValue<S>, number];
 type Hit = readonly [readonly number[], unknown, number];
 
 interface AllDistances {
-  <S extends AnyGraph>(graph: S, weight?: undefined): Promise<PoolDistanceTable<S, false>>;
-  <S extends AnyGraph>(graph: S, weight: WeightOf<S>): Promise<PoolDistanceTable<S, true>>;
-  <S extends AnyGraph>(graph: S, weight: WeightOf<S> | undefined): Promise<PoolDistanceTable<S>>;
+  /** Find shortest distances from every vertex; `options.signal` cancels the job, see `JobOptions`. */
+  <S extends AnyGraph>(
+    graph: S,
+    weight?: undefined,
+    options?: JobOptions
+  ): Promise<PoolDistanceTable<S, false>>;
+  /** Find weighted shortest distances from every vertex; `options.signal` cancels the job. */
+  <S extends AnyGraph>(
+    graph: S,
+    weight: WeightOf<S>,
+    options?: JobOptions
+  ): Promise<PoolDistanceTable<S, true>>;
+  <S extends AnyGraph>(
+    graph: S,
+    weight: WeightOf<S> | undefined,
+    options?: JobOptions
+  ): Promise<PoolDistanceTable<S>>;
+  /** Find shortest distances from every vertex with an options object as the second argument. */
+  <S extends AnyGraph>(graph: S, options: JobOptions): Promise<PoolDistanceTable<S, false>>;
 }
 
 export interface ParallelPool {
+  /** Multiply two matrices. Pass `signal` in `options` to cancel the job; see `JobOptions`. */
   readonly multiply: <S extends Matrix, Other extends Matrix>(
     left: S,
-    right: Other & MultiplyPairGuard<S, Other>
+    right: Other & MultiplyPairGuard<S, Other>,
+    options?: JobOptions
   ) => Promise<MatrixMultiply<S, Other>>;
   readonly allDistances: AllDistances;
+  /** Find every word of a matcher in texts. Pass `signal` in `options` to cancel the job; see `JobOptions`. */
   readonly findWords: <S extends WordMatcher>(
     matcher: S,
-    texts: readonly string[]
+    texts: readonly string[],
+    options?: JobOptions
   ) => Promise<readonly (readonly WordMatch<WordOf<S>>[])[]>;
+  /** Answer nearest-point queries on a k-d tree. Pass `signal` in `options` to cancel the job; see `JobOptions`. */
   readonly nearest: <S extends KdTree<readonly number[], unknown>>(
     tree: S,
     points: readonly TreePoint<S>[],
-    count: number
+    count: number,
+    options?: JobOptions
   ) => Promise<readonly (readonly NearestHit<S>[])[]>;
   readonly close: () => void;
   readonly [Symbol.dispose]: () => void;
@@ -148,6 +191,15 @@ const defaultWorker = (): PoolWorker => {
 const errorOf = (value: unknown): Error =>
   value instanceof Error ? value : new Error(describeError(value));
 
+const noop = (): void => undefined;
+
+// oxlint-disable-next-line only-throw-error -- An abort signal's reason may be any value.
+const throwIfAborted = (signal: AbortSignalLike | undefined): void => {
+  if (signal?.aborted === true) {
+    throw signal.reason;
+  }
+};
+
 interface PartTask {
   readonly id: number;
   readonly index: number;
@@ -162,7 +214,8 @@ interface OpenJob {
   readonly parts: readonly FrameData[];
   readonly tasks: PartTask[];
   readonly replies: (FrameData | null)[];
-  readonly fail: (error: Error) => void;
+  // oxlint-disable-next-line anti-slop/no-unknown-parameters -- An abort signal's reason may be any value.
+  readonly fail: (reason: unknown) => void;
   readonly finish: () => void;
   done: boolean;
   received: number;
@@ -393,8 +446,11 @@ class Pool implements ParallelPool {
     kind: string,
     split: (input: Input, parts: number) => Split,
     join: (input: Input, replies: readonly FrameData[]) => Result,
-    input: Input
+    input: Input,
+    options?: JobOptions
   ): Promise<Result> {
+    const signal = options?.signal;
+
     if (this.#closed) {
       throw new Error("Parallel pool is closed");
     }
@@ -404,10 +460,14 @@ class Pool implements ParallelPool {
     }
 
     const { shared, parts } = split(input, this.#threads * 2);
+
+    throwIfAborted(options?.signal);
+
     const { promise, resolve, reject } = Promise.withResolvers<Result>();
     const replies: (FrameData | null)[] = parts.map(() => null);
     const jobId = this.#nextJobId;
     this.#nextJobId += 1;
+    let detach = noop;
 
     const open: OpenJob = {
       id: jobId,
@@ -418,12 +478,13 @@ class Pool implements ParallelPool {
       replies,
       done: false,
       received: 0,
-      fail: (error) => {
+      fail: (reason) => {
         if (open.done) {
           return;
         }
 
         open.done = true;
+        detach();
 
         for (const task of open.tasks) {
           this.#openParts.delete(task.id);
@@ -434,10 +495,11 @@ class Pool implements ParallelPool {
           }
         }
 
-        reject(error);
+        reject(reason);
       },
       finish: () => {
         open.done = true;
+        detach();
 
         try {
           const ordered = replies.map((reply) => {
@@ -469,6 +531,18 @@ class Pool implements ParallelPool {
       this.#queue.push(task);
     }
 
+    if (signal !== undefined) {
+      const onAbort = (): void => {
+        open.fail(signal.reason);
+      };
+
+      detach = (): void => {
+        signal.removeEventListener("abort", onAbort);
+      };
+
+      signal.addEventListener("abort", onAbort);
+    }
+
     if (this.#workers === null) {
       try {
         this.#startWorkers();
@@ -486,10 +560,13 @@ class Pool implements ParallelPool {
 
   multiply<S extends Matrix, Other extends Matrix>(
     left: S,
-    right: Other & MultiplyPairGuard<S, Other>
+    right: Other & MultiplyPairGuard<S, Other>,
+    options?: JobOptions
   ): Promise<MatrixMultiply<S, Other>>;
   // oxlint-disable-next-line oxc/no-async-await -- The pool API returns promises settled by worker messages.
-  async multiply(left: Matrix, right: Matrix): Promise<Matrix> {
+  async multiply(left: Matrix, right: Matrix, options?: JobOptions): Promise<Matrix> {
+    throwIfAborted(options?.signal);
+
     const { rows } = left;
     const inner = left.cols;
     const { cols } = right;
@@ -498,26 +575,41 @@ class Pool implements ParallelPool {
       return left.multiply(right);
     }
 
-    return await this.#run("matrix", matrixJob.split, matrixJob.join, { left, right });
+    return await this.#run("matrix", matrixJob.split, matrixJob.join, { left, right }, options);
   }
 
   allDistances<S extends AnyGraph>(
     graph: S,
-    weight?: undefined
+    weight?: undefined,
+    options?: JobOptions
   ): Promise<PoolDistanceTable<S, false>>;
   allDistances<S extends AnyGraph>(
     graph: S,
-    weight: WeightOf<S>
+    weight: WeightOf<S>,
+    options?: JobOptions
   ): Promise<PoolDistanceTable<S, true>>;
   allDistances<S extends AnyGraph>(
     graph: S,
-    weight: WeightOf<S> | undefined
+    weight: WeightOf<S> | undefined,
+    options?: JobOptions
   ): Promise<PoolDistanceTable<S>>;
+  allDistances<S extends AnyGraph>(
+    graph: S,
+    options: JobOptions
+  ): Promise<PoolDistanceTable<S, false>>;
   // oxlint-disable-next-line oxc/no-async-await -- The pool API returns promises settled by worker messages.
   async allDistances(
     graph: AnyGraph,
-    weight?: (from: string, to: string) => number
+    weightOrOptions?: ((from: string, to: string) => number) | JobOptions,
+    maybeOptions?: JobOptions
   ): Promise<PoolDistanceTable> {
+    const weight = typeof weightOrOptions === "function" ? weightOrOptions : undefined;
+
+    const options =
+      typeof weightOrOptions === "function" ? maybeOptions : (maybeOptions ?? weightOrOptions);
+
+    throwIfAborted(options?.signal);
+
     const names = graph.vertices();
     const count = names.length;
     let edges = 0;
@@ -530,18 +622,22 @@ class Pool implements ParallelPool {
       return syncAllDistances(graph, weight);
     }
 
-    return await this.#run("graph", graphJob.split, graphJob.join, { graph, weight });
+    return await this.#run("graph", graphJob.split, graphJob.join, { graph, weight }, options);
   }
 
   findWords<S extends WordMatcher>(
     matcher: S,
-    texts: readonly string[]
+    texts: readonly string[],
+    options?: JobOptions
   ): Promise<readonly (readonly WordMatch<WordOf<S>>[])[]>;
   // oxlint-disable-next-line oxc/no-async-await -- The pool API returns promises settled by worker messages.
   async findWords(
     matcher: WordMatcher,
-    texts: readonly string[]
+    texts: readonly string[],
+    options?: JobOptions
   ): Promise<readonly (readonly WordMatch<string>[])[]> {
+    throwIfAborted(options?.signal);
+
     let total = 0;
 
     for (const text of texts) {
@@ -554,20 +650,24 @@ class Pool implements ParallelPool {
       return Object.freeze(result);
     }
 
-    return await this.#run("words", wordsJob.split, wordsJob.join, { matcher, texts });
+    return await this.#run("words", wordsJob.split, wordsJob.join, { matcher, texts }, options);
   }
 
   nearest<S extends KdTree<readonly number[], unknown>>(
     tree: S,
     points: readonly TreePoint<S>[],
-    count: number
+    count: number,
+    options?: JobOptions
   ): Promise<readonly (readonly NearestHit<S>[])[]>;
   // oxlint-disable-next-line oxc/no-async-await -- The pool API returns promises settled by worker messages.
   async nearest(
     tree: KdTree<readonly number[], unknown>,
     points: readonly (readonly number[])[],
-    count: number
+    count: number,
+    options?: JobOptions
   ): Promise<readonly (readonly Hit[])[]> {
+    throwIfAborted(options?.signal);
+
     if (!Number.isInteger(count) || count < 0) {
       throw new RangeError("Count must be a nonnegative integer");
     }
@@ -592,7 +692,13 @@ class Pool implements ParallelPool {
       return Object.freeze(points.map((point) => tree.nearestMany(point, count)));
     }
 
-    return await this.#run("nearest", nearestJob.split, nearestJob.join, { tree, points, count });
+    return await this.#run(
+      "nearest",
+      nearestJob.split,
+      nearestJob.join,
+      { tree, points, count },
+      options
+    );
   }
 
   close(): void {

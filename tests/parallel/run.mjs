@@ -1,5 +1,6 @@
 // oxlint-disable import/no-nodejs-modules, node/no-sync, node/no-top-level-await, no-console, vitest/require-hook, typescript/no-unsafe-assignment, typescript/no-unsafe-member-access, typescript/no-unsafe-call, typescript/no-unsafe-return, typescript/no-unsafe-argument -- This standalone Node test reads package.json and reports its result.
 import { readFileSync } from "node:fs";
+import { setTimeout as delay } from "node:timers/promises";
 
 import { distancesFrom, shortestPath } from "../../dist/graph-algorithms.js";
 import { Graph, KdTree, Matrix, WordMatcher } from "../../dist/index.js";
@@ -134,6 +135,82 @@ for (let index = 0; index < queries.length; index += 1) {
   for (let hit = 0; hit < expected.length; hit += 1) {
     if (actual[hit][1] !== expected[hit][1] || Math.abs(actual[hit][2] - expected[hit][2]) > 1e-9) {
       throw new Error("nearest mismatch");
+    }
+  }
+}
+
+const alreadyAborted = new AbortController();
+const abortReason = { cancelled: true };
+
+alreadyAborted.abort(abortReason);
+
+let alreadyAbortedError = null;
+
+try {
+  await pool.multiply(Matrix.from([[1]]), Matrix.from([[2]]), { signal: alreadyAborted.signal });
+} catch (error) {
+  alreadyAbortedError = error;
+}
+
+if (alreadyAbortedError !== abortReason) {
+  throw new Error("already aborted job did not reject with its reason");
+}
+
+const abortLeft = Matrix.from(
+  Array.from({ length: 1200 }, (_row, row) =>
+    Array.from({ length: 600 }, (_column, column) => (row * 7 + column * 3) % 17)
+  )
+);
+
+const abortRight = Matrix.from(
+  Array.from({ length: 600 }, (_row, row) =>
+    Array.from({ length: 400 }, (_column, column) => (row + column * 5) % 13)
+  )
+);
+
+const normalStarted = performance.now();
+const normalAbortProduct = abortLeft.multiply(abortRight);
+const normalDuration = performance.now() - normalStarted;
+
+if (normalAbortProduct.cols !== 400) {
+  throw new Error("normal matrix mismatch");
+}
+
+const runningController = new AbortController();
+const runningReason = "cancel while running";
+const runningStarted = performance.now();
+const running = pool.multiply(abortLeft, abortRight, { signal: runningController.signal });
+
+await delay(5);
+
+runningController.abort(runningReason);
+
+let runningError = null;
+
+try {
+  await running;
+} catch (error) {
+  runningError = error;
+}
+
+const abortedDuration = performance.now() - runningStarted;
+
+if (runningError !== runningReason) {
+  throw new Error("running aborted job did not reject with its reason");
+}
+
+if (abortedDuration >= normalDuration / 2) {
+  throw new Error(
+    `aborted job took ${abortedDuration.toFixed(1)}ms; normal job takes ${normalDuration.toFixed(1)}ms`
+  );
+}
+
+const afterAbort = await pool.multiply(left, right);
+
+for (let row = 0; row < expectedProduct.rows; row += 1) {
+  for (let column = 0; column < expectedProduct.cols; column += 1) {
+    if (afterAbort.tryGet(row, column) !== expectedProduct.tryGet(row, column)) {
+      throw new Error("matrix mismatch after abort");
     }
   }
 }

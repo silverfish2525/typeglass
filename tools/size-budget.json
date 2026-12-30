@@ -35,7 +35,7 @@
     "MutableTrie": 850,
     "network": 1961,
     "OrderedSet": 2061,
-    "parallel": 8245,
+    "parallel": 8379,
     "parallel-worker": 5854,
     "Queue": 1323,
     "record-codec": 1413,

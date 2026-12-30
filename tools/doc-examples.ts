@@ -31,7 +31,7 @@ const writeExamples = (): void => {
         noEmit: true,
         strict: true,
         target: "ESNext",
-        types: [],
+        types: ["node"],
       },
       include: ["*.ts"],
     })
