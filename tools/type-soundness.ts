@@ -44,6 +44,29 @@ const integer = (): string => String(random(24) - 8);
 /** Quarters produce fractions with no digit, one digit and two digits. */
 const decimal = (): string => String((random(48) - 16) / 4);
 
+/** Include alternate spellings, negatives and integers beyond 2^53. */
+const bigInteger = (): string => {
+  const kind = random(6);
+
+  if (kind === 0) {
+    return `${random(24) - 8}n`;
+  }
+
+  if (kind === 1) {
+    return `${9_007_199_254_740_992n + BigInt(random(16))}n`;
+  }
+
+  if (kind === 2) {
+    return `-${9_007_199_254_740_992n + BigInt(random(16))}n`;
+  }
+
+  if (kind === 3) {
+    return choose(["0xFFn", "0x10000000000000000n", "1_000n", "0n", "-0n"]);
+  }
+
+  return `${random(1000) - 500}n`;
+};
+
 const word = (): string =>
   JSON.stringify(list(random(4), () => choose(["a", "b", "Z", "é"])).join(""));
 
@@ -137,13 +160,21 @@ const listProgram = (): void => {
 
 /** Pick one member type and one order. Every set in a chain must share the order. */
 const ordering = (): readonly [() => string, string] => {
-  const item = [word, integer, decimal][random(3)] ?? integer;
-  const name = item === word ? "compareStrings" : "compareNumbers";
+  const items: readonly (() => string)[] = [word, integer, decimal, bigInteger];
+  const names = ["compareStrings", "compareNumbers", "compareNumbers", "compareBigInts"];
+  const numberCustom = "(a: number, b: number) => Math.abs(a) - Math.abs(b) || a - b";
 
-  const custom =
-    item === word
-      ? "(a: string, b: string) => (a === b ? 0 : a.length - b.length || (a < b ? -1 : 1))"
-      : "(a: number, b: number) => Math.abs(a) - Math.abs(b) || a - b";
+  const customs = [
+    "(a: string, b: string) => (a === b ? 0 : a.length - b.length || (a < b ? -1 : 1))",
+    numberCustom,
+    numberCustom,
+    "(a: bigint, b: bigint) => (a === b ? 0 : a < b ? -1 : 1)",
+  ];
+
+  const kind = random(4);
+  const item = items[kind] ?? integer;
+  const name = names[kind] ?? "compareNumbers";
+  const custom = customs[kind] ?? numberCustom;
 
   return [item, choose([name, name, `reverseOrder(${name})`, custom])];
 };
@@ -499,7 +530,7 @@ for (let count = 0; count < programs; count += 1) {
 }
 
 const names =
-  "Bits, Dictionary, DisjointSet, FenwickTree, Graph, Heap, List, Matrix, OrderedSet, Queue, SegmentTree, Stack, Trie, TypedMap, WordMatcher, compareNumbers, compareStrings, distancesFrom, findCycle, reverseOrder, shortestPath, stronglyConnectedComponents, topologicalSort";
+  "Bits, Dictionary, DisjointSet, FenwickTree, Graph, Heap, List, Matrix, OrderedSet, Queue, SegmentTree, Stack, Trie, TypedMap, WordMatcher, compareBigInts, compareNumbers, compareStrings, distancesFrom, findCycle, reverseOrder, shortestPath, stronglyConnectedComponents, topologicalSort";
 
 const helpers = `
 let turn = 0;
@@ -507,12 +538,14 @@ const either = <First, Second>(first: First, second: Second): First | Second => 
 const pick = <const T extends readonly unknown[]>(...options: T): T[number] => options[(turn += 1) % options.length];
 function widen(value: number): number;
 function widen(value: string): string;
-function widen(value: number | string): number | string { return value; }
+function widen(value: bigint): bigint;
+function widen(value: number | string | bigint): number | string | bigint { return value; }
 const untyped = (value: unknown): any => value;
 type Brand<T> = T & { readonly brand?: "id" };
 function brand(value: number): Brand<number>;
 function brand(value: string): Brand<string>;
-function brand(value: number | string): Brand<number> | Brand<string> { return value; }
+function brand(value: bigint): Brand<bigint>;
+function brand(value: number | string | bigint): Brand<number> | Brand<string> | Brand<bigint> { return value; }
 export const guardStackPeek = (value: Stack<readonly (number | string)[]>): number | string | undefined => {
   if (value.isNonEmpty()) { return value.peek(); }
   return undefined;
@@ -606,7 +639,7 @@ export const guardSegmentGet3 = (value: SegmentTree<number, 3>, index: number): 
 /** Runs as its own process and writes one literal for each value. Negative zero has the type 0. */
 const report = `
 const literal = (value) =>
-  Array.isArray(value) ? "[" + value.map(literal).join(", ") + "]" : value === undefined ? "undefined" : JSON.stringify(value === 0 ? 0 : value);
+  Array.isArray(value) ? "[" + value.map(literal).join(", ") + "]" : typeof value === "bigint" ? String(value) + "n" : value === undefined ? "undefined" : JSON.stringify(value === 0 ? 0 : value);
 for (let part = 0; part < ${starts.length}; part += 1) {
   const values = await import("./program-" + part + ".ts");
   const lines = Object.entries(values).filter(([name]) => name.startsWith("v")).map(([name, value]) => "export const " + name + ": typeof program." + name + " = " + literal(value) + ";");

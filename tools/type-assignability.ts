@@ -22,6 +22,8 @@ type ClassName =
   | "List"
   | "Heap"
   | "OrderedSet"
+  | "BigIntHeap"
+  | "BigIntOrderedSet"
   | "Trie"
   | "Graph"
   | "TypedMap"
@@ -117,6 +119,18 @@ const list = (count: number, item: () => string): readonly string[] =>
 const quote = (text: string): string => JSON.stringify(text);
 
 const numberPool = ["-1", "0", "1", "2"];
+
+const bigintPool = [
+  "-9007199254740993n",
+  "-2n",
+  "-1n",
+  "0n",
+  "1n",
+  "2n",
+  "9007199254740992n",
+  "9007199254740993n",
+];
+
 const wordPool = ["a", "ab", "b", "ba"];
 const quotedWords = wordPool.map(quote);
 const graphPool = ["a", "b", "c"];
@@ -134,6 +148,20 @@ const blurNumber = (): string => {
   }
 
   return choose(numberPool);
+};
+
+const blurBigInt = (): string => {
+  const kind = random(8);
+
+  if (kind === 0) {
+    return `pick(${choose(bigintPool)}, ${choose(bigintPool)})`;
+  }
+
+  if (kind === 1) {
+    return `widen(${choose(bigintPool)})`;
+  }
+
+  return choose(bigintPool);
 };
 
 const blurWord = (): string => {
@@ -187,6 +215,8 @@ const classes: readonly ClassName[] = [
   "List",
   "Heap",
   "OrderedSet",
+  "BigIntHeap",
+  "BigIntOrderedSet",
   "Trie",
   "Graph",
   "TypedMap",
@@ -408,6 +438,105 @@ const makeOrderedSet = (): void => {
   addValue("OrderedSet", expression);
 };
 
+const bigintComparators = [
+  "compareBigInts",
+  "reverseOrder(compareBigInts)",
+  "(a: bigint, b: bigint) => (a === b ? 0 : a < b ? -1 : 1)",
+  "(a: bigint, b: bigint) => (a === b ? 0 : a > b ? -1 : 1)",
+];
+
+const buildBigIntHeapBase = (
+  size: number,
+  comparator: string,
+  items: readonly string[]
+): string => {
+  if (size === 0) {
+    return `Heap.empty(${comparator})`;
+  }
+
+  if (comparator === "compareBigInts" && random(2) === 0) {
+    return `Heap.of(${items.join(", ")})`;
+  }
+
+  if (random(3) === 0) {
+    let expression = `Heap.empty(${comparator})`;
+
+    for (let step = 0; step < size; step += 1) {
+      expression += `.push(${blurBigInt()})`;
+    }
+
+    return expression;
+  }
+
+  return `Heap.from([${items.join(", ")}], ${comparator})`;
+};
+
+const makeBigIntHeap = (): void => {
+  let size = random(4);
+  const comparator = choose(bigintComparators);
+  const items = list(size, blurBigInt);
+  let expression = buildBigIntHeapBase(size, comparator, items);
+
+  const steps = random(3);
+
+  for (let step = 0; step < steps && size < 3; step += 1) {
+    expression += `.push(${blurBigInt()})`;
+    size += 1;
+  }
+
+  addValue("BigIntHeap", expression);
+};
+
+const buildBigIntOrderedSetBase = (
+  size: number,
+  comparator: string,
+  items: readonly string[]
+): string => {
+  if (size === 0) {
+    return `OrderedSet.empty(${comparator})`;
+  }
+
+  if (comparator === "compareBigInts" && random(2) === 0) {
+    return `OrderedSet.of(${items.join(", ")})`;
+  }
+
+  if (random(3) === 0) {
+    let expression = `OrderedSet.empty(${comparator})`;
+
+    for (let step = 0; step < size; step += 1) {
+      expression += `.add(${blurBigInt()})`;
+    }
+
+    return expression;
+  }
+
+  return `OrderedSet.from([${items.join(", ")}], ${comparator})`;
+};
+
+const makeBigIntOrderedSet = (): void => {
+  let size = random(4);
+  const comparator = choose(bigintComparators);
+  const items = list(size, blurBigInt);
+  let expression = buildBigIntOrderedSetBase(size, comparator, items);
+
+  const steps = random(3);
+
+  for (let step = 0; step < steps; step += 1) {
+    if (size < 3 && random(2) === 0) {
+      expression += `.add(${blurBigInt()})`;
+      size += 1;
+    } else {
+      expression += `.delete(${blurBigInt()})`;
+
+      if (size > 0) {
+        size -= 1;
+      }
+    }
+  }
+
+  addValue("BigIntOrderedSet", expression);
+};
+
 const makeTrie = (): void => {
   const words = list(random(4), blurWord);
   addValue("Trie", `Trie.of(${words.join(", ")})`);
@@ -486,6 +615,8 @@ for (let index = 0; index < programCount; index += 1) {
   makeList();
   makeHeap();
   makeOrderedSet();
+  makeBigIntHeap();
+  makeBigIntOrderedSet();
   makeTrie();
   makeGraph();
   makeTypedMap();
@@ -511,12 +642,13 @@ if (definitions.includes("widen(")) {
   helperParts.push(
     "function widen(value: number): number;",
     "function widen(value: string): string;",
-    "function widen(value: number | string): number | string { return value; }"
+    "function widen(value: bigint): bigint;",
+    "function widen(value: number | string | bigint): number | string | bigint { return value; }"
   );
 }
 
 const names =
-  "Dictionary, Graph, Heap, List, Matrix, OrderedSet, Queue, Stack, Trie, TypedMap, compareNumbers, compareStrings, reverseOrder";
+  "Dictionary, Graph, Heap, List, Matrix, OrderedSet, Queue, Stack, Trie, TypedMap, compareBigInts, compareNumbers, compareStrings, reverseOrder";
 
 const programSource = `import { ${names} } from ${quote(distImport)};\n${helperParts.join("\n")}\n${definitions}\n`;
 
@@ -722,6 +854,20 @@ const queriesFor = (pair: PairInfo, wName: string): readonly string[] => {
       ];
     }
 
+    case "BigIntHeap": {
+      return [`${wName}.size`, `${wName}.tryPeek()`, `${wName}.tryPop()?.[0]`];
+    }
+
+    case "BigIntOrderedSet": {
+      return [
+        `${wName}.at(0)`,
+        `${wName}.at(-1)`,
+        `${wName}.size`,
+        `${wName}.toArray()`,
+        ...bigintPool.map((value) => `${wName}.has(${value})`),
+      ];
+    }
+
     case "Trie": {
       return [
         ...quotedWords.map((word) => `${wName}.has(${word})`),
@@ -811,6 +957,8 @@ const widenTargets: Record<ClassName, string> = {
   List: "List<readonly (number | string)[]>",
   Heap: "Heap<number>",
   OrderedSet: "OrderedSet<string>",
+  BigIntHeap: "Heap<bigint>",
+  BigIntOrderedSet: "OrderedSet<bigint>",
   Trie: "Trie<string>",
   Graph: "Graph<Readonly<Record<string, readonly string[]>>>",
   TypedMap: "TypedMap<Readonly<Record<string, unknown>>>",
@@ -835,7 +983,7 @@ FileSystem.writeFileSync(`${directory}/widen.ts`, `${widenLines.join("\n")}\n`);
 const reportSource = `
 import { writeFileSync } from "node:fs";
 const literal = (value) =>
-  Array.isArray(value) ? "[" + value.map(literal).join(", ") + "]" : value === undefined ? "undefined" : JSON.stringify(value === 0 ? 0 : value);
+  Array.isArray(value) ? "[" + value.map(literal).join(", ") + "]" : typeof value === "bigint" ? String(value) + "n" : value === undefined ? "undefined" : JSON.stringify(value === 0 ? 0 : value);
 const values = await import("./observed.ts");
 const lines = Object.entries(values).filter(([name]) => name.startsWith("v")).map(([name, value]) => "export const " + name + ": typeof observed." + name + " = " + literal(value) + ";");
 writeFileSync(new URL("checks.ts", import.meta.url), ['import type * as observed from "./observed.ts";', ...lines, ""].join("\\n"));

@@ -569,6 +569,39 @@ describe("draw", () => {
     );
   });
 
+  it("draws bigint items with their kind's order", () => {
+    expect(
+      draw({
+        kind: "stack",
+        items: [{ text: "1n" }, { text: "2n" }, { text: "3n" }],
+        more: 0,
+      })
+    ).toContain("│ 3n │ ← top");
+    expect(
+      draw({
+        kind: "ordered-set",
+        order: "smallest",
+        items: [{ text: "1n" }, { text: "2n" }, { text: "3n" }],
+        more: 0,
+      })
+    ).toBe(
+      [
+        "OrderedSet, smallest first:",
+        "  ┌────┬────┬────┐",
+        "  │ 1n │ 2n │ 3n │",
+        "  └────┴────┴────┘",
+      ].join("\n")
+    );
+    expect(
+      draw({
+        kind: "heap",
+        order: "largest",
+        items: [{ text: "3n" }, { text: "2n" }, { text: "1n" }],
+        more: 0,
+      })
+    ).toBe(["Heap, largest first:", "       3n", "      ┌─┴──┐", "      2n  1n"].join("\n"));
+  });
+
   it("draws a typed map with aligned columns", () => {
     const model: StructureModel = {
       kind: "typed-map",

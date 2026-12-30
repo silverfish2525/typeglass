@@ -1,5 +1,5 @@
 import type { Comparator, Direction, NaturalComparator } from "../comparator";
-import { compareNumbers, compareStrings } from "../comparator";
+import { compareBigInts, compareNumbers, compareStrings } from "../comparator";
 import type { Checked, Meet, Widen } from "../types/literal";
 import type { BuiltInOrder, IsKnownDirection, PossibleOrder, Run, Scalar } from "../types/order";
 
@@ -145,8 +145,9 @@ const construct: unique symbol = Symbol("Heap");
 
 /**
  * Persistent leftist min-heap. Updates copy only a logarithmic path.
- * Fixed inputs track remaining size. A built-in comparator also fixes the removal order in the type.
- * A custom comparator leaves it unknown, which the Order parameter records as both directions.
+ * Fixed inputs track remaining size. A built-in comparator also fixes the removal order in the type
+ * for numbers, bigints and strings. A custom comparator leaves it unknown, which the Order
+ * parameter records as both directions.
  */
 export class Heap<
   in out T,
@@ -186,18 +187,27 @@ export class Heap<
     return new Heap<T, false, readonly []>(construct, null, compare, 0, false);
   }
 
-  /** Homogeneous numbers and strings have a built-in order. Use from for custom orders. */
+  /** Homogeneous numbers, bigints and strings have a built-in order. Use from for custom orders. */
   static of<const N extends readonly [number, ...number[]]>(
     ...values: N
   ): Heap<number, true, BuiltInOrder<N, "ascending">, "ascending">;
+  static of<const Input extends readonly [bigint, ...bigint[]]>(
+    ...values: Input
+  ): Heap<bigint, true, BuiltInOrder<Input, "ascending">, "ascending">;
   static of<const Words extends readonly [string, ...string[]]>(
     ...values: Words
   ): Heap<string, true, BuiltInOrder<Words, "ascending">, "ascending">;
   static of(
-    ...values: [number | string, ...(number | string)[]]
-  ): Heap<number, true> | Heap<string, true> {
+    ...values: [number | bigint | string, ...(number | bigint | string)[]]
+  ): Heap<number, true> | Heap<bigint, true> | Heap<string, true> {
     if (values.every((item) => typeof item === "number")) {
       const heap = Heap.from(values, compareNumbers);
+
+      if (heap.isNonEmpty()) {
+        return heap;
+      }
+    } else if (values.every((item) => typeof item === "bigint")) {
+      const heap = Heap.from(values, compareBigInts);
 
       if (heap.isNonEmpty()) {
         return heap;
@@ -210,7 +220,7 @@ export class Heap<
       }
     }
 
-    throw new TypeError("Expected one or more numbers or one or more strings");
+    throw new TypeError("Expected one or more numbers, one or more bigints or one or more strings");
   }
 
   /** Pairwise melding builds a heap in O(n) time. */

@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Unreleased Changes
+
+- **`bigint` works in ordered sets and heaps.** `compareBigInts` joins `compareNumbers` and `compareStrings`, and `OrderedSet.of`, `Heap.of` and their `from` factories infer exact sorted bigint literals, including negatives and values beyond 2^53, with `reverseOrder` support. Matrices, sizes, indexes and distances keep `number`.
+
 ## v0.2.0
 
 ### v0.2.0 Changes

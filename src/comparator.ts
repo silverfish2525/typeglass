@@ -42,6 +42,18 @@ export const compareNumbers: NaturalComparator<number, "ascending"> = /* @__PURE
   "ascending"
 );
 
+/** Ascending bigint order. Signed zero equals zero. */
+export const compareBigInts: NaturalComparator<bigint, "ascending"> = /* @__PURE__ */ natural(
+  (left: bigint, right: bigint) => {
+    if (left === right) {
+      return 0;
+    }
+
+    return left < right ? -1 : 1;
+  },
+  "ascending"
+);
+
 /** Ascending UTF-16 code unit order, independent of locale. */
 export const compareStrings: NaturalComparator<string, "ascending"> = /* @__PURE__ */ natural(
   (left: string, right: string) => {

@@ -41,6 +41,8 @@ Heap.empty(compareNumbers).peek();
 List.of(1, 2).with(2, 3);
 
 OrderedSet.of(1, 2).union(OrderedSet.of("a"));
+OrderedSet.of(1, 2).union(OrderedSet.of(1n, 2n));
+OrderedSet.of(1, 2).intersection(OrderedSet.of(1n, 2n));
 OrderedSet.of(1).union(OrderedSet.empty(reverseOrder(compareNumbers)));
 
 createPool({ threads: -1 });

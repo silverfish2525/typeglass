@@ -146,7 +146,7 @@ const inside = c.tryGet(1, 1); // 77
 const outside = c.tryGet(2, 0); // undefined
 ```
 
-`get` requires an index already proved inside each axis. Use `hasRow` and `hasCol` to prove dynamic indices, or `tryGet` for a possibly absent value. A matrix copies its cells into a contiguous Float64Array.
+`get` requires an index already proved inside each axis. Use `hasRow` and `hasCol` to prove dynamic indices, or `tryGet` for a possibly absent value. A matrix copies its cells into a contiguous Float64Array. Matrices, sizes, indexes and distances use `number` rather than `bigint` because they need fast floating-point arithmetic and fractions.
 
 `Matrix.get` accepts only indices proved inside their axes. Literal and union indices are checked at compile time. A dynamic index needs successful `hasRow` and `hasCol` checks first. A dynamic dimension has no provable index, so use `tryGet`. After both checks, `get` returns the union of the possible cell types.
 
@@ -313,9 +313,11 @@ const right = OrderedSet.of(1, 4, -2);
 const all = left.union(right).toArray(); // readonly [-2, 1, 3, 4]
 const common = left.intersection(right).toArray(); // readonly [-2, 1]
 const unique = left.difference(right).toArray(); // readonly [3]
+const big = OrderedSet.of(3n, 1n, 2n, 1n);
+const bigValues = big.toArray(); // readonly [1n, 2n, 3n]
 ```
 
-Set operations require the same order on both operands: one comparator function, or built-in orders with the same direction. Fixed decimals and printable ASCII strings give exact sorted tuples within the type computation limits. Dynamic inputs and custom orders keep their element type.
+Bigint literals use `compareBigInts` the same way, including `reverseOrder(compareBigInts)`, and keep exact sorted tuples up to 256 digits. Set operations require the same order on both operands: one comparator function, or built-in orders with the same direction. Fixed decimals and printable ASCII strings give exact sorted tuples within the type computation limits. Dynamic inputs and custom orders keep their element type.
 
 Ordered collections also find nearest keys in O(log n): `lowerBound`, `upperBound`, `floor`, `lower`, `first`, and `last`. `MutableMultiSet` keeps duplicates in insertion order, and `MutableMultiMap` keeps several values per key in insertion order.
 
@@ -336,12 +338,16 @@ tags.count("b"); // 0
 ## Heaps
 
 ```ts
-import { Heap, MutableHeap, compareNumbers } from "typeglass";
+import { Heap, MutableHeap, compareBigInts, compareNumbers, reverseOrder } from "typeglass";
 
 const heap = Heap.of(12, -3, 2, 2);
 const [smallest, others] = heap.pop(); // -3 and a heap of size 3
 const following = others.peek(); // 2
 const inserted = others.push(-7).peek(); // -7
+
+const core = Heap.of(3n, 1n, 2n);
+const bigPeek = core.peek(); // 1n
+const descending = Heap.from([1n, 2n, 3n], reverseOrder(compareBigInts)).peek(); // 3n
 
 const empty = Heap.empty(compareNumbers);
 const ready = empty.push(3).push(1);
@@ -352,9 +358,9 @@ const mutable = MutableHeap.from([3, 1], compareNumbers);
 mutable.push(2);
 ```
 
-For up to 1,024 fixed inputs, `Heap.of` computes the removal order of plain decimal literals or printable ASCII strings of up to 64 characters. `compareNumbers`, `compareStrings` and their `reverseOrder` record their direction, so `Heap.from([3, 1], reverseOrder(compareNumbers)).peek()` is `3`, and `OrderedSet` follows the same rule. Combining sets whose recorded orders differ is a compile error. A fixed tuple passed to `Heap.from` with a custom comparator keeps the count and the union of possible values. Since the comparator can impose any order, the type system leaves the minimum open. A mutable array can change length, so `Heap.from` uses a dynamic count for it.
+For up to 1,024 fixed inputs, `Heap.of` computes the removal order of plain decimal numbers, bigint literals or printable ASCII strings of up to 64 characters. `compareNumbers`, `compareBigInts`, `compareStrings` and their `reverseOrder` record their direction, so `Heap.from([3, 1], reverseOrder(compareNumbers)).peek()` is `3`, and `OrderedSet` follows the same rule. Combining sets whose recorded orders differ is a compile error. A fixed tuple passed to `Heap.from` with a custom comparator keeps the count and the union of possible values. Since the comparator can impose any order, the type system leaves the minimum open. A mutable array can change length, so `Heap.from` uses a dynamic count for it.
 
-The persistent heap tracks whether a direct read is safe. Use `isNonEmpty()` to narrow an unknown state. `Heap.of` accepts homogeneous numbers or strings. For other values supply a total order to `Heap.from`. Ordered keys must retain their ordering while stored. Comparators should be pure and must never mutate the structure.
+The persistent heap tracks whether a direct read is safe. Use `isNonEmpty()` to narrow an unknown state. `Heap.of` accepts homogeneous numbers, bigints or strings. For other values supply a total order to `Heap.from`. Ordered keys must retain their ordering while stored. Comparators should be pure and must never mutate the structure.
 
 ## Bits
 
