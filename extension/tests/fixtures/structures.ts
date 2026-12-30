@@ -12,6 +12,7 @@ import {
   Stack,
   Trie,
   TypedMap,
+  compareBigInts,
   compareNumbers,
   reverseOrder,
 } from "../../../src/index";
@@ -176,3 +177,19 @@ export const oneSidedMatrix = Matrix.of([
 ]).multiply(Matrix.from(rows));
 
 export const dynamicHeap = Heap.from(numbers, compareNumbers);
+
+export const bigintStack = Stack.of(1n, 2n, 3n);
+
+export const bigintQueue = Queue.of(1n, 2n, 3n);
+
+export const bigintList = List.of(1n, 2n, 3n);
+
+export const bigintOrderedSet = OrderedSet.of(3n, 1n, 2n, 1n);
+
+export const bigintDescendingSet = OrderedSet.from([1n, 2n, 3n], reverseOrder(compareBigInts));
+
+export const bigintHeap = Heap.of(3n, 1n, 2n);
+
+export const bigintDescendingHeap = Heap.from([1n, 2n, 3n], reverseOrder(compareBigInts));
+
+export const bigintTypedMap = TypedMap.of({ count: 1n, age: 3n });

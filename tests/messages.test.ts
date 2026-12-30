@@ -130,6 +130,18 @@ const cases: readonly FixtureCase[] = [
     singleLine: false,
   },
   {
+    source: "OrderedSet.of(1, 2).union(OrderedSet.of(1n, 2n));",
+    message: "Cannot combine ordered sets with different element types",
+    bare: false,
+    singleLine: false,
+  },
+  {
+    source: "OrderedSet.of(1, 2).intersection(OrderedSet.of(1n, 2n));",
+    message: "Cannot combine ordered sets with different element types",
+    bare: false,
+    singleLine: false,
+  },
+  {
     source: "OrderedSet.of(1).union(OrderedSet.empty(reverseOrder(compareNumbers)));",
     message: "Cannot combine different orders: ascending and descending",
     bare: false,

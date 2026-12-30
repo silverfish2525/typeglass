@@ -5,6 +5,7 @@
     "Bits": 760,
     "BitSet": 1050,
     "BloomFilter": 1200,
+    "compareBigInts": 163,
     "compareNumbers": 186,
     "compareStrings": 163,
     "Dictionary": 1400,

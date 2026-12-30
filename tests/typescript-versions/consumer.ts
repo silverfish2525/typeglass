@@ -1,5 +1,16 @@
 /** Exact types that a user gets from the published files. `test:versions` runs older compilers on it. */
-import { Graph, Heap, Matrix, OrderedSet, Queue, Stack, Trie, TypedMap } from "typeglass";
+import {
+  Graph,
+  Heap,
+  Matrix,
+  OrderedSet,
+  Queue,
+  Stack,
+  Trie,
+  TypedMap,
+  compareBigInts,
+  reverseOrder,
+} from "typeglass";
 import { topologicalSort } from "typeglass/graph-algorithms";
 
 type Equal<Left, Right> =
@@ -19,6 +30,15 @@ export const heapIsExact: Equal<typeof smallest, 1> = true;
 
 const sorted = OrderedSet.of(3, 1, 2).add(7).toArray();
 export const orderIsExact: Equal<typeof sorted, readonly [1, 2, 3, 7]> = true;
+
+const sortedBig = OrderedSet.of(3n, 1n, 2n).add(7n).toArray();
+export const bigintOrderIsExact: Equal<typeof sortedBig, readonly [1n, 2n, 3n, 7n]> = true;
+
+const bigFrom = OrderedSet.from([3n, 1n, 2n], reverseOrder(compareBigInts)).toArray();
+export const bigintFromIsExact: Equal<typeof bigFrom, readonly [3n, 2n, 1n]> = true;
+
+const [bigSmallest] = Heap.of(3n, 1n, 2n).pop();
+export const bigintHeapIsExact: Equal<typeof bigSmallest, 1n> = true;
 
 const words = Trie.of("ab", "ac", "b").prefix("a");
 export const wordsAreExact: Equal<typeof words, readonly ["ab", "ac"]> = true;

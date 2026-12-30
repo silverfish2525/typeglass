@@ -410,6 +410,57 @@ describe("readModel with the real TypeScript 7.1 API", () => {
   });
 
   // oxlint-disable-next-line oxc/no-async-await -- The TypeScript preview API returns promises.
+  it("reads bigint literals with order and direction", async () => {
+    await expect(readModel(await typeFor("bigintStack"), checker)).resolves.toStrictEqual({
+      kind: "stack",
+      items: [{ text: "1n" }, { text: "2n" }, { text: "3n" }],
+      more: 0,
+    });
+    await expect(readModel(await typeFor("bigintQueue"), checker)).resolves.toStrictEqual({
+      kind: "queue",
+      items: [{ text: "1n" }, { text: "2n" }, { text: "3n" }],
+      more: 0,
+    });
+    await expect(readModel(await typeFor("bigintList"), checker)).resolves.toStrictEqual({
+      kind: "list",
+      items: [{ text: "1n" }, { text: "2n" }, { text: "3n" }],
+      more: 0,
+    });
+    await expect(readModel(await typeFor("bigintOrderedSet"), checker)).resolves.toStrictEqual({
+      kind: "ordered-set",
+      order: "smallest",
+      items: [{ text: "1n" }, { text: "2n" }, { text: "3n" }],
+      more: 0,
+    });
+    await expect(readModel(await typeFor("bigintDescendingSet"), checker)).resolves.toStrictEqual({
+      kind: "ordered-set",
+      order: "largest",
+      items: [{ text: "3n" }, { text: "2n" }, { text: "1n" }],
+      more: 0,
+    });
+    await expect(readModel(await typeFor("bigintHeap"), checker)).resolves.toStrictEqual({
+      kind: "heap",
+      order: "smallest",
+      items: [{ text: "1n" }, { text: "2n" }, { text: "3n" }],
+      more: 0,
+    });
+    await expect(readModel(await typeFor("bigintDescendingHeap"), checker)).resolves.toStrictEqual({
+      kind: "heap",
+      order: "largest",
+      items: [{ text: "3n" }, { text: "2n" }, { text: "1n" }],
+      more: 0,
+    });
+    await expect(readModel(await typeFor("bigintTypedMap"), checker)).resolves.toStrictEqual({
+      kind: "typed-map",
+      entries: [
+        { name: "count", value: "1n" },
+        { name: "age", value: "3n" },
+      ],
+      more: 0,
+    });
+  });
+
+  // oxlint-disable-next-line oxc/no-async-await -- The TypeScript preview API returns promises.
   it("matches 200 random matrix formulas with the real library", async () => {
     const { actual, expected } = await buildRandomMatrixComparison();
 

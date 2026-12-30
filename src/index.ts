@@ -2,6 +2,7 @@ export {
   type Comparator,
   type Direction,
   type NaturalComparator,
+  compareBigInts,
   compareNumbers,
   compareStrings,
   reverseOrder,

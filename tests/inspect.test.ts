@@ -433,6 +433,11 @@ describe("inspection", () => {
     ).toBe("TypedMap { ['__proto__']: 1, ... 1 more items }");
   });
 
+  it("prints bigint ordered sets", () => {
+    expect(inspect(exported.OrderedSet.of(3n, 1n, 2n))).toBe("OrderedSet(3) { 1n, 2n, 3n }");
+    expect(inspect(exported.Heap.of(3n, 1n, 2n))).toBe("Heap(3) [ 1n, 2n, 3n ]");
+  });
+
   it("covers empty table and heap branches", () => {
     expect(inspect(new exported.MutableHeap(exported.compareNumbers))).toBe("MutableHeap(0) []");
     expect(inspect(exported.Heap.of(1))).toBe("Heap(1) [ 1 ]");

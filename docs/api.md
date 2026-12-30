@@ -21,6 +21,8 @@ export interface NaturalComparator<T, out D extends Direction = Direction> {
 declare const isNatural: <T>(compare: Comparator<T>) => compare is NaturalComparator<T>;
 /** Ascending numerical order with NaN last. Signed zeros compare equal. */
 export declare const compareNumbers: NaturalComparator<number, "ascending">;
+/** Ascending bigint order. Signed zero equals zero. */
+export declare const compareBigInts: NaturalComparator<bigint, "ascending">;
 /** Ascending UTF-16 code unit order, independent of locale. */
 export declare const compareStrings: NaturalComparator<string, "ascending">;
 /**
@@ -979,8 +981,9 @@ type HeapNarrowed<S> =
 declare const construct: unique symbol;
 /**
  * Persistent leftist min-heap. Updates copy only a logarithmic path.
- * Fixed inputs track remaining size. A built-in comparator also fixes the removal order in the type.
- * A custom comparator leaves it unknown, which the Order parameter records as both directions.
+ * Fixed inputs track remaining size. A built-in comparator also fixes the removal order in the type
+ * for numbers, bigints and strings. A custom comparator leaves it unknown, which the Order
+ * parameter records as both directions.
  */
 export declare class Heap<
   in out T,
@@ -1002,10 +1005,13 @@ export declare class Heap<
     compare: NaturalComparator<T, D>
   ): Heap<T, false, readonly [], D>;
   static empty<T>(compare: Comparator<T>): Heap<T, false, readonly []>;
-  /** Homogeneous numbers and strings have a built-in order. Use from for custom orders. */
+  /** Homogeneous numbers, bigints and strings have a built-in order. Use from for custom orders. */
   static of<const N extends readonly [number, ...number[]]>(
     ...values: N
   ): Heap<number, true, BuiltInOrder<N, "ascending">, "ascending">;
+  static of<const Input extends readonly [bigint, ...bigint[]]>(
+    ...values: Input
+  ): Heap<bigint, true, BuiltInOrder<Input, "ascending">, "ascending">;
   static of<const Words extends readonly [string, ...string[]]>(
     ...values: Words
   ): Heap<string, true, BuiltInOrder<Words, "ascending">, "ascending">;
@@ -4134,13 +4140,14 @@ interface OrderedSetEvidence {
 }
 declare const construct: unique symbol;
 /**
- * An immutable sorted set with structural sharing and literal-aware finite numeric inference.
+ * An immutable sorted set with structural sharing and literal-aware numeric inference.
  *
  * `OrderedSet.of(3, 1, 2, 1)` uses `compareNumbers` and preserves a sorted unique readonly tuple
  * of up to 1,024 finite signed integer literals, so `toArray()` is `readonly [1, 2, 3]`, `size` is
- * `3`, `has(2)` is `true`, and `has(4)` is `false`. Dynamic values, unions,
- * non-finite numbers, custom comparators and larger inputs widen safely to the possible members
- * tuples and `boolean` membership answers without losing runtime ordering.
+ * `3`, `has(2)` is `true`, and `has(4)` is `false`. `OrderedSet.of(3n, 1n, 2n, 1n)` does the same
+ * with `compareBigInts` for integer bigint literals of up to 256 digits. Dynamic values, unions,
+ * non-finite numbers, very long bigints, custom comparators and larger inputs widen safely to the
+ * possible members tuples and `boolean` membership answers without losing runtime ordering.
  *
  * Updates and binary operations are persistent: they allocate only changed paths and share
  * untouched subtrees with the original set. `add` and `delete` take O(log n) time; `at` takes
@@ -4172,21 +4179,28 @@ export declare class OrderedSet<
   readonly "~evidence"?: readonly [Values, Order];
   constructor(key: typeof construct, root: Branch<T> | null, compare: Comparator<T>, size: number);
   /**
-   * Build a set of numbers or strings in ascending order.
+   * Build a set of numbers, bigints or strings in ascending order.
    *
    * Up to 1,024 literals give an exact sorted tuple without duplicates. That covers plain decimal
-   * numbers and printable ASCII strings of up to 64 characters. Other inputs keep the union of
-   * possible members. Runs in O(n log n) time and O(n) space.
+   * numbers, integer bigints of up to 256 digits and printable ASCII strings of up to 64
+   * characters. Other inputs keep the union of possible members. Runs in O(n log n) time and O(n)
+   * space.
    *
-   * @param values - Only numbers or only strings.
+   * @param values - Only numbers, only bigints or only strings.
    * @returns A new ordered set.
    */
   static of<const Words extends readonly [string, ...string[]]>(
     ...values: Words
   ): OrderedSet<string, DistinctOrder<Words, string>, "ascending">;
+  static of<const Input extends readonly [bigint, ...bigint[]]>(
+    ...values: Input
+  ): OrderedSet<bigint, DistinctOrder<Input, bigint>, "ascending">;
   static of<const Input extends readonly number[]>(
     ...values: Input
   ): OrderedSet<number, DistinctOrder<Input, number>, "ascending">;
+  static of<const Input extends readonly bigint[]>(
+    ...values: Input
+  ): OrderedSet<bigint, DistinctOrder<Input, bigint>, "ascending">;
   /**
    * Build an empty set. A built-in comparator, or its reverse, lets later updates stay exact.
    * Runs in O(1) time and space.

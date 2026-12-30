@@ -1,5 +1,11 @@
 import type { Comparator, Direction, NaturalComparator } from "../comparator";
-import { compareNumbers, compareStrings, isNatural, isSameOrder } from "../comparator";
+import {
+  compareBigInts,
+  compareNumbers,
+  compareStrings,
+  isNatural,
+  isSameOrder,
+} from "../comparator";
 import { read } from "../internal/array";
 import type { At } from "../internal/sequence";
 import type { Checked, Meet, Primitive, Rejected, Widen } from "../types/literal";
@@ -463,13 +469,14 @@ const buildTree = <T>(items: Iterable<T>, compare: Comparator<T>): Branch<T> | n
 };
 
 /**
- * An immutable sorted set with structural sharing and literal-aware finite numeric inference.
+ * An immutable sorted set with structural sharing and literal-aware numeric inference.
  *
  * `OrderedSet.of(3, 1, 2, 1)` uses `compareNumbers` and preserves a sorted unique readonly tuple
  * of up to 1,024 finite signed integer literals, so `toArray()` is `readonly [1, 2, 3]`, `size` is
- * `3`, `has(2)` is `true`, and `has(4)` is `false`. Dynamic values, unions,
- * non-finite numbers, custom comparators and larger inputs widen safely to the possible members
- * tuples and `boolean` membership answers without losing runtime ordering.
+ * `3`, `has(2)` is `true`, and `has(4)` is `false`. `OrderedSet.of(3n, 1n, 2n, 1n)` does the same
+ * with `compareBigInts` for integer bigint literals of up to 256 digits. Dynamic values, unions,
+ * non-finite numbers, very long bigints, custom comparators and larger inputs widen safely to the
+ * possible members tuples and `boolean` membership answers without losing runtime ordering.
  *
  * Updates and binary operations are persistent: they allocate only changed paths and share
  * untouched subtrees with the original set. `add` and `delete` take O(log n) time; `at` takes
@@ -519,31 +526,44 @@ export class OrderedSet<
   }
 
   /**
-   * Build a set of numbers or strings in ascending order.
+   * Build a set of numbers, bigints or strings in ascending order.
    *
    * Up to 1,024 literals give an exact sorted tuple without duplicates. That covers plain decimal
-   * numbers and printable ASCII strings of up to 64 characters. Other inputs keep the union of
-   * possible members. Runs in O(n log n) time and O(n) space.
+   * numbers, integer bigints of up to 256 digits and printable ASCII strings of up to 64
+   * characters. Other inputs keep the union of possible members. Runs in O(n log n) time and O(n)
+   * space.
    *
-   * @param values - Only numbers or only strings.
+   * @param values - Only numbers, only bigints or only strings.
    * @returns A new ordered set.
    */
   static of<const Words extends readonly [string, ...string[]]>(
     ...values: Words
   ): OrderedSet<string, DistinctOrder<Words, string>, "ascending">;
+  static of<const Input extends readonly [bigint, ...bigint[]]>(
+    ...values: Input
+  ): OrderedSet<bigint, DistinctOrder<Input, bigint>, "ascending">;
   static of<const Input extends readonly number[]>(
     ...values: Input
   ): OrderedSet<number, DistinctOrder<Input, number>, "ascending">;
-  static of(...values: (number | string)[]): OrderedSet<number> | OrderedSet<string> {
+  static of<const Input extends readonly bigint[]>(
+    ...values: Input
+  ): OrderedSet<bigint, DistinctOrder<Input, bigint>, "ascending">;
+  static of(
+    ...values: (number | bigint | string)[]
+  ): OrderedSet<number> | OrderedSet<bigint> | OrderedSet<string> {
     if (values.every((value) => typeof value === "number")) {
       return OrderedSet.from(values, compareNumbers);
+    }
+
+    if (values.every((value) => typeof value === "bigint")) {
+      return OrderedSet.from(values, compareBigInts);
     }
 
     if (values.every((value) => typeof value === "string")) {
       return OrderedSet.from(values, compareStrings);
     }
 
-    throw new TypeError("Expected only numbers or only strings");
+    throw new TypeError("Expected only numbers, only bigints or only strings");
   }
 
   /**

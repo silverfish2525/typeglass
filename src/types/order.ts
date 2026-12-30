@@ -13,7 +13,10 @@ type UnsignedBefore<A extends string, B extends string> = `${A}${B}` extends `${
     : UnsignedIntegerLess<Whole<A>, Whole<B>>
   : UnsignedIntegerLess<A, B>;
 
-type NumberBefore<A extends number, B extends number> = `${A}` extends `-${infer Left}`
+type NumberBefore<
+  A extends number | bigint,
+  B extends number | bigint,
+> = `${A}` extends `-${infer Left}`
   ? `${B}` extends `-${infer Right}`
     ? UnsignedBefore<Right, Left>
     : true
@@ -34,9 +37,25 @@ type IsPlainNumber<N extends number> = `${N}` extends `${bigint}`
     ? IsUnsignedDecimal<Digits>
     : IsUnsignedDecimal<`${N}`>;
 
+/** Cap bigint digit work so a very long literal falls back instead of overflowing inference. */
+type WithinDigitLimit<S extends string, Chunks extends 0[] = []> = S extends ""
+  ? true
+  : Chunks["length"] extends 32
+    ? false
+    : S extends `${string}${string}${string}${string}${string}${string}${string}${string}${infer Rest}`
+      ? WithinDigitLimit<Rest, [...Chunks, 0]>
+      : true;
+
+/** The wide bigint type is not a literal, and very long literals fall back. */
+type IsPlainBigInt<N extends bigint> = bigint extends N
+  ? false
+  : `${N}` extends `-${infer Digits}`
+    ? WithinDigitLimit<Digits>
+    : WithinDigitLimit<`${N}`>;
+
 export type OrderLimit = 1024;
 
-export type Scalar = number | string;
+export type Scalar = number | string | bigint;
 
 export type Run = readonly Scalar[];
 
@@ -58,15 +77,19 @@ type Before<A extends Scalar, B extends Scalar> = A extends number
   ? B extends number
     ? NumberBefore<A, B>
     : false
-  : A extends `${infer H}${infer Tail}`
-    ? B extends `${infer K}${infer Rest}`
-      ? H extends K
-        ? Before<Tail, Rest>
-        : Alphabet extends `${string}${H}${string}${K}${string}`
-          ? true
-          : false
+  : A extends bigint
+    ? B extends bigint
+      ? NumberBefore<A, B>
       : false
-    : true;
+    : A extends `${infer H}${infer Tail}`
+      ? B extends `${infer K}${infer Rest}`
+        ? H extends K
+          ? Before<Tail, Rest>
+          : Alphabet extends `${string}${H}${string}${K}${string}`
+            ? true
+            : false
+        : false
+      : true;
 
 type Precedes<A extends Scalar, B extends Scalar, D extends Direction> = D extends "ascending"
   ? Before<A, B>
@@ -131,9 +154,15 @@ export type InvalidSlots<Items extends Run> = {
           : SortableWord<Items[I]> extends true
             ? false
             : true
-        : IsPlainNumber<Items[I] & number> extends true
-          ? false
-          : true;
+        : Items[I] extends number
+          ? IsPlainNumber<Items[I] & number> extends true
+            ? false
+            : true
+          : Items[I] extends bigint
+            ? IsPlainBigInt<Items[I] & bigint> extends true
+              ? false
+              : true
+            : true;
 };
 
 /** A direction is known only when the comparator recorded exactly one. */
