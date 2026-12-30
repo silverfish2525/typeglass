@@ -1,0 +1,3 @@
+# Generated type-checking programs. The folder is committed so that task inputs stay stable.
+*
+!.gitignore

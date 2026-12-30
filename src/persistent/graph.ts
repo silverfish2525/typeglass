@@ -1,0 +1,357 @@
+import { ReachIndex } from "../internal/reach-index";
+import { plainKeys } from "../internal/record";
+import type { IsOpenKey, Meet, Settle } from "../types/literal";
+import type { Reachability } from "../types/reachability";
+
+type Adjacency = Readonly<Record<string, readonly string[]>>;
+
+type Vertex<A> = keyof A & string;
+
+type IsOpenKeySet<Keys extends string> = false extends IsOpenKey<Keys> ? false : true;
+
+type Neighbors<L extends readonly string[]> = L extends string[]
+  ? readonly L[number][]
+  : Readonly<L>;
+
+/** A required singleton slot proves membership even if another slot is uncertain. */
+type Matches<L extends readonly string[], V extends string> = {
+  [I in keyof L]: [Settle<L[I], string>] extends [V] ? ([V] extends [L[I]] ? true : false) : false;
+};
+
+type Includes<L extends readonly string[], V extends string> = V extends string
+  ? [V & L[number]] extends [never]
+    ? false
+    : IsOpenKey<V> extends true
+      ? boolean
+      : number extends L["length"]
+        ? boolean
+        : true extends Matches<L, V>[number]
+          ? true
+          : boolean
+  : never;
+
+type Edge<L extends readonly string[], V extends string> = L extends readonly string[]
+  ? Includes<Neighbors<L>, V>
+  : never;
+
+/** An open dictionary can omit the source even when all of its stored lists contain the target. */
+type HasEdge<A extends Adjacency, From extends Vertex<A>, To extends Vertex<A>> =
+  Edge<A[From], To> extends false
+    ? false
+    : true extends IsOpenKey<From>
+      ? boolean
+      : [A] extends [Required<Pick<A, From>>]
+        ? Edge<A[From], To>
+        : boolean;
+
+/** A graph whose vertex names are not known here. */
+export type AnyGraph = Graph<Adjacency, PropertyKey>;
+
+/** The vertices that every possible graph has. */
+export type SharedVertex<S> = string &
+  Meet<S extends Graph<infer A, infer _Keys> ? [Vertex<A>] : never>;
+
+/** The vertices that any possible graph has. */
+export type AnyVertex<S> = S extends Graph<infer A, infer _Keys> ? Vertex<A> : never;
+
+type GraphVertexGuard<S, Name extends string> =
+  IsOpenKeySet<AnyVertex<S>> extends true
+    ? never
+    : IsOpenKeySet<Name> extends true
+      ? unknown
+      : never;
+
+type GraphNeighbors<S, K> =
+  S extends Graph<infer A, infer _Keys> ? Neighbors<A[Settle<K & Vertex<A>, Vertex<A>>]> : never;
+
+type GraphCanReach<S, From, To> =
+  S extends Graph<infer A, infer _Keys>
+    ? Reachability<A, Settle<From & Vertex<A>, Vertex<A>>, Settle<To & Vertex<A>, Vertex<A>>>
+    : never;
+
+type GraphHasEdge<S, From, To> =
+  S extends Graph<infer A, infer _Keys>
+    ? HasEdge<A, Settle<From & Vertex<A>, Vertex<A>>, Settle<To & Vertex<A>, Vertex<A>>>
+    : never;
+
+/**
+ * Building the index costs about as much as this many full searches. Waiting until searches have
+ * cost the same keeps the total within about twice the best choice, whatever queries follow.
+ */
+const INDEX_COST = 16;
+
+/**
+ * Below this out-degree a linear scan stays cheaper than hashing, and the per-query counter is not
+ * worth updating.
+ */
+const EDGE_INDEX_MIN = 16;
+
+/**
+ * Building a target set costs roughly this many scanned entries. Waiting until scans have cost
+ * the same keeps total work within about twice the best choice.
+ */
+const EDGE_INDEX_COST = 4;
+
+interface VertexNode {
+  readonly targets: readonly string[];
+  /** The same edges as targets, resolved once so a search never hashes a vertex name. */
+  next: readonly VertexNode[];
+  /** The last search that reached this vertex. */
+  mark: number;
+  /** Scanned entries charged to this vertex. */
+  scans: number;
+  /** The targets of a long list, built lazily after scans paid for it. */
+  members: ReadonlySet<string> | undefined;
+}
+
+const hasEdgeIndexed = (node: VertexNode, to: string): boolean => {
+  const { targets } = node;
+
+  if (targets.length <= EDGE_INDEX_MIN) {
+    return targets.includes(to);
+  }
+
+  const { members } = node;
+
+  if (members !== undefined) {
+    return members.has(to);
+  }
+
+  const position = targets.indexOf(to);
+  node.scans += position === -1 ? targets.length : position + 1;
+
+  if (node.scans >= targets.length * EDGE_INDEX_COST) {
+    node.members = new Set(targets);
+  }
+
+  return position !== -1;
+};
+
+const construct: unique symbol = Symbol("Graph");
+
+/**
+ * Immutable directed graph. Each vertex owns a frozen snapshot of its outgoing edges. Neighbor
+ * names are resolved to vertex nodes once during construction.
+ */
+export class Graph<const A extends Adjacency, Keys extends PropertyKey = keyof A> {
+  /**
+   * Phantom graph-shape evidence, never set at runtime. Without it, TypeScript accepts an instance
+   * under a stronger claim.
+   */
+  declare readonly "~evidence"?: readonly [A, Keys];
+  readonly #vertices: ReadonlyMap<string, VertexNode>;
+  readonly #order: readonly string[];
+  readonly #budget: number;
+  #searches = 0;
+  #work = 0;
+  #index: ReachIndex | undefined;
+
+  constructor(key: typeof construct, vertices: ReadonlyMap<string, VertexNode>) {
+    if (key !== construct) {
+      throw new TypeError("Use a Graph factory");
+    }
+
+    this.#vertices = vertices;
+    this.#order = Object.freeze([...vertices.keys()]);
+    let edges = 0;
+
+    for (const node of vertices.values()) {
+      edges += node.next.length;
+    }
+
+    this.#budget = INDEX_COST * (vertices.size + edges);
+  }
+
+  /**
+   * Build in O(V + E) time and space. Requires a plain record with enumerable string fields and
+   * throws `TypeError` otherwise. Checks the combined destination union once, then validates
+   * dynamic input.
+   */
+  static from<const A extends Adjacency>(
+    adjacency: A & ([A[keyof A][number]] extends [Vertex<A>] ? unknown : never)
+  ): Graph<A> {
+    const vertices = new Map<string, VertexNode>();
+
+    for (const vertex of plainKeys(adjacency, "Graph")) {
+      const targets = adjacency[vertex];
+
+      if (targets === undefined) {
+        throw new TypeError("Expected a list of outgoing edges");
+      }
+
+      vertices.set(vertex, {
+        targets: Object.freeze([...targets]),
+        next: [],
+        mark: 0,
+        scans: 0,
+        members: undefined,
+      });
+    }
+
+    const resolve = (target: string): VertexNode => {
+      const node = vertices.get(target);
+
+      if (node === undefined) {
+        throw new RangeError(`Unknown target vertex: ${target}`);
+      }
+
+      return node;
+    };
+
+    for (const node of vertices.values()) {
+      node.next = node.targets.map(resolve);
+    }
+
+    return new Graph<A>(construct, vertices);
+  }
+
+  /**
+   * Test whether a vertex exists and narrow a dynamic name to the known vertices.
+   *
+   * Returns a type predicate only for a dynamic name on a closed vertex set. An open dictionary
+   * or a finite literal name returns plain `boolean`. Runs in O(1) time.
+   *
+   * @param vertex - Vertex name to test.
+   * @returns `true` when the graph contains `vertex`.
+   */
+  hasVertex<S extends AnyGraph, const Name extends string>(
+    this: S,
+    vertex: Name & GraphVertexGuard<S, Name>
+  ): vertex is Name & AnyVertex<S> & GraphVertexGuard<S, Name>;
+  hasVertex(vertex: string): boolean;
+  hasVertex(vertex: string): boolean {
+    return this.#vertices.has(vertex);
+  }
+
+  /**
+   * Return the vertices in insertion order as one frozen array shared between calls.
+   * Runs in O(1) time.
+   *
+   * @returns Frozen vertices in the order they were supplied to {@link Graph.from}.
+   */
+  vertices<S extends AnyGraph>(this: S): readonly AnyVertex<S>[];
+  vertices(): readonly string[] {
+    return this.#order;
+  }
+
+  /** Return the original neighbor order, including repeated edges, in O(1). */
+  neighbors<S extends AnyGraph, const K extends SharedVertex<S>>(
+    this: S,
+    vertex: K
+  ): GraphNeighbors<S, K>;
+  neighbors(vertex: string): readonly string[] {
+    const node = this.#vertices.get(vertex);
+
+    if (node === undefined) {
+      throw new RangeError(`Unknown vertex: ${vertex}`);
+    }
+
+    return node.targets;
+  }
+
+  /**
+   * Test whether a directed path of zero or more edges reaches `to` from `from`.
+   *
+   * The identical existing vertex is reachable from itself by a zero-length path. Unknown literal
+   * vertices are rejected at compile time by the same vertex constraint as {@link Graph.neighbors};
+   * missing dynamic vertices return `false`. Traversal is iterative over edges resolved once at
+   * construction, visits each vertex and edge at most once in O(V + E) time, and returns early
+   * once `to` is found. Each node records the current search number, so marks need no clearing
+   * and the search needs O(V) space only for the pending list. Once searches have cost about
+   * as much as an index, the next query builds an O(V + E) time and space reachability index once and
+   * later queries use its component order, interval labels, tree check, and pruned search.
+   * Closed literal graphs resolve to
+   * `true` or `false` through a bounded type-level search
+   * over query-vertex unions; open or uncertain graphs and searches that exhaust the type-level
+   * budget widen to `boolean`.
+   *
+   * @param from - Source vertex.
+   * @param to - Target vertex.
+   * @returns `true` when `to` is reachable from `from`, `false` otherwise, or `boolean` when the
+   * graph's shape or query budget cannot be resolved statically.
+   */
+  canReach<
+    S extends AnyGraph,
+    const From extends SharedVertex<S>,
+    const To extends SharedVertex<S>,
+  >(this: S, from: From, to: To): GraphCanReach<S, From, To>;
+  canReach(from: string, to: string): boolean {
+    const source = this.#vertices.get(from);
+    const goal = this.#vertices.get(to);
+
+    if (source === undefined || goal === undefined) {
+      return false;
+    }
+
+    if (source === goal) {
+      return true;
+    }
+
+    if (this.#index !== undefined) {
+      return this.#index.canReach(source, goal);
+    }
+
+    if (this.#work > this.#budget) {
+      return this.#useIndex(source, goal);
+    }
+
+    return this.#search(source, goal);
+  }
+
+  #useIndex(source: VertexNode, goal: VertexNode): boolean {
+    this.#index = new ReachIndex([...this.#vertices.values()]);
+
+    return this.#index.canReach(source, goal);
+  }
+
+  #search(source: VertexNode, goal: VertexNode): boolean {
+    // A fresh number invalidates every earlier mark. No callback can start a nested search.
+    this.#searches += 1;
+    const search = this.#searches;
+    source.mark = search;
+    const pending = [source];
+    let work = this.#work;
+
+    for (const node of pending) {
+      const nexts = node.next;
+      work += 1 + nexts.length;
+
+      for (const next of nexts) {
+        if (next === goal) {
+          this.#work = work;
+
+          return true;
+        }
+
+        if (next.mark !== search) {
+          next.mark = search;
+          pending.push(next);
+        }
+      }
+    }
+
+    this.#work = work;
+
+    return false;
+  }
+
+  /**
+   * Check an outgoing edge. Short or rarely queried lists scan in O(out-degree); a long list
+   * builds an O(out-degree) target set once earlier scans have cost about as much, then answers
+   * in O(1) expected time. Literal tuples can prove the answer.
+   */
+  hasEdge<S extends AnyGraph, const F extends SharedVertex<S>, const T extends SharedVertex<S>>(
+    this: S,
+    from: F,
+    to: T
+  ): GraphHasEdge<S, F, T>;
+  hasEdge(from: string, to: string): boolean {
+    const node = this.#vertices.get(from);
+
+    if (node === undefined) {
+      return false;
+    }
+
+    return hasEdgeIndexed(node, to);
+  }
+}

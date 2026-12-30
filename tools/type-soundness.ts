@@ -1,0 +1,642 @@
+/**
+ * Compare inferred types with runtime values. Each generated program runs first. A second file then
+ * assigns every observed value to its inferred type, so a type that lies fails to compile.
+ */
+import * as FileSystem from "node:fs";
+
+const programs = Number(process.argv[2] ?? 400);
+const seed = Number(process.argv[3] ?? 1);
+
+// One directory for each seed lets several seeds run at once.
+const directory = `.vp/type-soundness/${seed}`;
+
+/** Park-Miller generator. Every product stays below the safe integer limit. */
+let state = seed * 7919;
+
+const random = (limit: number): number => {
+  state = (state * 48_271) % 2_147_483_647;
+
+  return state % limit;
+};
+
+const choose = (options: readonly string[]): string => options[random(options.length)] ?? "0";
+
+const list = (count: number, item: () => string): readonly string[] =>
+  Array.from({ length: count }, item);
+
+/** Sometimes hide the value behind a union or its wide type, as a real caller would. */
+const blur = (item: () => string): string => {
+  const kind = random(8);
+
+  if (kind === 0) {
+    return `pick(${item()}, ${item()})`;
+  }
+
+  if (kind === 1) {
+    return `${choose(["widen", "widen", "untyped", "brand"])}(${item()})`;
+  }
+
+  return item();
+};
+
+const integer = (): string => String(random(24) - 8);
+
+/** Quarters produce fractions with no digit, one digit and two digits. */
+const decimal = (): string => String((random(48) - 16) / 4);
+
+const word = (): string =>
+  JSON.stringify(list(random(4), () => choose(["a", "b", "Z", "é"])).join(""));
+
+const index = (): string => blur(() => choose(["-9", "-3", "-1", "0", "1", "2", "3", "0.5", "9"]));
+const observed: string[] = [];
+
+const observe = (expression: string): void => {
+  observed.push(`export const v${observed.length} = ${expression};`);
+};
+
+const sequence = (name: "Queue" | "Stack"): void => {
+  const [add, remove] = name === "Stack" ? ["push", "tryPop"] : ["enqueue", "tryDequeue"];
+  const item = (): string => blur(random(2) === 0 ? integer : word);
+
+  const build = (): string => {
+    let built = `${name}.of(${list(random(5), item).join(", ")})`;
+
+    for (let step = random(5); step > 0; step -= 1) {
+      built += random(3) === 0 ? ".reverse()" : `.${add}(${item()})`;
+    }
+
+    return built;
+  };
+
+  const first = build();
+  const second = build();
+  const value = random(2) === 0 ? `either(${first}, ${second})` : first;
+
+  observe(`${value}.${remove}()?.[0]`);
+  observe(`${value}.${add}(0).${remove}()?.[1].toArray()`);
+  observe(`${value}.at(${index()})`);
+  observe(`${value}.size`);
+  observe(`${value}.tryPeek()`);
+
+  if (name === "Stack") {
+    observe(`guardStackPeek(${value})`);
+    observe(`guardStackPop(${value})`);
+  } else {
+    observe(`guardQueuePeek(${value})`);
+    observe(`guardQueuePop(${value})`);
+  }
+};
+
+const listProgram = (): void => {
+  const item = (): string => blur(random(2) === 0 ? integer : word);
+  let size = random(5);
+  let value = "List.empty()";
+
+  if (size > 0) {
+    value =
+      random(5) === 0
+        ? `List.from([${list(size, item).join(", ")}])`
+        : `List.of(${list(size, item).join(", ")})`;
+  }
+
+  for (let step = random(5); step > 0; step -= 1) {
+    const action = random(4);
+
+    if (action === 0) {
+      value += `.push(${item()})`;
+      size += 1;
+    } else if (action === 1 && size > 0) {
+      value += `.with(${random(size)}, ${item()})`;
+    } else if (action === 2 && size > 0) {
+      const first = random(size);
+      const second = random(size);
+
+      value += `.with(pick(${first}, ${second}), ${item()})`;
+    } else {
+      value += `.concat([${item()}])`;
+      size += 1;
+    }
+  }
+
+  observe(`${value}.at(${index()})`);
+  observe(`${value}.at(-1)`);
+  observe(`${value}.size`);
+  observe(`${value}.toArray()`);
+  observe(`${value}.tryPop()?.[0]`);
+  observe(`${value}.push(0).tryPop()?.[1].toArray()`);
+  observe(`${value}.slice(${index()}, ${index()}).toArray()`);
+  observe(`${value}.concat([${item()}]).at(-1)`);
+  observe(`${value}.push(${item()}).with(0, ${item()}).toArray()`);
+  observe(`${value}.isNonEmpty()`);
+  observe(`guardListPop(${value})`);
+
+  if (size > 0) {
+    observe(`${value}.with(${Math.min(1, size - 1)}, ${item()}).toArray()`);
+  }
+};
+
+/** Pick one member type and one order. Every set in a chain must share the order. */
+const ordering = (): readonly [() => string, string] => {
+  const item = [word, integer, decimal][random(3)] ?? integer;
+  const name = item === word ? "compareStrings" : "compareNumbers";
+
+  const custom =
+    item === word
+      ? "(a: string, b: string) => (a === b ? 0 : a.length - b.length || (a < b ? -1 : 1))"
+      : "(a: number, b: number) => Math.abs(a) - Math.abs(b) || a - b";
+
+  return [item, choose([name, name, `reverseOrder(${name})`, custom])];
+};
+
+const collections = (): void => {
+  const [item, order] = ordering();
+  const name = `order${observed.length}`;
+  observed.push(`export const ${name} = ${order};`);
+
+  const items = (): string => [item(), ...list(random(5), () => blur(item))].join(", ");
+
+  const makeSet = (): string =>
+    random(5) === 0
+      ? `OrderedSet.empty(${name}).add(${blur(item)})`
+      : `OrderedSet.from([${items()}], ${name})`;
+
+  const makeHeap = (): string =>
+    random(5) === 0
+      ? `Heap.empty(${name}).push(${blur(item)})`
+      : `Heap.from([${items()}], ${name})`;
+
+  const natural = order.startsWith("compare");
+
+  const setBase = (): string =>
+    natural && random(2) === 0 ? `OrderedSet.of(${items()})` : makeSet();
+
+  const heapBase = (): string => (natural && random(2) === 0 ? `Heap.of(${items()})` : makeHeap());
+  let set = random(2) === 0 ? `either(${setBase()}, ${setBase()})` : setBase();
+  let heap = random(2) === 0 ? `either(${heapBase()}, ${heapBase()})` : heapBase();
+
+  for (let step = random(4); step > 0; step -= 1) {
+    const operation = choose(["add", "delete", "union", "intersection", "difference"]);
+
+    const other = random(2) === 0 ? `either(${makeSet()}, ${makeSet()})` : makeSet();
+    const argument = operation === "add" || operation === "delete" ? blur(item) : other;
+
+    set += `.${operation}(${argument})`;
+    heap += random(3) === 0 ? `.push(${blur(item)}).pop()[1].push(${item()})` : `.push(${item()})`;
+  }
+
+  observe(`${set}.toArray()`);
+  observe(`${set}.at(${index()})`);
+  observe(`${set}.has(${blur(item)})`);
+  observe(`${set}.size`);
+  observe(`${heap}.peek()`);
+  observe(`${heap}.size`);
+  observe(`${heap}.pop()[1].tryPeek()`);
+  observe(`${heap}.pop()[1].nonEmpty`);
+};
+
+const graph = (): void => {
+  const vertices = ["a", "b", "c", "d", "e"].slice(0, 1 + random(5)).map((name) => `"${name}"`);
+  const vertex = (): string => choose(vertices);
+  const query = (): string => (random(5) === 0 ? `pick(${vertex()}, ${vertex()})` : vertex());
+
+  const build = (): string => {
+    const edges = vertices.map((name) => `${name}: [${list(random(3), query).join(", ")}]`);
+
+    return `Graph.from({ ${edges.join(", ")} })`;
+  };
+
+  const first = build();
+  const second = build();
+  const value = random(2) === 0 ? `either(${first}, ${second})` : first;
+  const argument = random(2) === 0 ? `either(${first}, ${second})` : value;
+  observe(`${value}.canReach(${query()}, ${query()})`);
+  observe(`${value}.hasEdge(${query()}, ${query()})`);
+  observe(`${value}.neighbors(${query()})`);
+  observe(`${value}.vertices()`);
+  observe(`topologicalSort(${argument})`);
+  observe(`findCycle(${argument})`);
+  observe(`shortestPath(${argument}, ${query()}, ${query()})`);
+  observe(
+    `shortestPath(${argument}, ${query()}, ${query()}, (left, right) => (left === right ? 0 : 1))`
+  );
+  observe(`[...distancesFrom(${argument}, ${query()})]`);
+  observe(`[...distancesFrom(${argument}, ${query()}, (left, right) => (left === right ? 0 : 1))]`);
+  observe(`stronglyConnectedComponents(${argument})`);
+  const guardedName = random(2) === 0 ? `widen(${query()})` : 'widen("missing")';
+  observe(`guardGraphReach(${first}, ${guardedName}, ${query()})`);
+};
+
+const trie = (): void => {
+  const build = (): string => `Trie.of(${list(random(6), () => blur(word)).join(", ")})`;
+  const first = build();
+  const second = build();
+  const value = random(2) === 0 ? `either(${first}, ${second})` : first;
+  observe(`${value}.has(${blur(word)})`);
+  observe(`${value}.prefix(${blur(word)})`);
+  const guardedText = random(2) === 0 ? `widen(${word()})` : 'widen("missing")';
+  observe(`guardTrieHasWord(${first}, ${guardedText})`);
+};
+
+const matcherWords = (): string =>
+  `WordMatcher.of(${list(1 + random(3), () => blur(() => choose(['"a"', '"b"', '"ab"', '"ba"', '"aa"', '"aba"']))).join(", ")})`;
+
+const matcherText = (): string =>
+  JSON.stringify(list(random(6), () => choose(["a", "b"])).join(""));
+
+const wordMatcher = (): void => {
+  const matcher = matcherWords();
+  const literal = matcherText();
+
+  observe(`${matcher}.has(${literal})`);
+  observe(`${matcher}.has(${blur(() => matcherText())})`);
+  observe(`${matcher}.first(${literal})?.word`);
+  observe(`${matcher}.replace(${literal}, (word) => "[" + word + "]")`);
+  observe(`[...${matcher}.matches(${literal})].length`);
+};
+
+const rangeTrees = (): void => {
+  const size = 1 + random(3);
+  const items = list(size, () => integer()).join(", ");
+  const fenwickA = `FenwickTree.from([${items}])`;
+  const fenwickB = `FenwickTree.from([${list(size, () => integer()).join(", ")}])`;
+  const segmentA = `SegmentTree.from([${items}], (left: number, right: number) => left + right, 0)`;
+  const segmentB = `SegmentTree.from([${list(size, () => integer()).join(", ")}], (left: number, right: number) => left + right, 0)`;
+  const fenwick = random(2) === 0 ? `either(${fenwickA}, ${fenwickB})` : fenwickA;
+  const segment = random(2) === 0 ? `either(${segmentA}, ${segmentB})` : segmentA;
+  const guardedIndex = `widen(${random(size + 1)})`;
+  observe(`${fenwick}.tryGet(${index()})`);
+  observe(`${fenwick}.hasIndex(${index()})`);
+  observe(`guardFenwickGet${size}(${fenwick}, ${guardedIndex})`);
+  observe(`${segment}.tryGet(${index()})`);
+  observe(`${segment}.hasIndex(${index()})`);
+  observe(`guardSegmentGet${size}(${segment}, ${guardedIndex})`);
+};
+
+const typedMap = (): void => {
+  const keys = ["a", "b", "c"].map((name) => `"${name}"`);
+  const key = (): string => choose(keys);
+
+  const build = (): string => {
+    let built = `TypedMap.of({ a: ${blur(integer)}, b: ${blur(word)}, c: undefined })`;
+
+    for (let step = random(4); step > 0; step -= 1) {
+      const target = random(4) === 0 ? `pick(${key()}, ${key()})` : key();
+      built += `.set(${target}, ${blur(integer)})`;
+    }
+
+    return built;
+  };
+
+  const first = build();
+  const second = build();
+  const value = random(2) === 0 ? `either(${first}, ${second})` : first;
+
+  observe(`${value}.delete("c").getMany("a", pick("a", "b"))`);
+  const last = random(3) === 0 ? `${value}.delete(pick("a", "b"))` : value;
+  observe(`${last}.get(${key()})`);
+  observe(`${last}.has(pick(${key()}, ${key()}))`);
+  observe(`${last}.getMany(${key()}, pick(${key()}, ${key()}))`);
+  const guardedKey = random(2) === 0 ? `widen(${key()})` : 'widen("missing")';
+  observe(`guardMapGet(${value}, ${guardedKey})`);
+};
+
+const dictionaryKey = (): string => blur(() => choose(['"a"', '"b"', '"c"']));
+
+// TypeScript infers nothing useful from a mix of tagged and literal keys, as with a Map.
+const plainEntry = (): string =>
+  `[${choose(['"a"', 'pick("a", "b")', 'widen("c")'])}, ${choose(["1", "widen(2)", "pick(3, 4)"])}]`;
+
+const dictionary = (): void => {
+  const key = dictionaryKey;
+
+  const entries = (): string =>
+    list(1 + random(3), () => `[${key()}, ${blur(integer)}]`).join(", ");
+
+  const build = (): string => {
+    // An inferred key type can be too narrow for later writes, and those would not compile.
+    if (random(3) === 0) {
+      return `Dictionary.from([${list(1 + random(3), plainEntry).join(", ")}])`;
+    }
+
+    let built = `Dictionary.from<string, number>([${entries()}])`;
+
+    for (let step = random(4); step > 0; step -= 1) {
+      built += choose([
+        `.set(${key()}, ${blur(integer)})`,
+        `.delete(${key()})`,
+        `.update(${key()}, (value) => (value ?? 0) + 1)`,
+        `.merge([[${key()}, ${integer()}]])`,
+      ]);
+    }
+
+    return built;
+  };
+
+  const first = build();
+  const value = random(2) === 0 ? `either(${first}, ${build()})` : first;
+  observe(`Dictionary.from<string, number>([${entries()}]).get(${key()})`);
+  observe(`${value}.size`);
+  observe(`[...${value}]`);
+  observe(`[...${value}.keys()]`);
+  observe(`[...${value}.values()]`);
+};
+
+const networkVertex = (): string => choose(['"a"', '"b"', '"c"']);
+
+const networkWeight = (): string => blur(() => choose(["-2", "-1", "0", "1", "3"]));
+
+const networkEdge = (): string =>
+  `{ from: ${networkVertex()}, to: ${networkVertex()}, weight: ${networkWeight()} }`;
+
+const network = (): void => {
+  const edges = [
+    `{ from: "a", to: "b", weight: ${networkWeight()} }`,
+    ...list(random(4), networkEdge),
+  ];
+
+  observe(`shortestDistances([${edges.join(", ")}], "a") && 1`);
+  observe(`minimumSpanningForest([${edges.join(", ")}])[0]?.weight`);
+};
+
+const disjointSet = (): void => {
+  const item = random(2) === 0 ? integer : word;
+  // Both sets accept this item. Otherwise no call on one of the two would compile.
+  const shared = item();
+
+  const build = (): string =>
+    `DisjointSet.of(${[shared, ...list(random(5), () => blur(item))].join(", ")})`;
+
+  const firstSet = build();
+  const secondSet = build();
+  const value = random(2) === 0 ? `either(${firstSet}, ${secondSet})` : firstSet;
+  const first = blur(item);
+  observe(`DisjointSet.of(${first}, ${blur(item)}).find(${first})`);
+  observe(`${value}.find(${shared})`);
+  observe(`${value}.find(untyped(${item()}))`);
+  observe(`${value}.groups().length`);
+};
+
+const matrix = (): void => {
+  const size = 1 + random(3);
+  const row = (): string => `[${list(size, () => blur(integer)).join(", ")}]`;
+  const make = (): string => `Matrix.of([${list(size, row).join(", ")}])`;
+  let value = random(2) === 0 ? `either(${make()}, ${make()})` : make();
+
+  for (let step = random(4); step > 0; step -= 1) {
+    const operation = choose(["transpose", "add", "multiply"]);
+    const argument = random(2) === 0 ? `either(${make()}, ${make()})` : make();
+    value += operation === "transpose" ? ".transpose()" : `.${operation}(${argument})`;
+  }
+
+  observe(`${value}.tryGet(${index()}, ${index()})`);
+  observe(`${value}.get(0, ${random(size)})`);
+  const guardedRow = `widen(${random(size + 1)})`;
+  const guardedColumn = `widen(${random(size + 1)})`;
+  observe(`guardMatrixGet${size}(${value}, ${guardedRow}, ${guardedColumn})`);
+};
+
+const bitsUnsigned = (): string =>
+  choose([
+    "0",
+    "1",
+    "2",
+    "13",
+    "31",
+    "255",
+    "65536",
+    "2147483648",
+    "4294967295",
+    String(random(1_000_000)),
+  ]);
+
+const bitsIndexLiteral = (): string => choose(["0", "1", "5", "15", "30", "31"]);
+
+const bitsIndex = (): string =>
+  random(3) === 0 ? `pick(${bitsIndexLiteral()}, ${bitsIndexLiteral()})` : bitsIndexLiteral();
+
+const bitsWideIndex = (): string => blur(() => choose([bitsIndexLiteral(), "-1", "32", "1.5"]));
+
+const bits = (): void => {
+  const make = (): string => {
+    const kind = random(4);
+
+    if (kind === 0) {
+      return `Bits.empty()`;
+    }
+
+    if (kind === 1) {
+      return `Bits.full()`;
+    }
+
+    if (kind === 2) {
+      return `Bits.of(${list(random(4), bitsIndex).join(", ")})`;
+    }
+
+    return `Bits.from(${blur(bitsUnsigned)})`;
+  };
+
+  let value = make();
+
+  for (let step = random(5); step > 0; step -= 1) {
+    const operation = choose([
+      "with",
+      "without",
+      "toggle",
+      "union",
+      "intersection",
+      "difference",
+      "symmetricDifference",
+      "complement",
+    ]);
+
+    if (operation === "complement") {
+      value = `${value}.complement()`;
+    } else if (operation === "with" || operation === "without" || operation === "toggle") {
+      value = `${value}.${operation}(${bitsIndex()})`;
+    } else {
+      value = `${value}.${operation}(${make()})`;
+    }
+  }
+
+  const other = make();
+
+  observe(`${value}.value`);
+  observe(`${value}.count`);
+  observe(`${value}.isEmpty()`);
+  observe(`${value}.has(${bitsIndex()})`);
+  observe(`${value}.toArray()`);
+  observe(`[...${value}]`);
+  observe(`${value}.equals(${other})`);
+  observe(`${value}.isSubsetOf(${other})`);
+  observe(`guardBitsWith(${value}, ${bitsWideIndex()}).value`);
+  observe(`guardBitsHas(${value}, ${bitsWideIndex()})`);
+  observe(`guardBitsOf(${bitsWideIndex()}).value`);
+};
+
+/** Type checking slows down sharply with file size, so each file holds a limited number of programs. */
+const PROGRAMS_PER_FILE = 50;
+const starts: number[] = [];
+
+for (let count = 0; count < programs; count += 1) {
+  if (count % PROGRAMS_PER_FILE === 0) {
+    starts.push(observed.length);
+  }
+
+  sequence("Stack");
+  sequence("Queue");
+  listProgram();
+  collections();
+  graph();
+  trie();
+  wordMatcher();
+  typedMap();
+  matrix();
+  disjointSet();
+  dictionary();
+  network();
+  rangeTrees();
+  bits();
+}
+
+const names =
+  "Bits, Dictionary, DisjointSet, FenwickTree, Graph, Heap, List, Matrix, OrderedSet, Queue, SegmentTree, Stack, Trie, TypedMap, WordMatcher, compareNumbers, compareStrings, distancesFrom, findCycle, reverseOrder, shortestPath, stronglyConnectedComponents, topologicalSort";
+
+const helpers = `
+let turn = 0;
+const either = <First, Second>(first: First, second: Second): First | Second => ((turn += 1) % 2 === 0 ? first : second);
+const pick = <const T extends readonly unknown[]>(...options: T): T[number] => options[(turn += 1) % options.length];
+function widen(value: number): number;
+function widen(value: string): string;
+function widen(value: number | string): number | string { return value; }
+const untyped = (value: unknown): any => value;
+type Brand<T> = T & { readonly brand?: "id" };
+function brand(value: number): Brand<number>;
+function brand(value: string): Brand<string>;
+function brand(value: number | string): Brand<number> | Brand<string> { return value; }
+export const guardStackPeek = (value: Stack<readonly (number | string)[]>): number | string | undefined => {
+  if (value.isNonEmpty()) { return value.peek(); }
+  return undefined;
+};
+export const guardStackPop = (value: Stack<readonly (number | string)[]>): number | string | undefined => {
+  if (value.isNonEmpty()) { return value.pop()[0]; }
+  return undefined;
+};
+export const guardQueuePeek = (value: Queue<readonly (number | string)[]>): number | string | undefined => {
+  if (value.isNonEmpty()) { return value.peek(); }
+  return undefined;
+};
+export const guardQueuePop = (value: Queue<readonly (number | string)[]>): number | string | undefined => {
+  if (value.isNonEmpty()) { return value.dequeue()[0]; }
+  return undefined;
+};
+export const guardBitsWith = (value: Bits, index: number): Bits => {
+  if (Bits.isIndex(index)) { return value.with(index); }
+  return value;
+};
+export const guardBitsHas = (value: Bits, index: number): boolean => {
+  if (Bits.isIndex(index)) { return value.has(index); }
+  return false;
+};
+export const guardBitsOf = (index: number): Bits => {
+  if (Bits.isIndex(index)) { return Bits.of(index); }
+  return Bits.empty();
+};
+export const guardListPop = (value: List<readonly (number | string)[]>): number | string | undefined => {
+  if (value.isNonEmpty()) { return value.pop()[0]; }
+  return undefined;
+};
+export const guardGraphReach = <A extends Readonly<Record<string, readonly string[]>>>(
+  value: Graph<A>,
+  name: string,
+  target: keyof A & string
+): boolean => {
+  if (value.hasVertex(name)) { return value.canReach(name, target); }
+  return false;
+};
+type MapFields = Readonly<Record<"a" | "b" | "c", unknown>>;
+export const guardMapGet = (value: TypedMap<MapFields>, key: string): boolean => {
+  if (value.hasKey(key)) { return value.get(key) !== undefined; }
+  return false;
+};
+export const guardMatrixGet1 = (value: Matrix<1, 1>, row: number, column: number): boolean => {
+  if (value.hasRow(row) && value.hasCol(column)) { return value.get(row, column) !== undefined; }
+  return false;
+};
+export const guardMatrixGet2 = (value: Matrix<2, 2>, row: number, column: number): boolean => {
+  if (value.hasRow(row) && value.hasCol(column)) { return value.get(row, column) !== undefined; }
+  return false;
+};
+export const guardMatrixGet3 = (value: Matrix<3, 3>, row: number, column: number): boolean => {
+  if (value.hasRow(row) && value.hasCol(column)) { return value.get(row, column) !== undefined; }
+  return false;
+};
+export const guardTrieHasWord = <Words extends string, Known extends string, Sorted extends readonly string[]>(
+  value: Trie<Words, Known, Sorted>,
+  text: string
+): boolean => {
+  if (value.hasWord(text)) { return value.has(text); }
+  return false;
+};
+export const guardFenwickGet1 = (value: FenwickTree<1>, index: number): number | undefined => {
+  if (value.hasIndex(index)) { return value.get(index); }
+  return undefined;
+};
+export const guardFenwickGet2 = (value: FenwickTree<2>, index: number): number | undefined => {
+  if (value.hasIndex(index)) { return value.get(index); }
+  return undefined;
+};
+export const guardFenwickGet3 = (value: FenwickTree<3>, index: number): number | undefined => {
+  if (value.hasIndex(index)) { return value.get(index); }
+  return undefined;
+};
+export const guardSegmentGet1 = (value: SegmentTree<number, 1>, index: number): number | undefined => {
+  if (value.hasIndex(index)) { return value.get(index); }
+  return undefined;
+};
+export const guardSegmentGet2 = (value: SegmentTree<number, 2>, index: number): number | undefined => {
+  if (value.hasIndex(index)) { return value.get(index); }
+  return undefined;
+};
+export const guardSegmentGet3 = (value: SegmentTree<number, 3>, index: number): number | undefined => {
+  if (value.hasIndex(index)) { return value.get(index); }
+  return undefined;
+};
+`;
+
+/** Runs as its own process and writes one literal for each value. Negative zero has the type 0. */
+const report = `
+const literal = (value) =>
+  Array.isArray(value) ? "[" + value.map(literal).join(", ") + "]" : value === undefined ? "undefined" : JSON.stringify(value === 0 ? 0 : value);
+for (let part = 0; part < ${starts.length}; part += 1) {
+  const values = await import("./program-" + part + ".ts");
+  const lines = Object.entries(values).filter(([name]) => name.startsWith("v")).map(([name, value]) => "export const " + name + ": typeof program." + name + " = " + literal(value) + ";");
+  writeFileSync(new URL("checks-" + part + ".ts", import.meta.url), ['import type * as program from "./program-' + part + '.ts";', ...lines, ""].join("\\n"));
+}
+`;
+
+FileSystem.mkdirSync(directory, { recursive: true });
+
+for (const [part, start] of starts.entries()) {
+  const lines = observed.slice(start, starts[part + 1]);
+
+  FileSystem.writeFileSync(
+    `${directory}/program-${part}.ts`,
+    `import { ${names} } from "../../../dist/index.js";\nimport { minimumSpanningForest, shortestDistances } from "../../../dist/network.js";${helpers}${lines.join("\n")}\n`
+  );
+}
+
+FileSystem.writeFileSync(
+  `${directory}/report.mjs`,
+  `import { writeFileSync } from "node:fs";${report}`
+);
+
+FileSystem.writeFileSync(
+  `${directory}/tsconfig.json`,
+  JSON.stringify({
+    extends: "../../../tsconfig.dist.json",
+    compilerOptions: { isolatedDeclarations: false, declaration: false },
+    // Name the files, so that a longer earlier run leaves nothing to check again.
+    files: starts.map((_, part) => `checks-${part}.ts`),
+    include: [],
+  })
+);

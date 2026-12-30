@@ -1,0 +1,126 @@
+{
+  "name": "typeglass",
+  "version": "0.1.0",
+  "description": "Data structures and algorithms TypeScript solves as you type: exact types for stacks, queues, lists, maps, heaps, graphs and more. Immutable and mutable, no dependencies.",
+  "keywords": [
+    "algorithms",
+    "collections",
+    "data-structures",
+    "deque",
+    "graph",
+    "heap",
+    "immutable",
+    "lru-cache",
+    "ordered-map",
+    "ordered-set",
+    "persistent-data-structures",
+    "priority-queue",
+    "queue",
+    "segment-tree",
+    "stack",
+    "trie",
+    "type-inference",
+    "type-safe",
+    "typescript"
+  ],
+  "homepage": "https://github.com/silverfish2525/typeglass#readme",
+  "bugs": "https://github.com/silverfish2525/typeglass/issues",
+  "license": "MIT",
+  "author": "silverfish2525",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/silverfish2525/typeglass.git"
+  },
+  "files": [
+    "dist"
+  ],
+  "type": "module",
+  "sideEffects": [
+    "./dist/parallel-worker.js"
+  ],
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": "./dist/index.js",
+    "./bit-set": "./dist/bit-set.js",
+    "./bits": "./dist/bits.js",
+    "./bloom-filter": "./dist/bloom-filter.js",
+    "./comparator": "./dist/comparator.js",
+    "./dictionary": "./dist/dictionary.js",
+    "./disjoint-set": "./dist/disjoint-set.js",
+    "./fenwick-tree": "./dist/fenwick-tree.js",
+    "./graph": "./dist/graph.js",
+    "./graph-algorithms": "./dist/graph-algorithms.js",
+    "./heap": "./dist/heap.js",
+    "./indexed-heap": "./dist/indexed-heap.js",
+    "./kd-tree": "./dist/kd-tree.js",
+    "./lazy-segment-tree": "./dist/lazy-segment-tree.js",
+    "./lfu-cache": "./dist/lfu-cache.js",
+    "./lint-plugin": "./dist/lint-plugin.js",
+    "./list": "./dist/list.js",
+    "./lru-cache": "./dist/lru-cache.js",
+    "./matrix": "./dist/matrix.js",
+    "./mutable-deque": "./dist/mutable-deque.js",
+    "./mutable-heap": "./dist/mutable-heap.js",
+    "./mutable-interval-map": "./dist/mutable-interval-map.js",
+    "./mutable-multi-map": "./dist/mutable-multi-map.js",
+    "./mutable-multi-set": "./dist/mutable-multi-set.js",
+    "./mutable-ordered-map": "./dist/mutable-ordered-map.js",
+    "./mutable-ordered-set": "./dist/mutable-ordered-set.js",
+    "./mutable-queue": "./dist/mutable-queue.js",
+    "./mutable-sequence": "./dist/mutable-sequence.js",
+    "./mutable-stack": "./dist/mutable-stack.js",
+    "./mutable-trie": "./dist/mutable-trie.js",
+    "./network": "./dist/network.js",
+    "./ordered-set": "./dist/ordered-set.js",
+    "./parallel": "./dist/parallel.js",
+    "./parallel-worker": "./dist/parallel-worker.js",
+    "./queue": "./dist/queue.js",
+    "./record-codec": "./dist/record-codec.js",
+    "./rope": "./dist/rope.js",
+    "./search": "./dist/search.js",
+    "./segment-tree": "./dist/segment-tree.js",
+    "./sparse-table": "./dist/sparse-table.js",
+    "./stack": "./dist/stack.js",
+    "./suffix-array": "./dist/suffix-array.js",
+    "./trie": "./dist/trie.js",
+    "./typed-map": "./dist/typed-map.js",
+    "./word-matcher": "./dist/word-matcher.js",
+    "./package.json": "./package.json"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "prepack": "vp run build",
+    "prepare": "vp config --no-agent",
+    "release": "{ git diff --quiet && git diff --cached --quiet; } || { echo 'release: refusing — working tree must be clean (staged or unstaged changes could sweep into the release commit)' >&2; exit 1; } && vp run test && vp run build:docs && git add docs/api.md && vp run build && changelogen --release --push"
+  },
+  "devDependencies": {
+    "@arethetypeswrong/core": "0.18.5",
+    "@types/node": "26.6.12",
+    "@vitest/browser-playwright": "5.1.2",
+    "@vitest/coverage-v8": "5.1.2",
+    "changelogen": "0.6.2",
+    "knip": "6.59.0",
+    "playwright": "1.66.1",
+    "publint": "0.3.25",
+    "typescript-5.6": "npm:typescript@5.6.3",
+    "typescript-6.0": "npm:typescript@6.0.3",
+    "vite-plus": "1.12.0"
+  },
+  "devEngines": {
+    "runtime": [
+      {
+        "name": "node",
+        "version": "26.15.1"
+      }
+    ]
+  },
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "packageManager": "pnpm@12.31.0",
+  "changelog": {
+    "noAuthors": true
+  }
+}

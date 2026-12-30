@@ -1,0 +1,301 @@
+import { describe, expect, expectTypeOf, it } from "vite-plus/test";
+
+import { KdTree } from "../src/persistent/kd-tree";
+
+const createRandom = (seed: number): (() => number) => {
+  let state = Math.abs(seed) % 2_147_483_647;
+
+  if (state === 0) {
+    state = 1;
+  }
+
+  return () => {
+    state = (state * 48_271) % 2_147_483_647;
+
+    return state / 2_147_483_647;
+  };
+};
+
+const randomInt = (random: () => number, bound: number): number => Math.floor(random() * bound);
+
+const squaredDistance = (left: readonly number[], right: readonly number[]): number =>
+  left.reduce((sum, value, axis) => sum + (value - (right[axis] ?? 0)) ** 2, 0);
+
+interface Reference {
+  readonly index: number;
+  readonly point: readonly number[];
+  readonly value: string;
+  readonly squared: number;
+}
+
+const readPoint = (point: readonly number[], axis: number): number => point[axis] ?? 0;
+
+const sortReference = (items: readonly Reference[]): Reference[] =>
+  [...items].toSorted((left, right) => left.squared - right.squared || left.index - right.index);
+
+// oxlint-disable-next-line typescript/no-explicit-any -- Callers can pass any, so its effect on inference needs a test.
+const loose = (value: readonly (readonly [readonly number[], string])[]): any => value;
+
+const checkTrial = (
+  tree: KdTree<readonly number[], string>,
+  entries: readonly (readonly [readonly number[], string])[],
+  dimensions: number,
+  trial: number,
+  random: () => number,
+  mismatches: string[]
+): void => {
+  const count = entries.length;
+  const query = Array.from({ length: dimensions }, () => randomInt(random, 21) - 10);
+
+  const references: Reference[] = entries.map(([point, value], index) => ({
+    index,
+    point,
+    value,
+    squared: squaredDistance(point, query),
+  }));
+
+  const ordered = sortReference(references);
+  const nearest = tree.nearest(query);
+  const [best] = ordered;
+
+  if (
+    best === undefined ||
+    nearest === undefined ||
+    nearest[1] !== best.value ||
+    Math.abs(nearest[2] ** 2 - best.squared) > 1e-6
+  ) {
+    mismatches.push(`nearest ${JSON.stringify({ dimensions, query, actual: nearest })}`);
+  }
+
+  for (const wanted of [0, 1, 3, count, count + 4]) {
+    const actual = tree.nearestMany(query, wanted);
+    const expected = ordered.slice(0, wanted);
+    const keys = actual.map((hit) => `${hit[1]}:${hit[2].toFixed(6)}`).join(",");
+
+    const wantedKeys = expected
+      .map((hit) => `${hit.value}:${Math.sqrt(hit.squared).toFixed(6)}`)
+      .join(",");
+
+    if (keys !== wantedKeys || !Object.isFrozen(actual)) {
+      mismatches.push(`nearestMany ${JSON.stringify({ dimensions, query, wanted, keys })}`);
+    }
+  }
+
+  const radius = trial % 5 === 0 ? 0 : randomInt(random, 12);
+  const within = tree.within(query, radius);
+  const insideRadius = ordered.filter((hit) => hit.squared <= radius * radius);
+  const withinKeys = within.map((hit) => hit[1]).join(",");
+  const radiusKeys = insideRadius.map((hit) => hit.value).join(",");
+
+  if (withinKeys !== radiusKeys || !Object.isFrozen(within)) {
+    mismatches.push(`within ${JSON.stringify({ dimensions, query, radius, withinKeys })}`);
+  }
+
+  const low = Array.from({ length: dimensions }, () => randomInt(random, 21) - 10);
+  const high = low.map((value) => value + randomInt(random, 12));
+  const box = tree.inside(low, high);
+  const boxExpected: (readonly [readonly number[], string])[] = [];
+
+  for (const [point, value] of entries) {
+    let contained = true;
+
+    for (let axis = 0; axis < dimensions; axis += 1) {
+      const coordinate = readPoint(point, axis);
+
+      if (coordinate < readPoint(low, axis) || coordinate > readPoint(high, axis)) {
+        contained = false;
+      }
+    }
+
+    if (contained) {
+      boxExpected.push([point, value]);
+    }
+  }
+
+  const boxKeys = box.map(([point, value]) => `${JSON.stringify(point)}:${value}`).join(",");
+
+  const boxWanted = boxExpected
+    .map(([point, value]) => `${JSON.stringify(point)}:${value}`)
+    .join(",");
+
+  if (boxKeys !== boxWanted || !Object.isFrozen(box)) {
+    mismatches.push(`inside ${JSON.stringify({ dimensions, low, high, boxKeys })}`);
+  }
+};
+
+const runRandomModel = (): string[] => {
+  const mismatches: string[] = [];
+  const random = createRandom(20_271_301);
+
+  for (const dimensions of [1, 2, 3, 4]) {
+    const count = 5 + randomInt(random, 25);
+    const entries: (readonly [readonly number[], string])[] = [];
+
+    for (let index = 0; index < count; index += 1) {
+      const point = Array.from({ length: dimensions }, () => randomInt(random, 21) - 10);
+      entries.push([point, `v${String(index)}`]);
+    }
+
+    const tree = KdTree.from(entries);
+
+    for (let trial = 0; trial < 20; trial += 1) {
+      checkTrial(tree, entries, dimensions, trial, random, mismatches);
+    }
+  }
+
+  return mismatches;
+};
+
+const typeTree = KdTree.from([[[1, 2], "a"]]);
+
+const invalidEntries = () =>
+  // @ts-expect-error -- Points must have the same number of coordinates.
+  KdTree.from([
+    [[1, 2], "a"],
+    [[3], "b"],
+  ]);
+
+// @ts-expect-error -- Query point length must match the tree point length.
+const invalidQuery = () => typeTree.nearest([1, 2, 3]);
+
+// @ts-expect-error -- Box boundaries must match the tree point length.
+const invalidBox = () => typeTree.inside([0, 0], [1]);
+
+describe("kdTree", () => {
+  it("handles empty, single, duplicate, collinear and multidirectional points", () => {
+    const empty = KdTree.from([]);
+
+    expect(empty.size).toBe(0);
+    expect(empty.nearest([1, 2])).toBeUndefined();
+    expect(empty.nearestMany([1, 2], 2)).toStrictEqual([]);
+    expect(empty.within([1, 2], 5)).toStrictEqual([]);
+    expect(empty.inside([0, 0], [1, 1])).toStrictEqual([]);
+
+    const singlePoint: readonly [number, number] = [3, 4];
+    const single = KdTree.from([[singlePoint, "one"]] as const);
+
+    expect(single.nearest([0, 0])[1]).toBe("one");
+    expect(single.nearest([0, 0])[2]).toBe(5);
+    expect(single.nearestMany([0, 0], 5)[0]?.[0]).toStrictEqual([3, 4]);
+    expect(single.within([0, 0], 5)).toHaveLength(1);
+    expect(single.within([0, 0], 5)[0]?.[2]).toBe(5);
+    expect(single.within([0, 0], 4.999)).toHaveLength(0);
+    expect(single.inside([3, 4], [3, 4])[0]?.[0]).toBe(singlePoint);
+    expect(single.inside([0, 0], [2, 2])).toStrictEqual([]);
+
+    const duplicates = KdTree.from([
+      [[1, 1], "a"],
+      [[1, 1], "b"],
+      [[1, 1], "c"],
+    ]);
+
+    const many = duplicates.nearestMany([1, 1], 5);
+
+    expect(many.map((hit) => hit[1])).toStrictEqual(["a", "b", "c"]);
+    expect(duplicates.nearest([1, 1])[1]).toBe("a");
+    expect(duplicates.within([1, 1], 0).map((hit) => hit[1])).toStrictEqual(["a", "b", "c"]);
+    expect(duplicates.inside([1, 1], [1, 1]).map((hit) => hit[1])).toStrictEqual(["a", "b", "c"]);
+
+    const line = KdTree.from(
+      Array.from({ length: 30 }, (_value, index) => [[index, 0], `p${String(index)}`] as const)
+    );
+
+    expect(line.nearest([15, 4])?.[1]).toBe("p15");
+    expect(line.nearestMany([15, 4], 3).map((hit) => hit[1])).toStrictEqual(["p15", "p14", "p16"]);
+    expect(line.within([15, 0], 2).map((hit) => hit[1])).toStrictEqual([
+      "p15",
+      "p14",
+      "p16",
+      "p13",
+      "p17",
+    ]);
+    expect(line.inside([10, -1], [12, 1]).map((hit) => hit[1])).toStrictEqual([
+      "p10",
+      "p11",
+      "p12",
+    ]);
+    expect([...line].map(([, value]) => value)).toStrictEqual(
+      Array.from({ length: 30 }, (_value, index) => `p${String(index)}`)
+    );
+    expect(line.size).toBe(30);
+  });
+
+  it("validates coordinates, counts, radii and boxes", () => {
+    const bad: (readonly [readonly number[], string])[] = [
+      [[1, 2], "a"],
+      [[1], "b"],
+    ];
+
+    expect(() => KdTree.from(bad)).toThrow(RangeError);
+    expect(() => KdTree.from([[[], "a"]] as const)).toThrow(RangeError);
+    expect(() => KdTree.from([[[Number.NaN], "a"]] as const)).toThrow(RangeError);
+    expect(() => KdTree.from([[[Number.POSITIVE_INFINITY], "a"]] as const)).toThrow(RangeError);
+    expect(() => {
+      Reflect.construct(KdTree, []);
+    }).toThrow(TypeError);
+
+    const tree = KdTree.from([[[1, 2], "a"]]);
+
+    // @ts-expect-error -- A dynamic wrong-length query must be checked at run time.
+    expect(() => tree.nearest([1])).toThrow(RangeError);
+    expect(() => tree.nearest([Number.NaN, 1])).toThrow(RangeError);
+    expect(() => tree.nearestMany([1, 2], -1)).toThrow(RangeError);
+    expect(() => tree.nearestMany([1, 2], 1.5)).toThrow(RangeError);
+    expect(() => tree.within([1, 2], -1)).toThrow(RangeError);
+    expect(() => tree.within([1, 2], Number.NaN)).toThrow(RangeError);
+    // @ts-expect-error -- An empty query point must be checked at run time.
+    expect(() => tree.within([], 1)).toThrow(RangeError);
+    // @ts-expect-error -- A dynamic wrong-length box must be checked at run time.
+    expect(() => tree.inside([1, 2], [1])).toThrow(RangeError);
+    expect(() => tree.inside([2, 0], [1, 0])).toThrow(RangeError);
+    expect(tree.within([1, 2], Number.POSITIVE_INFINITY)).toHaveLength(1);
+    expect(tree.nearestMany([1, 2], 0)).toStrictEqual([]);
+  });
+
+  it("matches a full scan for random points in one to four dimensions", () => {
+    expect(runRandomModel()).toStrictEqual([]);
+  });
+
+  it("keeps literal point and value types, and rejects mixed lengths", () => {
+    const tree = KdTree.from([[[1, 2], "a"]]);
+
+    expectTypeOf(tree).toEqualTypeOf<KdTree<readonly [number, number], string, true>>();
+    expectTypeOf(tree.nearest([1, 2])).toEqualTypeOf<
+      readonly [readonly [number, number], string, number]
+    >();
+    expectTypeOf(tree.nearestMany([1, 2], 2)).toEqualTypeOf<
+      readonly (readonly [readonly [number, number], string, number])[]
+    >();
+    expectTypeOf(tree.inside([0, 0], [1, 1])).toEqualTypeOf<
+      readonly (readonly [readonly [number, number], string])[]
+    >();
+
+    const entries: (readonly [readonly [number, number], string])[] = [[[1, 2], "a"]];
+    const mutableEntries = KdTree.from(entries);
+
+    const iterable = KdTree.from(
+      new Set<readonly [readonly [number, number], string]>([[[1, 2], "a"]])
+    );
+
+    const dynamicEntries: (readonly [number[], string])[] = [[[1, 2], "a"]];
+    const dynamic = KdTree.from(dynamicEntries);
+    const looseTree = KdTree.from(loose([[[1, 2], "a"]]));
+
+    expectTypeOf(mutableEntries).toEqualTypeOf<KdTree<readonly [number, number], string>>();
+    expectTypeOf(mutableEntries.nearest([1, 2])).toEqualTypeOf<
+      readonly [readonly [number, number], string, number] | undefined
+    >();
+    expectTypeOf(iterable.nearest([1, 2])).toEqualTypeOf<
+      readonly [readonly [number, number], string, number] | undefined
+    >();
+    expectTypeOf(dynamic).toEqualTypeOf<KdTree<readonly number[], string>>();
+    expectTypeOf(dynamic.nearest([1, 2])).toEqualTypeOf<
+      readonly [readonly number[], string, number] | undefined
+    >();
+    expectTypeOf(looseTree.nearest([1, 2])).toEqualTypeOf<
+      readonly [readonly number[], unknown, number] | undefined
+    >();
+
+    expect([invalidEntries, invalidQuery, invalidBox]).toHaveLength(3);
+  });
+});

@@ -1,0 +1,33 @@
+name: Feature request
+description: Propose a new feature or API for typeglass
+labels: [enhancement, needs-triage]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What are you trying to accomplish that current typeglass API makes hard or impossible?
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      description: API sketch, function signature, or behaviour spec.
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+      description: Other approaches, workarounds you tried, or upstream / adjacent libraries that solve this.
+
+  - type: checkboxes
+    id: scope
+    attributes:
+      label: Scope check
+      options:
+        - label: This is additive (does not change existing behaviour of a documented API).
+        - label: I have checked existing issues for the same request.

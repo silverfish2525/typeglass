@@ -1,0 +1,221 @@
+// oxlint-disable vitest/no-conditional-in-test -- Randomized matches compare against a simple double loop.
+// oxlint-disable typescript/no-explicit-any -- The any guard is part of the public type contract.
+
+import { describe, expect, expectTypeOf, it } from "vite-plus/test";
+
+import { WordMatcher } from "../src";
+
+const bracket = (word: string): string => `[${word}]`;
+
+type BrandedString = string & { readonly brand?: "id" };
+
+const brandString = (value: string): BrandedString => value;
+
+const textValue = (value: string): string => value;
+
+const naiveMatches = (
+  text: string,
+  words: readonly string[]
+): { word: string; start: number; end: number }[] => {
+  const unique = [...new Set(words)];
+  const found: { word: string; start: number; end: number }[] = [];
+
+  for (const word of unique) {
+    for (let start = 0; start + word.length <= text.length; start += 1) {
+      if (text.startsWith(word, start)) {
+        found.push({ word, start, end: start + word.length });
+      }
+    }
+  }
+
+  return found.toSorted(
+    (left, right) => left.end - right.end || right.word.length - left.word.length
+  );
+};
+
+const naiveReplace = (
+  text: string,
+  words: readonly string[],
+  replacement: (word: string) => string
+): string => {
+  const unique = [...new Set(words)];
+  const parts: string[] = [];
+  let index = 0;
+
+  while (index < text.length) {
+    let chosen = "";
+
+    for (const word of unique) {
+      if (text.startsWith(word, index) && word.length > chosen.length) {
+        chosen = word;
+      }
+    }
+
+    if (chosen.length > 0) {
+      parts.push(replacement(chosen));
+      index += chosen.length;
+    } else {
+      parts.push(text.charAt(index));
+      index += 1;
+    }
+  }
+
+  return parts.join("");
+};
+
+describe("wordMatcher", () => {
+  it("finds words inside words and overlapping matches in order", () => {
+    const matcher = WordMatcher.of("he", "she", "hers", "his");
+
+    expect([...matcher.matches("ushers")]).toStrictEqual([
+      { word: "she", start: 1, end: 4 },
+      { word: "he", start: 2, end: 4 },
+      { word: "hers", start: 2, end: 6 },
+    ]);
+    expect(matcher.first("ushers")).toStrictEqual({ word: "she", start: 1, end: 4 });
+    expect(matcher.has("ushers")).toBe(true);
+    expect(matcher.has("xyz")).toBe(false);
+    expect(matcher.first("xyz")).toBeUndefined();
+    expect([...matcher.matches("xyz")]).toStrictEqual([]);
+
+    expect([...WordMatcher.of("aa").matches("aaaa")]).toStrictEqual([
+      { word: "aa", start: 0, end: 2 },
+      { word: "aa", start: 1, end: 3 },
+      { word: "aa", start: 2, end: 4 },
+    ]);
+    expect([...WordMatcher.of("aba").matches("ababa")]).toStrictEqual([
+      { word: "aba", start: 0, end: 3 },
+      { word: "aba", start: 2, end: 5 },
+    ]);
+    expect([...WordMatcher.of("a", "a").matches("aa")]).toStrictEqual([
+      { word: "a", start: 0, end: 1 },
+      { word: "a", start: 1, end: 2 },
+    ]);
+  });
+
+  it("replaces leftmost matches, longest at the same start, without overlaps", () => {
+    const matcher = WordMatcher.of("he", "she", "her", "hers");
+
+    expect(matcher.replace("ushers", (word) => word.toUpperCase())).toBe("uSHErs");
+    expect(WordMatcher.of("a", "ab", "abc").replace("abcab", (word) => `(${word})`)).toBe(
+      "(abc)(ab)"
+    );
+    expect(WordMatcher.of("ab", "bc").replace("abc", (word) => `(${word})`)).toBe("(ab)c");
+    expect(WordMatcher.of("he", "she").replace("she", (word) => `(${word})`)).toBe("(she)");
+    expect(WordMatcher.of("ab").replace("xyz", (word) => `(${word})`)).toBe("xyz");
+    expect(WordMatcher.of("ab").replace("", (word) => `(${word})`)).toBe("");
+  });
+
+  it("accepts dynamic strings and rejects empty words at runtime", () => {
+    const dynamicEmpty = textValue("");
+    const dynamicWords: string[] = ["a", ""];
+
+    expect(() => WordMatcher.of(dynamicEmpty)).toThrow(RangeError);
+    expect(() => WordMatcher.from(dynamicWords)).toThrow(RangeError);
+    expect(WordMatcher.of(dynamicEmpty.length > 0 ? "a" : "b").has("b")).toBe(true);
+    expect(WordMatcher.from(["a", "ab"]).has("zab")).toBe(true);
+  });
+
+  it("matches random texts against a double loop", () => {
+    let state = 135_792_468;
+
+    const random = (limit: number): number => {
+      state = (state * 48_271) % 2_147_483_647;
+
+      return state % limit;
+    };
+
+    const failures: string[] = [];
+
+    for (let round = 0; round < 200; round += 1) {
+      const wordSet = new Set<string>();
+
+      for (const count = 1 + random(4); wordSet.size < count;) {
+        let word = "";
+
+        for (let index = 0; index < 1 + random(3); index += 1) {
+          word += random(2) === 0 ? "a" : "b";
+        }
+
+        wordSet.add(word);
+      }
+
+      const words = [...wordSet];
+      let text = "";
+
+      for (let index = 0; index < random(20); index += 1) {
+        text += random(2) === 0 ? "a" : "b";
+      }
+
+      const matcher = WordMatcher.from(words);
+      const expected = naiveMatches(text, words);
+      const actual = [...matcher.matches(text)];
+      const label = `${JSON.stringify(text)} with ${JSON.stringify(words)}`;
+
+      if (JSON.stringify(actual) !== JSON.stringify(expected)) {
+        failures.push(`${label}: matches ${JSON.stringify(actual)} != ${JSON.stringify(expected)}`);
+      }
+
+      if (matcher.first(text)?.word !== expected[0]?.word) {
+        failures.push(`${label}: first mismatch`);
+      }
+
+      if (matcher.has(text) !== expected.length > 0) {
+        failures.push(`${label}: has mismatch`);
+      }
+
+      const replaced = matcher.replace(text, bracket);
+      const expectedReplaced = naiveReplace(text, words, bracket);
+
+      if (replaced !== expectedReplaced) {
+        failures.push(
+          `${label}: replace ${JSON.stringify(replaced)} != ${JSON.stringify(expectedReplaced)}`
+        );
+      }
+    }
+
+    expect(failures).toStrictEqual([]);
+  });
+});
+
+describe("wordMatcher types", () => {
+  it("infers literal word unions and exact has answers", () => {
+    const matcher = WordMatcher.of("he", "she");
+    const dynamicText = textValue("she said");
+    const unionText: "he" | "nope" = Math.random() > 0.5 ? "he" : "nope";
+    const loose: any = "he";
+
+    const longText = "123456789012345678901234567890123456789012345678901234567890he1234";
+
+    expectTypeOf(matcher.matches("")).toEqualTypeOf<
+      IterableIterator<{ word: "he" | "she"; start: number; end: number }, undefined, unknown>
+    >();
+    expectTypeOf(matcher.has("he said")).toEqualTypeOf<true>();
+    expectTypeOf(matcher.has("xyz")).toEqualTypeOf<false>();
+    expectTypeOf(matcher.has("")).toEqualTypeOf<false>();
+    expectTypeOf(matcher.has(longText)).toEqualTypeOf<boolean>();
+    expectTypeOf(matcher.has(unionText)).toEqualTypeOf<boolean>();
+    expectTypeOf(matcher.has(dynamicText)).toEqualTypeOf<boolean>();
+    expectTypeOf(matcher.has(brandString("he"))).toEqualTypeOf<boolean>();
+    expectTypeOf(matcher.has(loose)).toEqualTypeOf<boolean>();
+    expectTypeOf(WordMatcher.from(dynamicWords()).has("he")).toEqualTypeOf<boolean>();
+
+    expect(matcher.has("he said")).toBe(true);
+    expect(matcher.has("xyz")).toBe(false);
+    expect(matcher.has("")).toBe(false);
+    expect(matcher.has(longText)).toBe(true);
+    expect(matcher.has(unionText)).toBe(unionText === "he");
+    expect(matcher.has(dynamicText)).toBe(true);
+    expect(matcher.has(brandString("he"))).toBe(true);
+    expect(matcher.has(loose)).toBe(true);
+  });
+
+  it("rejects empty literal words at compile time", () => {
+    // @ts-expect-error -- WordMatcher.of rejects an empty literal word.
+    expect(() => WordMatcher.of("")).toThrow(RangeError);
+    // @ts-expect-error -- WordMatcher.from rejects an empty literal word.
+    expect(() => WordMatcher.from(["a", ""])).toThrow(RangeError);
+  });
+});
+
+const dynamicWords = (): string[] => ["he"];

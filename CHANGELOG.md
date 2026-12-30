@@ -1,0 +1,20 @@
+# Changelog
+
+## v0.1.0
+
+The first release.
+
+### v0.1.0 Highlights
+
+- Immutable collections whose types know their contents: `Stack`, `Queue`, `List`, `TypedMap`, `OrderedSet`, `Heap`, `Trie`, `Graph`, `Matrix` and `Bits`.
+- Immutable collections for run-time data: `Dictionary`, `Rope`, `SuffixArray`, `SparseTable`, `WordMatcher` and `KdTree`.
+- Mutable collections: stacks, queues, deques, heaps, sorted maps and sets with and without duplicates, interval maps, LRU and LFU caches, tries, disjoint sets, Fenwick and segment trees, bit sets, Bloom filters, and a sequence for fast changes of whole ranges.
+- Algorithms for graphs, networks and path search.
+- `recordCodec`, which sends typed records to another thread and checks them against a schema.
+- `typeglass/parallel`, which runs four heavy jobs on several threads, and `allDistances` for all distances from every vertex.
+- A Vite+ lint rule that finds updates whose result is ignored.
+
+### v0.1.0 Requirements
+
+- TypeScript 5.6 or later and ES modules.
+- Tested in Node 22, 24 and 26, Deno, Bun, and the engines of Chrome, Firefox and Safari.

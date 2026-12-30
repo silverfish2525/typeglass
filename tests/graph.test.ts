@@ -1,0 +1,452 @@
+import { describe, expect, it } from "vite-plus/test";
+
+import { Graph } from "../src";
+import { read } from "../src/internal/array";
+import { ReachIndex } from "../src/internal/reach-index";
+import type { IndexNode } from "../src/internal/reach-index";
+
+interface VertexPair {
+  readonly from: string;
+  readonly to: string;
+}
+
+const createRandom = (seed: number): (() => number) => {
+  let state = Math.abs(seed) % 2_147_483_647;
+
+  if (state === 0) {
+    state = 1;
+  }
+
+  return () => {
+    state = (state * 48_271) % 2_147_483_647;
+
+    return state / 2_147_483_647;
+  };
+};
+
+const randomInt = (random: () => number, bound: number): number => Math.floor(random() * bound);
+
+const naiveCanReach = (
+  adjacency: Readonly<Record<string, readonly string[]>>,
+  from: string,
+  to: string
+): boolean => {
+  if (!Object.hasOwn(adjacency, from) || !Object.hasOwn(adjacency, to)) {
+    return false;
+  }
+
+  if (from === to) {
+    return true;
+  }
+
+  const seen = new Set<string>([from]);
+  const pending = [from];
+
+  for (const vertex of pending) {
+    const targets = adjacency[vertex];
+
+    if (targets === undefined) {
+      continue;
+    }
+
+    for (const target of targets) {
+      if (target === to) {
+        return true;
+      }
+
+      if (!seen.has(target)) {
+        seen.add(target);
+        pending.push(target);
+      }
+    }
+  }
+
+  return false;
+};
+
+const naiveHasEdge = (
+  adjacency: Readonly<Record<string, readonly string[]>>,
+  from: string,
+  to: string
+): boolean => {
+  if (!Object.hasOwn(adjacency, from)) {
+    return false;
+  }
+
+  const targets = adjacency[from];
+
+  return targets?.includes(to) ?? false;
+};
+
+const allPairs = (adjacency: Readonly<Record<string, readonly string[]>>): VertexPair[] => {
+  const vertices = Object.keys(adjacency);
+  const pairs: VertexPair[] = [];
+
+  for (const from of vertices) {
+    for (const to of vertices) {
+      pairs.push({ from, to });
+    }
+  }
+
+  return pairs;
+};
+
+const buildRandomDigraph = (seed: number, trial: number): Record<string, string[]> => {
+  const random = createRandom(seed + trial * 101);
+  const count = 1 + randomInt(random, 40);
+  const dense = trial % 2 === 1;
+  const adjacency: Record<string, string[]> = {};
+
+  for (let index = 0; index < count; index += 1) {
+    const targets: string[] = [];
+    const targetCount = dense ? randomInt(random, count + 1) : randomInt(random, 4);
+
+    for (let edge = 0; edge < targetCount; edge += 1) {
+      targets.push(`v${randomInt(random, count)}`);
+    }
+
+    if (random() < 0.2) {
+      targets.push(`v${index}`);
+    }
+
+    if (targets.length > 0 && random() < 0.2) {
+      targets.push(read(targets, 0));
+    }
+
+    adjacency[`v${index}`] = targets;
+  }
+
+  return adjacency;
+};
+
+const buildStructuredDigraphs = (): Record<string, string[]>[] => {
+  const random = createRandom(77);
+  const dag: Record<string, string[]> = {};
+
+  for (let index = 0; index < 14; index += 1) {
+    const targets: string[] = [];
+
+    for (let next = index + 1; next < 14; next += 1) {
+      if (random() < 0.25) {
+        targets.push(`v${next}`);
+      }
+    }
+
+    dag[`v${index}`] = targets;
+  }
+
+  const cycle: Record<string, string[]> = {};
+  const cycleCount = 17;
+
+  for (let index = 0; index < cycleCount; index += 1) {
+    cycle[`v${index}`] = [`v${(index + 1) % cycleCount}`];
+  }
+
+  const smallCycles: Record<string, string[]> = {};
+  const groupCount = 8;
+  const groupSize = 3;
+
+  for (let group = 0; group < groupCount; group += 1) {
+    for (let member = 0; member < groupSize; member += 1) {
+      const index = group * groupSize + member;
+      const targets = [`v${group * groupSize + ((member + 1) % groupSize)}`];
+
+      if (member === groupSize - 1 && group + 1 < groupCount) {
+        targets.push(`v${(group + 1) * groupSize}`);
+      }
+
+      smallCycles[`v${index}`] = targets;
+    }
+  }
+
+  const disconnected: Record<string, string[]> = {};
+
+  for (let index = 0; index < 16; index += 1) {
+    disconnected[`v${index}`] = [`v${(index + 2) % 16}`];
+  }
+
+  disconnected["v10"] = [];
+  disconnected["v11"] = [];
+
+  const selfLoops: Record<string, string[]> = {};
+
+  for (let index = 0; index < 8; index += 1) {
+    selfLoops[`v${index}`] = [`v${index}`];
+  }
+
+  selfLoops["v0"] = ["v0", "v1", "v1", "v0"];
+  selfLoops["v1"] = ["v1", "v2"];
+
+  const duplicates: Record<string, string[]> = {};
+  const duplicateCount = 12;
+
+  for (let index = 0; index < duplicateCount; index += 1) {
+    const target = `v${(index + 3) % duplicateCount}`;
+    duplicates[`v${index}`] = [target, target, `v${(index + 1) % duplicateCount}`, target];
+  }
+
+  return [dag, cycle, smallCycles, disconnected, selfLoops, duplicates];
+};
+
+const pathAdjacency = (count: number): Record<string, string[]> => {
+  const adjacency: Record<string, string[]> = {};
+
+  for (let index = 0; index < count; index += 1) {
+    adjacency[`v${index}`] = index + 1 < count ? [`v${index + 1}`] : [];
+  }
+
+  return adjacency;
+};
+
+const cycleAdjacency = (count: number): Record<string, string[]> => {
+  const adjacency: Record<string, string[]> = {};
+
+  for (let index = 0; index < count; index += 1) {
+    adjacency[`v${index}`] = [`v${(index + 1) % count}`];
+  }
+
+  return adjacency;
+};
+
+const buildExploreDigraphs = (): Record<string, string[]>[] => {
+  const random = createRandom(999);
+  const graphs: Record<string, string[]>[] = [];
+
+  for (let trial = 0; trial < 300; trial += 1) {
+    const count = 5 + randomInt(random, 20);
+    const adjacency: Record<string, string[]> = {};
+
+    for (let index = 0; index < count; index += 1) {
+      const targets: string[] = [];
+      const targetCount = Math.floor(random() * count * 0.4);
+
+      for (let edge = 0; edge < targetCount; edge += 1) {
+        targets.push(`v${randomInt(random, count)}`);
+      }
+
+      adjacency[`v${index}`] = targets;
+    }
+
+    graphs.push(adjacency);
+  }
+
+  return graphs;
+};
+
+const verifyThreePasses = (adjacency: Readonly<Record<string, readonly string[]>>): boolean => {
+  const graph = Graph.from(adjacency);
+  const pairs = allPairs(adjacency);
+  const expected = pairs.map((pair) => naiveCanReach(adjacency, pair.from, pair.to));
+
+  for (let pass = 0; pass < 3; pass += 1) {
+    const actual = pairs.map((pair) => graph.canReach(pair.from, pair.to));
+
+    expect(actual).toStrictEqual(expected);
+  }
+
+  return true;
+};
+
+describe("graph reachability", () => {
+  it("matches a naive search on random sparse and dense digraphs", () => {
+    for (let trial = 0; trial < 24; trial += 1) {
+      expect(verifyThreePasses(buildRandomDigraph(2026, trial))).toBe(true);
+    }
+  });
+
+  it("matches a naive search across many small random digraphs", () => {
+    for (const adjacency of buildExploreDigraphs()) {
+      expect(verifyThreePasses(adjacency)).toBe(true);
+    }
+  });
+
+  it("matches a naive search on structured digraphs", () => {
+    for (const adjacency of buildStructuredDigraphs()) {
+      expect(verifyThreePasses(adjacency)).toBe(true);
+    }
+  });
+
+  it("keeps answers identical before and after building the index", () => {
+    const adjacency = pathAdjacency(40);
+    const graph = Graph.from(adjacency);
+    const last = "v39";
+
+    expect(graph.canReach("v0", last)).toBe(true);
+
+    for (let query = 0; query < 5; query += 1) {
+      expect(graph.canReach("v0", last)).toBe(true);
+    }
+
+    for (const pair of allPairs(adjacency)) {
+      expect(graph.canReach(pair.from, pair.to)).toBe(naiveCanReach(adjacency, pair.from, pair.to));
+    }
+
+    expect(graph.canReach("unknown", "v0")).toBe(false);
+    expect(graph.canReach("v0", "unknown")).toBe(false);
+  });
+
+  it("rejects unknown vertices in the internal index", () => {
+    const dangling: IndexNode = { next: [] };
+    const leaf: IndexNode = { next: [] };
+    const root: { next: IndexNode[] } = { next: [leaf] };
+    const index = new ReachIndex([root, leaf]);
+
+    expect(index.canReach(root, leaf)).toBe(true);
+    expect(index.canReach(root, dangling)).toBe(false);
+    expect(index.canReach(dangling, root)).toBe(false);
+    expect(() => new ReachIndex([root])).toThrow(RangeError);
+  });
+
+  it("handles a 200,000-vertex path iteratively", () => {
+    const count = 200_000;
+    const graph = Graph.from(pathAdjacency(count));
+    const last = `v${count - 1}`;
+
+    expect(graph.canReach("v0", last)).toBe(true);
+    expect(graph.canReach("v0", last)).toBe(true);
+    expect(graph.canReach("v0", last)).toBe(true);
+    expect(graph.canReach(last, "v0")).toBe(false);
+  });
+
+  it("handles a 200,000-vertex cycle iteratively", () => {
+    const count = 200_000;
+    const graph = Graph.from(cycleAdjacency(count));
+    const last = `v${count - 1}`;
+
+    expect(graph.canReach("v0", last)).toBe(true);
+    expect(graph.canReach("v0", last)).toBe(true);
+    expect(graph.canReach("v0", last)).toBe(true);
+    expect(graph.canReach(last, "v0")).toBe(true);
+  });
+});
+
+const collectEdgeMismatches = (
+  graph: Graph<Record<string, string[]>>,
+  adjacency: Readonly<Record<string, readonly string[]>>,
+  pairs: readonly VertexPair[]
+): string[] => {
+  const mismatches: string[] = [];
+
+  for (const { from, to } of pairs) {
+    const actual = graph.hasEdge(from, to);
+    const expected = naiveHasEdge(adjacency, from, to);
+
+    if (actual !== expected) {
+      mismatches.push(`${from}->${to}: ${String(actual)} !== ${String(expected)}`);
+    }
+  }
+
+  return mismatches;
+};
+
+const namedPairs = (names: readonly string[]): readonly VertexPair[] => {
+  const pairs: VertexPair[] = [];
+
+  for (const from of names) {
+    for (const to of names) {
+      pairs.push({ from, to });
+    }
+
+    pairs.push({ from, to: "missing" }, { from, to: "ghost" });
+  }
+
+  return pairs;
+};
+
+describe("graph edges", () => {
+  it("matches a naive model on random graphs before and after indexing", () => {
+    const mismatches: string[] = [];
+
+    for (let trial = 0; trial < 40; trial += 1) {
+      const adjacency = buildRandomDigraph(404, trial);
+      const graph = Graph.from(adjacency);
+      const names = [...Object.keys(adjacency), "missing", "ghost"];
+      const pairs = namedPairs(names);
+
+      mismatches.push(...collectEdgeMismatches(graph, adjacency, pairs));
+
+      for (let pass = 0; pass < 20; pass += 1) {
+        for (const from of Object.keys(adjacency)) {
+          graph.hasEdge(from, "missing");
+        }
+      }
+
+      mismatches.push(...collectEdgeMismatches(graph, adjacency, pairs));
+    }
+
+    expect(mismatches).toStrictEqual([]);
+  });
+
+  it("matches a naive model on duplicates, self edges, missing targets and 16/17 edges", () => {
+    const adjacency: Record<string, string[]> = {};
+
+    for (let index = 0; index < 16; index += 1) {
+      adjacency[`v${index}`] = [];
+    }
+
+    adjacency["short"] = ["v0", "v1", "v1", "short"];
+    adjacency["exact16"] = ["exact16", ...Array.from({ length: 15 }, (_, index) => `v${index}`)];
+    adjacency["exact17"] = ["exact17", ...Array.from({ length: 16 }, (_, index) => `v${index}`)];
+    adjacency["buildA"] = Array.from({ length: 20 }, (_, index) => `v${index % 5}`);
+    adjacency["buildB"] = Array.from({ length: 24 }, (_, index) => `v${index % 6}`);
+
+    const graph = Graph.from(adjacency);
+    const names = [...Object.keys(adjacency), "missing", "ghost"];
+    const pairs = namedPairs(names);
+    const mismatches = collectEdgeMismatches(graph, adjacency, pairs);
+
+    for (let query = 0; query < 4; query += 1) {
+      graph.hasEdge("exact17", "missing");
+    }
+
+    mismatches.push(...collectEdgeMismatches(graph, adjacency, pairs));
+
+    for (let query = 0; query < 5; query += 1) {
+      graph.hasEdge("buildA", "missing");
+      graph.hasEdge("buildB", "missing");
+    }
+
+    mismatches.push(...collectEdgeMismatches(graph, adjacency, pairs));
+
+    expect(mismatches).toStrictEqual([]);
+  });
+
+  it("matches a naive model on a 10,000-edge hub before and after indexing", () => {
+    const adjacency: Record<string, string[]> = {};
+    const targets: string[] = [];
+
+    for (let index = 0; index < 10_000; index += 1) {
+      targets.push(`t${index % 100}`);
+    }
+
+    targets[0] = "first";
+    targets[1] = "first";
+    targets[5000] = "hub";
+    targets[9999] = "late";
+
+    adjacency["hub"] = targets;
+
+    for (let index = 0; index < 100; index += 1) {
+      adjacency[`t${index}`] = [];
+    }
+
+    adjacency["first"] = ["first", "late", "first", "hub"];
+    adjacency["late"] = ["hub", "late", "late"];
+    adjacency["hub"].push("late", "first", "hub");
+
+    const graph = Graph.from(adjacency);
+    const names = [...Object.keys(adjacency), "missing", "ghost"];
+    const pairs = namedPairs(names);
+    const mismatches = collectEdgeMismatches(graph, adjacency, pairs);
+
+    for (let query = 0; query < 10; query += 1) {
+      graph.hasEdge("hub", "missing");
+      graph.hasEdge("hub", "late");
+      graph.hasEdge("hub", "first");
+    }
+
+    mismatches.push(...collectEdgeMismatches(graph, adjacency, pairs));
+
+    expect(mismatches).toStrictEqual([]);
+  });
+});

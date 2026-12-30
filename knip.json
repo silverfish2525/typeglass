@@ -1,0 +1,9 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  "project": ["src/**/*.ts!", "{src,tests}/**/*.ts", "tools/oxlint/landmines/rules/*.ts"],
+  "entry": ["tests/typescript-versions/consumer.ts"],
+  "ignoreDependencies": ["@arethetypeswrong/core", "publint"],
+  "rules": {
+    "cycles": "error"
+  }
+}

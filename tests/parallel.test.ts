@@ -1,0 +1,1386 @@
+// oxlint-disable oxc/no-async-await, typescript/no-explicit-any, promise/avoid-new, vitest/no-conditional-in-test, vitest/no-hooks, vitest/require-top-level-describe, vitest/consistent-test-it, no-await-in-loop, unicorn/consistent-function-scoping -- The randomized model and shared hooks cover all job kinds.
+// oxlint-disable anti-slop/no-unknown-parameters, anti-slop/no-unknown-returns, anti-slop/no-unsafe-dictionary-type, only-throw-error, no-throw-literal, typescript/no-unsafe-assignment, typescript/no-unsafe-member-access, typescript/no-unsafe-call, typescript/no-unsafe-return, typescript/no-unsafe-argument, typescript/consistent-type-assertions, typescript/no-invalid-void-type, eslint/require-unicode-regexp, promise/prefer-await-to-then, promise/always-return -- Worker doubles and type assertions are checked by the tests themselves.
+import { afterEach, beforeEach, describe, expect, expectTypeOf, it } from "vite-plus/test";
+
+import { Graph, KdTree, Matrix, WordMatcher, allDistances as directDistances } from "../src";
+import { distancesFrom, shortestPath } from "../src/algorithms/graph";
+import type { AnyGraph } from "../src/persistent/graph";
+import * as graphJob from "../src/threads/jobs/graph";
+import * as matrixJob from "../src/threads/jobs/matrix";
+import * as nearestJob from "../src/threads/jobs/nearest";
+import * as wordsJob from "../src/threads/jobs/words";
+import { createPool } from "../src/threads/parallel";
+import type { DistanceTable, ParallelPool, WorkerLike } from "../src/threads/parallel";
+import {
+  PARALLEL_PROTOCOL,
+  PARALLEL_VERSION,
+  describeError,
+  listen,
+  makeFrame,
+  parseFrame,
+} from "../src/threads/parallel-protocol";
+import type { EventPort, Frame } from "../src/threads/parallel-protocol";
+import { attachWorker, workerPort } from "../src/threads/parallel-worker-core";
+
+const DEFAULTS = {
+  matrix: matrixJob.limit.value,
+  graph: graphJob.limit.value,
+  words: wordsJob.limit.value,
+  points: nearestJob.limit.value,
+};
+
+const createInProcessWorker = (mode: "on" | "listener" = "listener"): WorkerLike => {
+  const channel = new MessageChannel();
+  attachWorker(channel.port2);
+  channel.port2.start();
+
+  if (mode === "on") {
+    return {
+      postMessage: (message, transfer) => {
+        channel.port1.postMessage(message, transfer);
+      },
+      on: (type, listener) => {
+        if (type === "message") {
+          channel.port1.addEventListener("message", (event) => {
+            listener(event.data);
+          });
+        } else {
+          channel.port1.addEventListener("error", (event) => {
+            listener(event);
+          });
+        }
+
+        channel.port1.start();
+      },
+      terminate: () => {
+        channel.port1.close();
+        channel.port2.close();
+      },
+    };
+  }
+
+  return {
+    postMessage: (message, transfer) => {
+      channel.port1.postMessage(message, transfer);
+    },
+    addEventListener: (type, listener) => {
+      if (type === "message") {
+        channel.port1.addEventListener("message", (event) => {
+          listener(event);
+        });
+      } else {
+        channel.port1.addEventListener("error", (event) => {
+          listener(event);
+        });
+      }
+
+      channel.port1.start();
+    },
+    terminate: () => {
+      channel.port1.close();
+      channel.port2.close();
+    },
+  };
+};
+
+const pools: ParallelPool[] = [];
+
+const track = (pool: ParallelPool): ParallelPool => {
+  pools.push(pool);
+
+  return pool;
+};
+
+const inProcessPool = (threads: number, mode: "on" | "listener" = "listener"): ParallelPool =>
+  track(createPool({ threads, createWorker: () => createInProcessWorker(mode) }));
+
+beforeEach(() => {
+  matrixJob.limit.value = 1;
+  graphJob.limit.value = 1;
+  wordsJob.limit.value = 1;
+  nearestJob.limit.value = 1;
+});
+
+afterEach(() => {
+  for (const pool of pools.splice(0)) {
+    pool.close();
+  }
+
+  matrixJob.limit.value = DEFAULTS.matrix;
+  graphJob.limit.value = DEFAULTS.graph;
+  wordsJob.limit.value = DEFAULTS.words;
+  nearestJob.limit.value = DEFAULTS.points;
+});
+
+const createRandom = (seed: number): (() => number) => {
+  let state = Math.abs(seed) % 2_147_483_647;
+
+  if (state === 0) {
+    state = 1;
+  }
+
+  return () => {
+    state = (state * 48_271) % 2_147_483_647;
+
+    return state / 2_147_483_647;
+  };
+};
+
+const randomInt = (random: () => number, bound: number): number => Math.floor(random() * bound);
+
+const sameEntries = (
+  left: ReadonlyMap<string, number>,
+  right: ReadonlyMap<string, number>
+): void => {
+  const leftEntries = [...left.entries()].toSorted((a, b) => a[0].localeCompare(b[0]));
+  const rightEntries = [...right.entries()].toSorted((a, b) => a[0].localeCompare(b[0]));
+
+  expect(leftEntries).toStrictEqual(rightEntries);
+};
+
+const checkGraph = (
+  graph: AnyGraph,
+  table: DistanceTable<any>,
+  weight?: (from: string, to: string) => number
+): void => {
+  expect(table.vertices).toStrictEqual(graph.vertices());
+
+  for (const from of graph.vertices()) {
+    const actual = table.distancesFrom(from);
+    let previous = Number.NEGATIVE_INFINITY;
+
+    for (const distance of actual.values()) {
+      expect(distance).toBeGreaterThanOrEqual(previous);
+
+      previous = distance;
+    }
+
+    sameEntries(actual, distancesFrom(graph, from, weight));
+
+    for (const to of graph.vertices()) {
+      const expected =
+        weight === undefined
+          ? shortestPath(graph, from, to)?.distance
+          : shortestPath(graph, from, to, weight)?.distance;
+
+      expect(table.distance(from, to)).toBe(expected);
+    }
+  }
+};
+
+interface FakeOutcome {
+  readonly message?: unknown;
+  readonly error?: Error;
+}
+
+const fakeWorker = (
+  options: {
+    readonly hello?: unknown;
+    readonly respond?: (part: Frame) => FakeOutcome | undefined;
+    readonly onMessage?: () => void;
+  } = {}
+): WorkerLike => {
+  let emit: ((data: unknown) => void) | null = null;
+  let emitError: ((error: unknown) => void) | null = null;
+  const pending: unknown[] = [];
+
+  const deliver = (data: unknown): void => {
+    if (emit === null) {
+      pending.push(data);
+    } else {
+      emit(data);
+    }
+  };
+
+  const hello = options.hello === undefined ? makeFrame("hello", 0, 0) : options.hello;
+  queueMicrotask(() => deliver(hello));
+
+  return {
+    postMessage: (message) => {
+      options.onMessage?.();
+      const frame = parseFrame(message);
+
+      if (frame.part < 0) {
+        return;
+      }
+
+      const outcome = options.respond?.(frame);
+
+      if (outcome?.message !== undefined) {
+        const reply = outcome.message;
+        queueMicrotask(() => deliver(reply));
+      } else if (outcome?.error !== undefined) {
+        const { error } = outcome;
+        queueMicrotask(() => emitError?.(error));
+      }
+    },
+    on: (type, listener) => {
+      if (type === "message") {
+        emit = listener;
+
+        for (const item of pending.splice(0)) {
+          listener(item);
+        }
+      } else {
+        emitError = listener;
+      }
+    },
+    terminate: () => undefined,
+  };
+};
+
+type JobKind = "matrix" | "graph" | "words" | "nearest";
+
+const filteringWorker = (blocked: JobKind): WorkerLike => {
+  const channel = new MessageChannel();
+  attachWorker(channel.port2);
+  channel.port2.start();
+  let emit: ((data: unknown) => void) | null = null;
+  const pending: unknown[] = [];
+  channel.port1.addEventListener("message", (event) => {
+    if (emit === null) {
+      pending.push(event.data);
+    } else {
+      emit(event.data);
+    }
+  });
+  channel.port1.start();
+
+  return {
+    postMessage: (message, transfer) => {
+      const frame = parseFrame(message);
+
+      if (frame.part >= 0 && frame.kind === blocked) {
+        const reply = makeFrame("error", frame.job, frame.part, {
+          ints: [],
+          floats: [],
+          texts: ["job exploded"],
+        });
+
+        queueMicrotask(() => emit?.(reply));
+      } else {
+        channel.port1.postMessage(message, transfer);
+      }
+    },
+    on: (type, listener) => {
+      if (type === "message") {
+        emit = listener;
+
+        for (const item of pending.splice(0)) {
+          listener(item);
+        }
+      }
+    },
+    terminate: () => {
+      channel.port1.close();
+      channel.port2.close();
+    },
+  };
+};
+
+describe("parallel pool", () => {
+  it("runs all four jobs with 1, 2, 3 and 8 threads against normal methods", async () => {
+    const random = createRandom(8_131_337);
+    const words = ["a", "ab", "b", "ba", "aba"];
+    const matcher = WordMatcher.from(words);
+
+    for (const threads of [1, 2, 3, 8]) {
+      const pool = inProcessPool(threads, threads % 2 === 0 ? "listener" : "on");
+
+      for (let trial = 0; trial < 3; trial += 1) {
+        const rows = 1 + randomInt(random, 5);
+        const inner = 1 + randomInt(random, 4);
+        const cols = 1 + randomInt(random, 4);
+
+        const left = Matrix.from(
+          Array.from({ length: rows }, () =>
+            Array.from({ length: inner }, () => randomInt(random, 10) - 5)
+          )
+        );
+
+        const right = Matrix.from(
+          Array.from({ length: inner }, () =>
+            Array.from({ length: cols }, () => randomInt(random, 10) - 5)
+          )
+        );
+
+        const expected = left.multiply(right);
+        const actual = await pool.multiply(left, right);
+
+        for (let row = 0; row < rows; row += 1) {
+          for (let column = 0; column < cols; column += 1) {
+            expect(actual.tryGet(row, column)).toBe(expected.tryGet(row, column));
+          }
+        }
+
+        const vertices = 2 + randomInt(random, 6);
+        const names = Array.from({ length: vertices }, (_value, index) => `v${index}`);
+        const adjacency: Record<string, string[]> = {};
+
+        for (const name of names) {
+          adjacency[name] = Array.from(
+            { length: randomInt(random, 3) },
+            () => names[randomInt(random, vertices)] ?? "v0"
+          );
+        }
+
+        if (trial === 1 && names.length > 2) {
+          adjacency[names[0] ?? "v0"] = [names[1] ?? "v1"];
+          adjacency[names[2] ?? "v2"] = [];
+        }
+
+        const graph = Graph.from(adjacency);
+        checkGraph(graph, await pool.allDistances(graph));
+
+        const weighted = await pool.allDistances(graph, (from, to) =>
+          from.length + to.length === 4 ? 0 : (from.length * 2 + to.length) % 4
+        );
+
+        checkGraph(graph, weighted, (from, to) =>
+          from.length + to.length === 4 ? 0 : (from.length * 2 + to.length) % 4
+        );
+
+        const texts = Array.from({ length: 1 + randomInt(random, 5) }, () => {
+          let text = "";
+
+          for (let index = 0; index < randomInt(random, 8); index += 1) {
+            text += "ab"[randomInt(random, 2)] ?? "a";
+          }
+
+          return text;
+        });
+
+        const found = await pool.findWords(matcher, texts);
+
+        for (let index = 0; index < texts.length; index += 1) {
+          const text = texts[index] ?? "";
+
+          expect(found[index]).toStrictEqual([...matcher.matches(text)]);
+          expect(Object.isFrozen(found[index])).toBe(true);
+        }
+
+        expect(Object.isFrozen(found)).toBe(true);
+
+        const width = 1 + randomInt(random, 3);
+
+        const points = Array.from({ length: 1 + randomInt(random, 8) }, () =>
+          Array.from({ length: width }, () => randomInt(random, 8) - 4)
+        );
+
+        const tree = KdTree.from(points.map((point, index) => [point, `p${index}`]));
+
+        const queries = Array.from({ length: 1 + randomInt(random, 8) }, () =>
+          Array.from({ length: width }, () => randomInt(random, 8) - 4)
+        );
+
+        const count = randomInt(random, 5);
+        const nearest = await pool.nearest(tree, queries, count);
+
+        for (let index = 0; index < queries.length; index += 1) {
+          expect(nearest[index]).toStrictEqual(tree.nearestMany(queries[index] ?? [], count));
+        }
+      }
+    }
+  });
+
+  it("handles empty work, equal points, extra threads, functions and small local jobs", async () => {
+    const pool = inProcessPool(8);
+    const zero = await pool.multiply(Matrix.zeros(2, 0), Matrix.zeros(0, 3));
+
+    expect(zero.rows).toBe(2);
+    expect(zero.cols).toBe(3);
+
+    const noRows = await pool.multiply(Matrix.zeros(0, 3), Matrix.zeros(3, 2));
+
+    expect(noRows.rows).toBe(0);
+    expect(noRows.cols).toBe(2);
+
+    const matcher = WordMatcher.of("he", "she");
+    const noTexts = await pool.findWords(matcher, []);
+
+    expect(noTexts).toStrictEqual([]);
+    expect(Object.isFrozen(noTexts)).toBe(true);
+
+    const tree = KdTree.from([
+      [[0, 0], () => 1],
+      [[0, 0], () => 2],
+    ]);
+
+    const noPoints = await pool.nearest(tree, [], 2);
+
+    expect(noPoints).toStrictEqual([]);
+    expect(Object.isFrozen(noPoints)).toBe(true);
+
+    const nearest = await pool.nearest(
+      tree,
+      [
+        [0, 0],
+        [0, 0],
+      ],
+      2
+    );
+
+    expect(nearest[0]?.[0]?.[2]).toBe(0);
+    expect(nearest[0]?.[0]?.[1]).toBe(tree.nearestMany([0, 0], 2)[0]?.[1]);
+    expect(nearest[0]?.[0]?.[1]).toBeTypeOf("function");
+    expect(nearest[1]).toStrictEqual(nearest[0]);
+
+    const oneRow = Matrix.from([[3]]);
+    const single = await pool.multiply(oneRow, Matrix.from([[4]]));
+
+    expect(single.get(0, 0)).toBe(12);
+
+    const oneText = await pool.findWords(matcher, ["ushers"]);
+
+    expect(oneText[0]).toStrictEqual([...matcher.matches("ushers")]);
+
+    const emptyGraph = Graph.from({});
+    const emptyTable = await pool.allDistances(emptyGraph);
+
+    expect(emptyTable.vertices).toStrictEqual([]);
+
+    const countingPool = track(
+      createPool({
+        threads: 2,
+        createWorker: () => createInProcessWorker(),
+      })
+    );
+
+    await expect(
+      countingPool.multiply(Matrix.from([[1]]), Matrix.from([[2]]))
+    ).resolves.toBeDefined();
+
+    matrixJob.limit.value = DEFAULTS.matrix;
+    graphJob.limit.value = DEFAULTS.graph;
+    wordsJob.limit.value = DEFAULTS.words;
+    nearestJob.limit.value = DEFAULTS.points;
+    let created = 0;
+
+    const localPool = track(
+      createPool({
+        threads: 4,
+        createWorker: () => {
+          created += 1;
+
+          return createInProcessWorker();
+        },
+      })
+    );
+
+    await localPool.multiply(Matrix.from([[1, 2]]), Matrix.from([[3], [4]]));
+    await localPool.allDistances(Graph.from({ a: ["b"], b: [] }));
+    await localPool.findWords(matcher, ["ushers"]);
+    await localPool.nearest(tree, [[0, 0]], 1);
+
+    expect(created).toBe(0);
+
+    const zeroThreads = track(
+      createPool({
+        threads: 0,
+        createWorker: () => {
+          created += 1;
+
+          return createInProcessWorker();
+        },
+      })
+    );
+
+    matrixJob.limit.value = 1;
+    wordsJob.limit.value = 1;
+    await zeroThreads.multiply(Matrix.from([[1]]), Matrix.from([[2]]));
+    await zeroThreads.findWords(matcher, ["ushers"]);
+
+    expect(created).toBe(0);
+  });
+
+  it("checks weights, missing vertices, zero and infinite weights", async () => {
+    const pool = inProcessPool(3);
+    const graph = Graph.from({ a: ["b", "c"], b: ["c", "d"], c: [], d: ["d"] });
+
+    const table = await pool.allDistances(graph, (from, to) => {
+      if (from === "a" && to === "b") {
+        return 0;
+      }
+
+      if (from === "b" && to === "c") {
+        return Number.POSITIVE_INFINITY;
+      }
+
+      return 2;
+    });
+
+    expect(table.distance("a", "b")).toBe(0);
+    expect(table.distance("a", "c")).toBe(2);
+    expect(table.distance("a", "d")).toBe(2);
+    expect(table.distance("d", "a")).toBeUndefined();
+    expect(table.distancesFrom("d").has("a")).toBe(false);
+    await expect(pool.allDistances(graph, () => Number.NaN)).rejects.toThrow(RangeError);
+    await expect(pool.allDistances(graph, () => -1)).rejects.toThrow(RangeError);
+    await expect(
+      pool.allDistances(graph, () => {
+        // oxlint-disable-next-line no-throw-literal, only-throw-error, typescript/only-throw-error -- The pool must turn a thrown non-Error into an Error.
+        throw "bad weight";
+      })
+    ).rejects.toThrow(/bad weight/u);
+
+    const calls: string[] = [];
+    const edges = 5;
+    await pool.allDistances(graph, (from, to) => {
+      calls.push(`${from}>${to}`);
+
+      return 1;
+    });
+
+    expect(calls).toHaveLength(edges);
+
+    const openAdjacency: Record<string, readonly string[]> = { a: ["b"], b: [] };
+    const openGraph = Graph.from(openAdjacency);
+    const openTable = await pool.allDistances(openGraph);
+
+    expect(openTable.distancesFrom("missing").size).toBe(0);
+    expect(openTable.distance("missing", "a")).toBeUndefined();
+  });
+
+  it("matches distancesFrom with the synchronous allDistances function", () => {
+    const random = createRandom(9_711_313);
+
+    expect(directDistances).toBeTypeOf("function");
+
+    for (let trial = 0; trial < 12; trial += 1) {
+      const count = 1 + randomInt(random, 8);
+      const names = Array.from({ length: count }, (_value, index) => `v${index}`);
+      const adjacency: Record<string, string[]> = {};
+
+      for (const name of names) {
+        adjacency[name] = Array.from(
+          { length: randomInt(random, 3) },
+          () => names[randomInt(random, count)] ?? "v0"
+        );
+      }
+
+      if (trial % 3 === 0) {
+        adjacency[names[0] ?? "v0"] = [];
+      }
+
+      const graph = Graph.from(adjacency);
+      checkGraph(graph, directDistances(graph));
+
+      const weight = (from: string, to: string): number => {
+        if (trial % 4 === 0) {
+          if (from === "v0") {
+            return 0;
+          }
+
+          return Number.POSITIVE_INFINITY;
+        }
+
+        return (from.length + to.length) % 4;
+      };
+
+      checkGraph(graph, directDistances(graph, weight), weight);
+    }
+  });
+
+  it("orders equal distances in distancesFrom by the order of vertices", () => {
+    const graph = Graph.from({ source: ["d", "b", "c"], b: [], c: [], d: [] });
+    const table = directDistances(graph);
+
+    expect([...table.distancesFrom("source").keys()]).toStrictEqual(["source", "b", "c", "d"]);
+  });
+
+  it("runs several jobs at once and keeps a failing job separate", async () => {
+    const pool = inProcessPool(2);
+
+    const [matrixResult, graphResult, wordResult, nearestResult] = await Promise.all([
+      pool.multiply(
+        Matrix.from([
+          [1, 2],
+          [3, 4],
+        ]),
+        Matrix.from([[5], [6]])
+      ),
+      pool.allDistances(Graph.from({ a: ["b"], b: [] })),
+      pool.findWords(WordMatcher.of("ab"), ["zab"]),
+      pool.nearest(KdTree.from([[[0], "zero"]]), [[1]], 1),
+    ]);
+
+    expect(matrixResult.get(0, 0)).toBe(17);
+    expect(graphResult.distance("a", "b")).toBe(1);
+    expect(wordResult[0]?.[0]?.word).toBe("ab");
+    expect(nearestResult[0]?.[0]?.[1]).toBe("zero");
+
+    const failingPool = track(
+      createPool({ threads: 1, createWorker: () => filteringWorker("words") })
+    );
+
+    const [good, bad] = await Promise.allSettled([
+      failingPool.multiply(Matrix.from([[2]]), Matrix.from([[3]])),
+      failingPool.findWords(WordMatcher.of("a"), ["a"]),
+    ]);
+
+    expect(good.status).toBe("fulfilled");
+    expect(bad.status).toBe("rejected");
+
+    const after = await failingPool.multiply(Matrix.from([[4]]), Matrix.from([[5]]));
+
+    expect(after.get(0, 0)).toBe(20);
+  });
+
+  it("closes open jobs and rejects later jobs", async () => {
+    const started = Promise.withResolvers<void>();
+
+    const pool = track(
+      createPool({
+        threads: 1,
+        createWorker: () => fakeWorker({ onMessage: () => started.resolve() }),
+      })
+    );
+
+    const job = pool.multiply(Matrix.from([[1]]), Matrix.from([[2]]));
+    await started.promise;
+    pool.close();
+
+    await expect(job).rejects.toThrow(/closed/u);
+    await expect(pool.multiply(Matrix.from([[1]]), Matrix.from([[2]]))).rejects.toThrow(/closed/u);
+
+    const disposed = track(inProcessPool(1));
+
+    expect(disposed[Symbol.dispose]).toBeTypeOf("function");
+
+    disposed[Symbol.dispose]();
+
+    await expect(disposed.findWords(WordMatcher.of("a"), ["a"])).rejects.toThrow(/closed/u);
+  });
+
+  it("rejects bad thread counts at runtime and compile time", () => {
+    const negative = 0 - 1;
+    const fractional = 1 / 2;
+
+    expect(() => createPool({ threads: negative })).toThrow(RangeError);
+    expect(() => createPool({ threads: fractional })).toThrow(RangeError);
+    expect(() => createPool({ threads: Number.NaN })).toThrow(RangeError);
+    expect(() => createPool({ threads: Number.POSITIVE_INFINITY })).toThrow(RangeError);
+
+    const invalidThreads = (): void => {
+      // @ts-expect-error -- A negative thread count is rejected
+      void createPool({ threads: -1 });
+      // @ts-expect-error -- A fractional thread count is rejected
+      void createPool({ threads: 1.5 });
+    };
+
+    expect(invalidThreads).toBeTypeOf("function");
+  });
+
+  it("rejects garbage results for every checked field", async () => {
+    const matrix = async (reply: (part: Frame) => unknown): Promise<void> => {
+      const pool = track(
+        createPool({
+          threads: 1,
+          createWorker: () => fakeWorker({ respond: (part) => ({ message: reply(part) }) }),
+        })
+      );
+
+      await expect(pool.multiply(Matrix.from([[1]]), Matrix.from([[2]]))).rejects.toThrow(Error);
+    };
+
+    const graph = async (reply: (part: Frame) => unknown): Promise<void> => {
+      const pool = track(
+        createPool({
+          threads: 1,
+          createWorker: () => fakeWorker({ respond: (part) => ({ message: reply(part) }) }),
+        })
+      );
+
+      await expect(pool.allDistances(Graph.from({ a: ["b"], b: [] }))).rejects.toThrow(Error);
+    };
+
+    const words = async (reply: (part: Frame) => unknown): Promise<void> => {
+      const pool = track(
+        createPool({
+          threads: 1,
+          createWorker: () => fakeWorker({ respond: (part) => ({ message: reply(part) }) }),
+        })
+      );
+
+      await expect(pool.findWords(WordMatcher.of("a"), ["a"])).rejects.toThrow(Error);
+    };
+
+    const nearest = async (reply: (part: Frame) => unknown): Promise<void> => {
+      const pool = track(
+        createPool({
+          threads: 1,
+          createWorker: () => fakeWorker({ respond: (part) => ({ message: reply(part) }) }),
+        })
+      );
+
+      await expect(pool.nearest(KdTree.from([[[0], "a"]]), [[0]], 1)).rejects.toThrow(Error);
+    };
+
+    const replyFrame = (
+      part: Frame,
+      kind: string,
+      ints: readonly unknown[],
+      floats: readonly unknown[],
+      texts: readonly unknown[] = []
+    ): Record<string, unknown> => ({
+      protocol: PARALLEL_PROTOCOL,
+      version: PARALLEL_VERSION,
+      kind,
+      job: part.job,
+      part: part.part,
+      ints,
+      floats,
+      texts,
+    });
+
+    await matrix(() => "garbage");
+    await matrix((part) => ({
+      ...replyFrame(part, "matrix", [], [new Float64Array(1)]),
+      protocol: "wrong",
+    }));
+    await matrix((part) => ({
+      ...replyFrame(part, "matrix", [], [new Float64Array(1)]),
+      version: "9.9.9",
+    }));
+    await matrix((part) =>
+      replyFrame({ ...part, part: part.part + 50 }, "matrix", [], [new Float64Array(1)])
+    );
+    await matrix((part) => replyFrame(part, "graph", [], [new Float64Array(1)]));
+    await matrix((part) => replyFrame(part, "matrix", [], [new Int32Array(1)]));
+    await matrix((part) => replyFrame(part, "matrix", [new Int32Array(0)], [new Float64Array(1)]));
+    await matrix((part) => replyFrame(part, "matrix", [], []));
+    await matrix((part) => replyFrame(part, "matrix", [], [new Float64Array(2)]));
+    await matrix((part) => replyFrame(part, "matrix", [], [new Float64Array(0)]));
+
+    await graph((part) => replyFrame(part, "graph", [], [new Float64Array(2).fill(Number.NaN)]));
+    await graph((part) => replyFrame(part, "graph", [], [new Float64Array(1)]));
+    await graph((part) => replyFrame(part, "graph", [], [new Int32Array(4)]));
+    await graph((part) => replyFrame(part, "graph", [new Int32Array(0)], [new Float64Array(2)]));
+    await graph((part) => replyFrame(part, "words", [], [new Float64Array(2)]));
+
+    await words((part) => replyFrame(part, "words", [new Int32Array(1)], []));
+    await words((part) => replyFrame(part, "words", [new Int32Array(2), new Int32Array(0)], []));
+    await words((part) => replyFrame(part, "words", [new Int32Array([1]), new Int32Array(0)], []));
+    await words((part) =>
+      replyFrame(part, "words", [new Int32Array([1]), new Int32Array([0, 5, 0])], [])
+    );
+    await words((part) =>
+      replyFrame(part, "words", [new Int32Array([1]), new Int32Array([1, 0, 0])], [])
+    );
+    await words((part) =>
+      replyFrame(part, "words", [new Int32Array([1]), new Int32Array([0, 0, 5])], [])
+    );
+    await words((part) => replyFrame(part, "words", [new Int32Array([-1]), new Int32Array(0)], []));
+    await words((part) =>
+      replyFrame(part, "words", [new Int32Array([1]), new Float64Array(3)], [])
+    );
+    await words((part) =>
+      replyFrame(part, "words", [new Int32Array([1]), new Int32Array(0)], [new Float64Array(1)])
+    );
+
+    await nearest((part) => replyFrame(part, "nearest", [new Int32Array(1)], []));
+    await nearest((part) =>
+      replyFrame(
+        part,
+        "nearest",
+        [new Int32Array([1, 0]), new Int32Array(0)],
+        [new Float64Array(0)]
+      )
+    );
+    await nearest((part) =>
+      replyFrame(
+        part,
+        "nearest",
+        [new Int32Array([1]), new Int32Array([0])],
+        [new Float64Array([Number.NaN])]
+      )
+    );
+    await nearest((part) =>
+      replyFrame(
+        part,
+        "nearest",
+        [new Int32Array([1]), new Int32Array([3])],
+        [new Float64Array([1])]
+      )
+    );
+    await nearest((part) =>
+      replyFrame(
+        part,
+        "nearest",
+        [new Int32Array([1]), new Int32Array([0])],
+        [new Float64Array([-1])]
+      )
+    );
+    await nearest((part) =>
+      replyFrame(
+        part,
+        "nearest",
+        [new Int32Array([0]), new Int32Array([0])],
+        [new Float64Array([1])]
+      )
+    );
+    await nearest((part) =>
+      replyFrame(
+        part,
+        "nearest",
+        [new Int32Array([1]), new Int32Array([0, 1])],
+        [new Float64Array([1, 2])]
+      )
+    );
+    await nearest((part) =>
+      replyFrame(part, "nearest", [new Float64Array(1), new Int32Array(0)], [new Float64Array(0)])
+    );
+    await nearest((part) =>
+      replyFrame(part, "nearest", [new Int32Array([1]), new Int32Array([0])], [new Float64Array(2)])
+    );
+  });
+
+  it("rejects replies that do not match their own part size", async () => {
+    const reply = (
+      part: Frame,
+      ints: readonly unknown[],
+      floats: readonly unknown[],
+      texts: readonly unknown[] = []
+    ): Record<string, unknown> => ({
+      protocol: PARALLEL_PROTOCOL,
+      version: PARALLEL_VERSION,
+      kind: part.kind,
+      job: part.job,
+      part: part.part,
+      ints,
+      floats,
+      texts,
+    });
+
+    const check = async (
+      job: (pool: ParallelPool) => Promise<unknown>,
+      build: (part: Frame, size: number) => Record<string, unknown>
+    ): Promise<void> => {
+      for (const sizes of [
+        [3, 1],
+        [1, 3],
+      ]) {
+        let call = 0;
+
+        const pool = track(
+          createPool({
+            threads: 1,
+            createWorker: () =>
+              fakeWorker({
+                respond: (part) => {
+                  const size = sizes[call] ?? 0;
+                  call += 1;
+
+                  return { message: build(part, size) };
+                },
+              }),
+          })
+        );
+
+        await expect(job(pool)).rejects.toThrow(Error);
+      }
+    };
+
+    await check(
+      async (pool) => await pool.multiply(Matrix.from([[1], [2], [3], [4]]), Matrix.from([[1]])),
+      (part, size) => reply(part, [], [new Float64Array(size)])
+    );
+    await check(
+      async (pool) => await pool.allDistances(Graph.from({ a: [], b: [], c: [], d: [] })),
+      (part, size) => reply(part, [], [new Float64Array(size)])
+    );
+    await check(
+      async (pool) => await pool.findWords(WordMatcher.of("a"), ["b", "b", "b", "b"]),
+      (part, size) => reply(part, [new Int32Array(size), new Int32Array(0)], [])
+    );
+    await check(
+      async (pool) => await pool.nearest(KdTree.from([[[0], "a"]]), [[0], [0], [0], [0]], 1),
+      (part, size) =>
+        reply(
+          part,
+          [new Int32Array(size).fill(1), new Int32Array(size)],
+          [new Float64Array(size).fill(1)]
+        )
+    );
+  });
+
+  it("rejects another protocol version and workers that cannot start", async () => {
+    const versionPool = track(
+      createPool({
+        threads: 1,
+        createWorker: () =>
+          fakeWorker({
+            hello: { ...makeFrame("hello", 0, 0), version: "0.0.0-other" },
+          }),
+      })
+    );
+
+    await expect(versionPool.findWords(WordMatcher.of("a"), ["a"])).rejects.toThrow(/version/u);
+    await expect(versionPool.findWords(WordMatcher.of("a"), ["a"])).rejects.toThrow(/version/u);
+
+    const startPool = track(
+      createPool({
+        threads: 1,
+        createWorker: () => {
+          throw new Error("no worker here");
+        },
+      })
+    );
+
+    await expect(startPool.multiply(Matrix.from([[1]]), Matrix.from([[2]]))).rejects.toThrow(
+      /no worker here.*createWorker/u
+    );
+    await expect(startPool.multiply(Matrix.from([[1]]), Matrix.from([[2]]))).rejects.toThrow(
+      /createWorker/u
+    );
+
+    const errorPool = track(
+      createPool({
+        threads: 1,
+        createWorker: () => ({
+          postMessage: () => undefined,
+          on: (type, listener) => {
+            if (type === "error") {
+              queueMicrotask(() => {
+                listener(new Error("worker lost"));
+              });
+            }
+          },
+        }),
+      })
+    );
+
+    await expect(errorPool.multiply(Matrix.from([[1]]), Matrix.from([[2]]))).rejects.toThrow(
+      /worker lost.*createWorker/u
+    );
+  });
+
+  it("refuses malformed greeting and idle garbage", async () => {
+    const badHello = track(
+      createPool({
+        threads: 1,
+        createWorker: () =>
+          fakeWorker({ hello: { ...makeFrame("hello", 0, 0), protocol: "other" } }),
+      })
+    );
+
+    await expect(badHello.findWords(WordMatcher.of("a"), ["a"])).rejects.toThrow(/protocol/u);
+
+    const helloFirst = track(
+      createPool({
+        threads: 1,
+        createWorker: () =>
+          fakeWorker({
+            hello: makeFrame("error", 0, 0, { ints: [], floats: [], texts: ["x"] }),
+          }),
+      })
+    );
+
+    await expect(helloFirst.findWords(WordMatcher.of("a"), ["a"])).rejects.toThrow(/greet/u);
+  });
+});
+
+describe("parallel protocol and validation", () => {
+  it("parses a frame and rejects every malformed field", () => {
+    const valid = makeFrame("matrix", 1, 2, {
+      ints: [new Int32Array([1, 2])],
+      floats: [new Float64Array([3.5])],
+      texts: ["word"],
+    });
+
+    expect(parseFrame(valid)).toStrictEqual(valid);
+    expect(parseFrame(makeFrame("hello", 0, 0)).kind).toBe("hello");
+    expect(parseFrame(makeFrame("error", 1, 2, { ints: [], floats: [], texts: ["x"] })).kind).toBe(
+      "error"
+    );
+
+    const invalid: unknown[] = [
+      null,
+      "x",
+      [],
+      {},
+      { ...valid, protocol: "other" },
+      { ...valid, protocol: 1 },
+      { ...valid, version: "other" },
+      { ...valid, version: 1 },
+      { ...valid, kind: "" },
+      { ...valid, kind: 1 },
+      { ...valid, job: -1 },
+      { ...valid, job: 1.5 },
+      { ...valid, part: -2 },
+      { ...valid, part: "0" },
+      { ...valid, ints: "x" },
+      { ...valid, ints: [new Float64Array(1)] },
+      { ...valid, floats: "x" },
+      { ...valid, floats: [new Int32Array(1)] },
+      { ...valid, texts: "x" },
+      { ...valid, texts: [1] },
+    ];
+
+    for (const value of invalid) {
+      expect(() => parseFrame(value)).toThrow(Error);
+    }
+  });
+
+  it("covers protocol helpers and worker port resolution", () => {
+    const onCalls: string[] = [];
+
+    const onPort: EventPort = {
+      postMessage: () => undefined,
+      on: (type) => {
+        onCalls.push(type);
+      },
+    };
+
+    const noop = (): void => undefined;
+    listen(onPort, noop, noop);
+    listen(onPort, noop);
+
+    expect(onCalls).toStrictEqual(["message", "error", "message"]);
+
+    const events: unknown[] = [];
+    const addListeners: ((event: unknown) => void)[] = [];
+
+    const addPort: EventPort = {
+      postMessage: () => undefined,
+      addEventListener: (type, next) => {
+        if (type === "message" || type === "error") {
+          addListeners.push(next);
+        }
+      },
+    };
+
+    listen(
+      addPort,
+      (data) => {
+        events.push(data);
+      },
+      (reason) => {
+        events.push(reason);
+      }
+    );
+    listen(addPort, noop);
+
+    expect(addListeners).toHaveLength(3);
+
+    const [messageListener, errorListener, secondMessage] = addListeners;
+    messageListener?.({ data: 1 });
+    messageListener?.(2);
+    errorListener?.({ message: "bad" });
+
+    expect(secondMessage).toBeTypeOf("function");
+
+    expect(events).toStrictEqual([1, 2, { message: "bad" }]);
+    expect(() => listen({ postMessage: noop }, noop)).toThrow(Error);
+
+    expect(describeError(new Error("e"))).toBe("e");
+    expect(describeError("s")).toBe("s");
+    expect(describeError({ message: "m" })).toBe("m");
+    expect(describeError({ message: 1 })).toBe("[object Object]");
+    expect(describeError(7)).toBe("7");
+
+    const selfPort: EventPort = { postMessage: noop };
+    const parentPort: EventPort = { postMessage: noop };
+
+    expect(
+      workerPort({ process: { getBuiltinModule: () => ({ parentPort }) }, self: selfPort })
+    ).toBe(parentPort);
+    expect(
+      workerPort({ process: { getBuiltinModule: () => ({ parentPort: null }) }, self: selfPort })
+    ).toBe(selfPort);
+    expect(workerPort({ self: selfPort })).toBe(selfPort);
+    expect(workerPort({})).toBeUndefined();
+  });
+
+  it("describes a worker error event without a message", () => {
+    expect(describeError({ type: "error" })).toBe("the worker file could not be loaded");
+  });
+
+  it("rejects invalid worker parts and missing count validation", async () => {
+    const capture: { listener?: (value: unknown) => void } = {};
+    const posted: unknown[] = [];
+
+    const port: EventPort = {
+      postMessage: (message) => {
+        posted.push(message);
+      },
+      on: (type, next) => {
+        if (type === "message") {
+          capture.listener = next;
+        }
+      },
+    };
+
+    attachWorker(port);
+
+    expect(posted).toHaveLength(1);
+
+    const send = capture.listener;
+
+    expect(send).toBeDefined();
+
+    expect(() => send?.("bad")).toThrow(Error);
+
+    const pool = inProcessPool(1);
+    const badLeft: Matrix = Matrix.zeros(2, 3);
+    const badRight: Matrix = Matrix.zeros(4, 2);
+
+    await expect(pool.multiply(badLeft, badRight)).rejects.toThrow(RangeError);
+
+    const dynamicTree: KdTree<readonly number[], string> = KdTree.from([[[0], "a"]]);
+    const negative = 0 - 1;
+    const fractional = 1 / 2;
+
+    await expect(pool.nearest(dynamicTree, [[0]], negative)).rejects.toThrow(RangeError);
+    await expect(pool.nearest(dynamicTree, [[0]], fractional)).rejects.toThrow(RangeError);
+    await expect(pool.nearest(dynamicTree, [[0, 0]], 1)).rejects.toThrow(RangeError);
+    await expect(pool.nearest(dynamicTree, [[]], 1)).rejects.toThrow(RangeError);
+    await expect(pool.nearest(dynamicTree, [[Number.NaN]], 1)).rejects.toThrow(RangeError);
+    await expect(pool.nearest(dynamicTree, [[Number.POSITIVE_INFINITY]], 1)).rejects.toThrow(
+      RangeError
+    );
+
+    const empty = Graph.from({});
+    const emptyTable = await pool.allDistances(empty);
+
+    expect(emptyTable.vertices).toStrictEqual([]);
+
+    const defaultPool = track(createPool());
+
+    expect(defaultPool).toBeDefined();
+  });
+
+  it("tracks refs, idle garbage and multi-part failure cleanup", async () => {
+    let refs = 0;
+    let unrefs = 0;
+
+    const trackedPool = track(
+      createPool({
+        threads: 1,
+        createWorker: () => {
+          const base = createInProcessWorker();
+
+          return {
+            ...base,
+            ref: () => {
+              refs += 1;
+            },
+            unref: () => {
+              unrefs += 1;
+            },
+          };
+        },
+      })
+    );
+
+    await trackedPool.multiply(Matrix.from([[2]]), Matrix.from([[3]]));
+
+    expect(refs).toBeGreaterThan(0);
+    expect(unrefs).toBeGreaterThan(0);
+
+    const multiPool = track(
+      createPool({
+        threads: 1,
+        createWorker: () => filteringWorker("matrix"),
+      })
+    );
+
+    await expect(multiPool.multiply(Matrix.from([[1], [2]]), Matrix.from([[3]]))).rejects.toThrow(
+      /job exploded/
+    );
+
+    const after = await multiPool.findWords(WordMatcher.of("a"), ["a"]);
+
+    expect(after[0]?.[0]?.word).toBe("a");
+
+    const syncErrorPool = track(
+      createPool({
+        threads: 2,
+        createWorker: () => ({
+          postMessage: () => undefined,
+          on: (type, next) => {
+            if (type === "error") {
+              return next(new Error("sync failure"));
+            }
+
+            return undefined;
+          },
+        }),
+      })
+    );
+
+    await expect(syncErrorPool.findWords(WordMatcher.of("a"), ["a"])).rejects.toThrow(
+      /sync failure.*createWorker/u
+    );
+  });
+});
+
+const typeTests = (pool: ParallelPool): void => {
+  const left = Matrix.of([
+    [1, 2],
+    [3, 4],
+  ]);
+
+  const right = Matrix.of([
+    [5, 6],
+    [7, 8],
+  ]);
+
+  const product = left.multiply(right);
+
+  expectTypeOf(pool.multiply(left, right)).toEqualTypeOf<Promise<typeof product>>();
+
+  // @ts-expect-error -- left columns and right rows differ
+  void pool.multiply(Matrix.zeros(2, 3), Matrix.zeros(4, 2));
+
+  const adjacency: {
+    readonly a: readonly ["b"];
+    readonly b: readonly ["c"];
+    readonly c: readonly [];
+    readonly d: readonly [];
+  } = { a: ["b"], b: ["c"], c: [], d: [] };
+
+  const closed = Graph.from(adjacency);
+  const table = pool.allDistances(closed);
+
+  expectTypeOf(table).toEqualTypeOf<Promise<DistanceTable<typeof closed, false>>>();
+  expectTypeOf(directDistances(closed)).toEqualTypeOf<DistanceTable<typeof closed, false>>();
+  expectTypeOf(directDistances(closed, () => 1)).toEqualTypeOf<
+    DistanceTable<typeof closed, true>
+  >();
+  expectTypeOf(directDistances(closed).distance("a", "b")).toEqualTypeOf<number>();
+  expectTypeOf(directDistances(closed).distance("a", "d")).toEqualTypeOf<undefined>();
+  expectTypeOf(directDistances(closed, () => 1).distance("a", "b")).toEqualTypeOf<
+    number | undefined
+  >();
+  expectTypeOf(directDistances(closed, () => 1).distance("a", "d")).toEqualTypeOf<undefined>();
+
+  const direct = (): void => {
+    void table.then((value) => {
+      expectTypeOf(value.distance("a", "b")).toEqualTypeOf<number>();
+      expectTypeOf(value.distance("a", "d")).toEqualTypeOf<undefined>();
+      expectTypeOf(value.distancesFrom("a")).toEqualTypeOf<
+        ReadonlyMap<"a" | "b" | "c" | "d", number>
+      >();
+    });
+  };
+
+  expect(direct).toBeTypeOf("function");
+
+  const weighted = pool.allDistances(closed, () => 1);
+
+  expectTypeOf(weighted).toEqualTypeOf<Promise<DistanceTable<typeof closed, true>>>();
+
+  const weightedDirect = (): void => {
+    void weighted.then((value) => {
+      expectTypeOf(value.distance("a", "b")).toEqualTypeOf<number | undefined>();
+      expectTypeOf(value.distance("a", "d")).toEqualTypeOf<undefined>();
+    });
+  };
+
+  expect(weightedDirect).toBeTypeOf("function");
+
+  const maybeVertex: "b" | "d" = Math.random() > 0.5 ? "b" : "d";
+
+  const eitherTable = async (): Promise<void> => {
+    const value = await table;
+
+    expectTypeOf(value.distance("a", maybeVertex)).toEqualTypeOf<number | undefined>();
+  };
+
+  expect(eitherTable).toBeTypeOf("function");
+
+  const openAdjacency: Record<string, readonly string[]> = {};
+  const open = Graph.from(openAdjacency);
+  const openTable = pool.allDistances(open);
+
+  const openDirect = (): void => {
+    void openTable.then((value) => {
+      expectTypeOf(value.distance("x", "y")).toEqualTypeOf<number | undefined>();
+    });
+  };
+
+  expect(openDirect).toBeTypeOf("function");
+
+  const closedDirect = async (): Promise<void> => {
+    const value = await pool.allDistances(closed);
+    // @ts-expect-error -- unknown vertices are rejected on a closed graph
+    void value.distance("a", "z");
+  };
+
+  expect(closedDirect).toBeTypeOf("function");
+
+  const matcher = WordMatcher.of("he", "she");
+
+  expectTypeOf(pool.findWords(matcher, ["ushers"])).toEqualTypeOf<
+    Promise<readonly (readonly { word: "he" | "she"; start: number; end: number }[])[]>
+  >();
+
+  // @ts-expect-error -- texts must be strings
+  void pool.findWords(matcher, [1]);
+
+  const tree = KdTree.from([[[0, 0], "origin"]]);
+
+  expectTypeOf(pool.nearest(tree, [[1, 2]], 1)).toEqualTypeOf<
+    Promise<readonly (readonly (readonly [readonly [number, number], string, number])[])[]>
+  >();
+
+  // @ts-expect-error -- query point length must match the tree point length
+  void pool.nearest(tree, [[1, 2, 3]], 1);
+
+  const anyValue: any = left;
+  const dynamicMatrixForAny: Matrix = left;
+
+  expectTypeOf(pool.multiply(anyValue, right)).toEqualTypeOf<
+    ReturnType<typeof pool.multiply<typeof dynamicMatrixForAny, typeof right>>
+  >();
+
+  const anyMatcher: any = matcher;
+
+  expectTypeOf(pool.findWords(anyMatcher, ["x"])).toEqualTypeOf<
+    Promise<readonly (readonly { word: string; start: number; end: number }[])[]>
+  >();
+
+  const anyTree: any = tree;
+
+  expectTypeOf(pool.nearest(anyTree, [[1]], 1)).toEqualTypeOf<
+    Promise<readonly (readonly (readonly [readonly number[], unknown, number])[])[]>
+  >();
+
+  const anyGraph: any = closed;
+
+  const anyGraphDirect = async (): Promise<void> => {
+    const value = await pool.allDistances(anyGraph);
+
+    expectTypeOf(value.distance("a", "b")).toEqualTypeOf<number | undefined>();
+  };
+
+  expect(anyGraphDirect).toBeTypeOf("function");
+
+  const dynamicMatrix: Matrix = left;
+  const dynamicProduct = dynamicMatrix.multiply(right);
+
+  expectTypeOf(pool.multiply(dynamicMatrix, right)).toEqualTypeOf<Promise<typeof dynamicProduct>>();
+
+  const dynamicMatcher: WordMatcher = matcher;
+
+  expectTypeOf(pool.findWords(dynamicMatcher, ["x"])).toEqualTypeOf<
+    Promise<readonly (readonly { word: string; start: number; end: number }[])[]>
+  >();
+
+  const dynamicTree: KdTree<readonly number[], unknown> = KdTree.from([[[0, 0], "origin"]]);
+
+  expectTypeOf(pool.nearest(dynamicTree, [[1, 2]], 1)).toEqualTypeOf<
+    Promise<readonly (readonly (readonly [readonly number[], unknown, number])[])[]>
+  >();
+};
+
+it("keeps result types as exact as the normal methods", () => {
+  const pool = createPool({ threads: 0 });
+
+  try {
+    expect(typeTests).toBeTypeOf("function");
+  } finally {
+    pool.close();
+  }
+});

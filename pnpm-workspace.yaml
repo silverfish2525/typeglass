@@ -1,0 +1,38 @@
+# Vite+ selects the Node.js and pnpm versions.
+runtimeOnFail: ignore
+pmOnFail: ignore
+
+# Supply chain: only mature releases, registry sources, and reviewed build scripts.
+minimumReleaseAge: 1440
+minimumReleaseAgeStrict: true
+minimumReleaseAgeIgnoreMissingTime: false
+blockExoticSubdeps: true
+strictDepBuilds: true
+trustPolicy: no-downgrade
+allowBuilds: {}
+# The largest package unpacks to far less than this.
+maxTarballUnpackedSize: 268435456
+
+# Fail on a dependency problem instead of printing a warning.
+engineStrict: true
+strictPeerDependencies: true
+verifyDepsBeforeRun: error
+
+# Keep one exact version of each package, and record what the lockfile depends on.
+saveExact: true
+autoDedupe: true
+lockfile:
+  includeResolutionSettings: true
+
+# Hide packages that package.json does not list, except the compiler that Vite+ supplies.
+hoist: false
+publicHoistPattern:
+  - tsrs
+
+update:
+  githubActions: true
+
+overrides:
+  unused: warn
+  rules:
+    vite: npm:@voidzero-dev/vite-plus-core@8.4.5000

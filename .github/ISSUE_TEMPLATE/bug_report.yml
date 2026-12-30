@@ -1,0 +1,56 @@
+name: Bug report
+description: Report a bug in typeglass
+labels: [bug, needs-triage]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time to file a bug report.
+
+        **Security bugs:** please use [private security advisories](https://github.com/silverfish2525/typeglass/security/advisories/new) instead — do NOT file publicly.
+
+  - type: input
+    id: version
+    attributes:
+      label: typeglass version
+      description: The version in your package.json, and the TypeScript version.
+      placeholder: e.g. typeglass 0.0.0, TypeScript 5.9.3
+    validations:
+      required: true
+
+  - type: input
+    id: node
+    attributes:
+      label: Node.js version
+      placeholder: e.g. 26.15.1
+    validations:
+      required: true
+
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Reproduction
+      description: Smallest possible code snippet that reproduces the bug. Ideally a runnable link (StackBlitz / CodeSandbox / gist).
+      render: js
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behaviour
+    validations:
+      required: true
+
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behaviour
+    validations:
+      required: true
+
+  - type: textarea
+    id: additional
+    attributes:
+      label: Additional context
+      description: Include the TypeScript version, compiler flags and input size where relevant.
