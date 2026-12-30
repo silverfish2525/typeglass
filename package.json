@@ -1,6 +1,6 @@
 {
   "name": "typeglass",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Data structures and algorithms TypeScript solves as you type: exact types for stacks, queues, lists, maps, heaps, graphs and more. Immutable and mutable, no dependencies.",
   "keywords": [
     "algorithms",

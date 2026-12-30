@@ -1,10 +1,11 @@
 # Changelog
 
-## Unreleased
+## v0.3.0
 
-### Unreleased Changes
+### v0.3.0 Changes
 
-- **`bigint` works in ordered sets and heaps.** `compareBigInts` joins `compareNumbers` and `compareStrings`, and `OrderedSet.of`, `Heap.of` and their `from` factories infer exact sorted bigint literals, including negatives and values beyond 2^53, with `reverseOrder` support. Matrices, sizes, indexes and distances keep `number`.
+- **`bigint` works in ordered sets and heaps.** `OrderedSet.of(3n, 1n, 2n).toArray()` has the type `readonly [1n, 2n, 3n]`, also for negative values and values above 2^53. The new `compareBigInts` orders every other sorted collection. Matrices, sizes, indexes and distances stay `number`.
+- **An editor extension draws your structures.** Hover over a stack, a heap or a graph to see it. The README shows how to install it. It is a separate download and not part of this package.
 
 ## v0.2.0
 
