@@ -22,10 +22,14 @@ Nothing runs. typeglass keeps the exact content in the type, and this extension 
 
 The normal TypeScript hover stays below the drawing.
 
-## What you need
+## Install
 
-- The [TypeScript 7 extension](https://marketplace.visualstudio.com/items?itemName=TypeScriptTeam.native-preview) of Microsoft, switched on. It is installed together with this one.
-- The library in your project: `npm install typeglass`
+1. Install Microsoft's [TypeScript 7 extension](https://marketplace.visualstudio.com/items?itemName=TypeScriptTeam.native-preview) and switch it on.
+2. Download [typeglass-hover-0.1.0.vsix](https://github.com/silverfish2525/typeglass/releases/download/extension-v0.1.0/typeglass-hover-0.1.0.vsix).
+3. In the editor, run **Extensions: Install from VSIX…** and choose that file.
+4. Add the library to your project: `npm install typeglass`
+
+It is made for VS Code and editors based on it. So far it was tested in RSCode, so please [report](https://github.com/silverfish2525/typeglass/issues) a problem in another editor.
 
 ## Good to know
 
