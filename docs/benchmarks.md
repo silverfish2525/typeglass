@@ -52,17 +52,17 @@ js-sdsl counts positions in its sorted map only when asked. The other libraries 
 
 | Send to one thread             | Nanoseconds for each record |
 | ------------------------------ | --------------------------: |
-| `recordCodec`, 1,000 at a time |                      **27** |
-| `recordCodec`, 100 at a time   |                          41 |
-| Objects, 1,000 at a time       |                         242 |
-| Objects, one by one            |                       1,406 |
+| `recordCodec`, 1,000 at a time |                      **16** |
+| `recordCodec`, 100 at a time   |                          24 |
+| Objects, 1,000 at a time       |                         163 |
+| Objects, one by one            |                         824 |
 
 | Work for each record | 2 threads | 4 threads | 8 threads |
 | -------------------- | --------: | --------: | --------: |
-| 0.5 µs               |      2.0× |      3.8× |      5.5× |
-| 6 µs                 |      1.9× |      4.1× |      7.7× |
-| 59 µs                |      1.8× |      4.0× |      7.7× |
-| 580 µs               |      2.0× |      4.1× |      8.0× |
+| 0.4 µs               |      1.9× |      3.7× |      5.7× |
+| 4.3 µs               |      1.9× |      3.8× |      6.6× |
+| 43 µs                |      1.9× |      3.8× |      6.7× |
+| 432 µs               |      1.9× |      3.7× |      6.8× |
 
 The factors compare with one thread that does all the work without sending anything.
 
@@ -70,13 +70,13 @@ The factors compare with one thread that does all the work without sending anyth
 
 | Job                                        | One thread | 2 threads | 4 threads | 8 threads |
 | ------------------------------------------ | ---------: | --------: | --------: | --------: |
-| Multiply 1,000 × 1,000                     |     517 ms |      1.2× |      1.7× |      2.4× |
-| All distances, 2,000 vertices              |     133 ms |      1.3× |      1.9× |      1.8× |
-| All distances with weights, 2,000 vertices |   2,559 ms |      2.6× |      4.5× |      7.2× |
-| 1,000 words in 10 MB of text               |     897 ms |      2.1× |      3.4× |      4.9× |
-| Nearest 10 for 100,000 points              |   3,518 ms |      1.8× |      2.7× |      3.1× |
+| Multiply 1,000 × 1,000                     |     305 ms |      1.4× |      2.3× |      2.9× |
+| All distances, 2,000 vertices              |      76 ms |      1.4× |      2.0× |      2.6× |
+| All distances with weights, 2,000 vertices |   1,579 ms |      2.9× |      5.0× |      7.9× |
+| 1,000 words in 10 MB of text               |     563 ms |      2.4× |      4.2× |      5.6× |
+| Nearest 10 for 100,000 points              |   1,748 ms |      1.9× |      2.4× |      2.3× |
 
-Copying the data and building the results stays on the calling thread, so the factors are lower than the number of threads.
+Copying the data and building the results stays on the calling thread, so 8 threads gain less than 8 times. A factor above the number of threads means that the job also ran faster inside a fresh worker than on the thread that started it. More than 4 threads do not help the nearest points on this machine.
 
 ## Where typeglass loses
 

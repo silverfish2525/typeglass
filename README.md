@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/assets/hero.png" alt="typeglass: data structures and algorithms TypeScript solves as you type. An editor shows the compiler multiplying two matrices to the type 19, sorting a set to readonly [1, 2, 3], and rejecting matrices whose sizes do not match. A pool finds all distances in a graph on 8 threads, 7.2 times as fast as on one. A chart shows a queue 7 times as fast as with Immutable.js." width="100%">
+  <img src="docs/assets/hero.png" alt="typeglass: data structures and algorithms TypeScript solves as you type. An editor shows the compiler multiplying two matrices to the type 19, sorting a set to readonly [1, 2, 3], and rejecting matrices whose sizes do not match. A pool finds all distances in a graph on 8 threads, over 7 times as fast as on one. A chart shows a queue 7 times as fast as with Immutable.js." width="100%">
 </p>
 
 <p align="center">
@@ -75,7 +75,7 @@ const found = Trie.of("car", "cart", "dog").prefix("car"); // readonly ["car", "
 - 🛡️ **Types you can trust.** Every check runs thousands of random programs and compares each type with the real result.
 - 🪶 **Pay for what you use.** No dependencies. A `Stack` is 0.8 KB, a `List` 1.5 KB, everything in the main import under 25 KB.
 - ⚡ **Quick.** Adding to and removing from an immutable queue is 7 times as fast as with Immutable.js. [See where we lose, too](docs/benchmarks.md#where-typeglass-loses).
-- 🧵 **Several threads.** Heavy jobs run on a [pool of threads](#-work-on-several-threads), up to 7.2 times as fast with 8 threads.
+- 🧵 **Several threads.** Heavy jobs run on a [pool of threads](#-work-on-several-threads), up to 7 times as fast with 8 threads.
 - 🧰 **36 structures**, immutable and mutable, plus graph and network algorithms.
 
 ## ⚖️ How it compares
@@ -120,10 +120,10 @@ pool.close();
 
 | Heavy job                                  | One thread | 4 threads |   8 threads |
 | ------------------------------------------ | ---------: | --------: | ----------: |
-| All distances with weights, 2,000 vertices |   2,559 ms |      4.5× | 🚀 **7.2×** |
-| 1,000 words in 10 MB of text               |     897 ms |      3.4× |    **4.9×** |
-| Nearest 10 for 100,000 points              |   3,518 ms |      2.7× |    **3.1×** |
-| Multiply 1,000 × 1,000 matrices            |     517 ms |      1.7× |    **2.4×** |
+| All distances with weights, 2,000 vertices |   1,579 ms |      5.0× | 🚀 **7.9×** |
+| 1,000 words in 10 MB of text               |     563 ms |      4.2× |    **5.6×** |
+| Nearest 10 for 100,000 points              |   1,748 ms |      2.4× |    **2.3×** |
+| Multiply 1,000 × 1,000 matrices            |     305 ms |      2.3× |    **2.9×** |
 
 Small jobs stay on the calling thread. A single `push` or `get` takes nanoseconds, so threads do not help there.
 
@@ -143,13 +143,13 @@ const [first] = orders.unpack(received); // { kind: "buy" | "sell"; id: number; 
 
 | Send 1,000 records at a time | Time for each record | Types on the other side |
 | ---------------------------- | -------------------: | ----------------------- |
-| `recordCodec`                |            **27 ns** | exact and checked       |
-| `postMessage` with objects   |               242 ns | `any`                   |
+| `recordCodec`                |            **16 ns** | exact and checked       |
+| `postMessage` with objects   |               163 ns | `any`                   |
 
 | Work for each record | 2 threads | 4 threads | 8 threads |
 | -------------------- | --------: | --------: | --------: |
-| 0.5 µs               |      2.0× |      3.8× |      5.5× |
-| 6 µs or more         |      1.9× |      4.0× |   🚀 7.7× |
+| 0.4 µs               |      1.9× |      3.7× |      5.7× |
+| 4 µs or more         |      1.9× |      3.8× |   🚀 6.6× |
 
 ## 📦 Install
 
