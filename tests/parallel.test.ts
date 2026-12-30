@@ -10,7 +10,13 @@ import * as matrixJob from "../src/threads/jobs/matrix";
 import * as nearestJob from "../src/threads/jobs/nearest";
 import * as wordsJob from "../src/threads/jobs/words";
 import { createPool } from "../src/threads/parallel";
-import type { DistanceTable, ParallelPool, WorkerLike } from "../src/threads/parallel";
+import type {
+  AbortSignalLike,
+  DistanceTable,
+  JobOptions,
+  ParallelPool,
+  WorkerLike,
+} from "../src/threads/parallel";
 import {
   PARALLEL_PROTOCOL,
   PARALLEL_VERSION,
@@ -274,6 +280,42 @@ const filteringWorker = (blocked: JobKind): WorkerLike => {
     terminate: () => {
       channel.port1.close();
       channel.port2.close();
+    },
+  };
+};
+
+const countingSignal = (): {
+  readonly signal: AbortSignalLike;
+  readonly listeners: () => number;
+  readonly abort: (reason: unknown) => void;
+} => {
+  const active = new Set<() => void>();
+  let aborted = false;
+  let reason: unknown = undefined;
+
+  return {
+    signal: {
+      get aborted() {
+        return aborted;
+      },
+      get reason() {
+        return reason;
+      },
+      addEventListener: (_type, listener) => {
+        active.add(listener);
+      },
+      removeEventListener: (_type, listener) => {
+        active.delete(listener);
+      },
+    },
+    listeners: () => active.size,
+    abort: (nextReason) => {
+      aborted = true;
+      reason = nextReason;
+
+      for (const listener of active) {
+        listener();
+      }
     },
   };
 };
@@ -624,6 +666,409 @@ describe("parallel pool", () => {
     const after = await failingPool.multiply(Matrix.from([[4]]), Matrix.from([[5]]));
 
     expect(after.get(0, 0)).toBe(20);
+  });
+
+  it("rejects already aborted jobs with the exact reason before splitting or starting workers", async () => {
+    const reason = { cancelled: "already" };
+    const controller = new AbortController();
+    controller.abort(reason);
+    const { signal } = controller;
+    let created = 0;
+
+    const pool = track(
+      createPool({
+        threads: 1,
+        createWorker: () => {
+          created += 1;
+
+          return createInProcessWorker();
+        },
+      })
+    );
+
+    const left = Matrix.from([
+      [1, 2],
+      [3, 4],
+    ]);
+
+    const right = Matrix.from([[5], [6]]);
+    const graph = Graph.from({ a: ["b"], b: [] });
+    const matcher = WordMatcher.of("a");
+    const tree = KdTree.from([[[0], "zero"]]);
+
+    const badLeft: Matrix = Matrix.zeros(2, 3);
+    const badRight: Matrix = Matrix.zeros(4, 2);
+
+    await expect(pool.multiply(badLeft, badRight, { signal })).rejects.toBe(reason);
+    await expect(pool.multiply(left, right, { signal })).rejects.toBe(reason);
+    await expect(pool.allDistances(graph, { signal })).rejects.toBe(reason);
+    await expect(pool.allDistances(graph, undefined, { signal })).rejects.toBe(reason);
+    await expect(pool.allDistances(graph, () => 1, { signal })).rejects.toBe(reason);
+    await expect(pool.findWords(matcher, ["a"], { signal })).rejects.toBe(reason);
+    await expect(pool.nearest(tree, [[0]], 1, { signal })).rejects.toBe(reason);
+    expect(created).toBe(0);
+
+    const localPool = track(
+      createPool({
+        threads: 0,
+        createWorker: () => {
+          created += 1;
+
+          return createInProcessWorker();
+        },
+      })
+    );
+
+    await expect(
+      localPool.multiply(Matrix.from([[1]]), Matrix.from([[2]]), { signal })
+    ).rejects.toBe(reason);
+    await expect(localPool.allDistances(graph, { signal })).rejects.toBe(reason);
+    await expect(localPool.findWords(matcher, ["a"], { signal })).rejects.toBe(reason);
+    await expect(localPool.nearest(tree, [[0]], 1, { signal })).rejects.toBe(reason);
+    expect(created).toBe(0);
+
+    const stringReason = "plain string reason";
+    const stringController = new AbortController();
+    stringController.abort(stringReason);
+
+    await expect(pool.multiply(left, right, { signal: stringController.signal })).rejects.toBe(
+      stringReason
+    );
+  });
+
+  it("rejects when the weight aborts during the synchronous split", async () => {
+    const reason = { cancelled: "during split" };
+    const aborting = countingSignal();
+    let created = 0;
+
+    const pool = track(
+      createPool({
+        threads: 1,
+        createWorker: () => {
+          created += 1;
+
+          return createInProcessWorker();
+        },
+      })
+    );
+
+    const graph = Graph.from({ a: ["b", "c"], b: ["d"], c: ["d"], d: [] });
+    let calls = 0;
+
+    await expect(
+      pool.allDistances(
+        graph,
+        () => {
+          if (calls === 0) {
+            calls += 1;
+            aborting.abort(reason);
+          }
+
+          return 1;
+        },
+        { signal: aborting.signal }
+      )
+    ).rejects.toBe(reason);
+    expect(calls).toBe(1);
+    expect(created).toBe(0);
+    expect(aborting.listeners()).toBe(0);
+  });
+
+  it("aborts a running job at once while keeping workers and other jobs", async () => {
+    const reason = { cancelled: "running" };
+    const controller = new AbortController();
+    let posts = 0;
+    let terminates = 0;
+    let firstJob = -1;
+
+    const pool = track(
+      createPool({
+        threads: 1,
+        createWorker: () => {
+          const base = createInProcessWorker();
+
+          return {
+            ...base,
+            postMessage: (message, transfer) => {
+              const frame = parseFrame(message);
+              base.postMessage(message, transfer);
+
+              if (frame.part >= 0 && firstJob === -1) {
+                firstJob = frame.job;
+              }
+
+              if (frame.part >= 0 && frame.job === firstJob) {
+                posts += 1;
+
+                if (posts === 1) {
+                  controller.abort(reason);
+                }
+              }
+            },
+            terminate: () => {
+              terminates += 1;
+              void base.terminate?.();
+            },
+          };
+        },
+      })
+    );
+
+    const aborted = pool.multiply(
+      Matrix.from([
+        [1, 0],
+        [0, 1],
+        [2, 0],
+        [0, 2],
+      ]),
+      Matrix.from([[1], [1]]),
+      { signal: controller.signal }
+    );
+
+    const other = pool.multiply(Matrix.from([[4]]), Matrix.from([[5]]));
+
+    await expect(aborted).rejects.toBe(reason);
+    expect(posts).toBe(1);
+    expect(terminates).toBe(0);
+
+    const product = await other;
+
+    expect(product.get(0, 0)).toBe(20);
+    expect(posts).toBe(1);
+    expect(terminates).toBe(0);
+  });
+
+  it("removes the abort listener on every settlement and for a long-lived signal", async () => {
+    const success = countingSignal();
+    const pool = inProcessPool(1);
+    const left = Matrix.from([[2]]);
+    const right = Matrix.from([[3]]);
+    const graph = Graph.from({ a: ["b"], b: [] });
+    const matcher = WordMatcher.of("a");
+    const tree = KdTree.from([[[0], "zero"]]);
+
+    const matrixJobResult = pool.multiply(left, right, { signal: success.signal });
+
+    expect(success.listeners()).toBe(1);
+    await expect(matrixJobResult).resolves.toBeDefined();
+    expect(success.listeners()).toBe(0);
+
+    await pool.allDistances(graph, { signal: success.signal });
+
+    expect(success.listeners()).toBe(0);
+
+    const explicitUndefined = await pool.allDistances(graph, undefined, {
+      signal: success.signal,
+    });
+
+    expect(explicitUndefined.distance("a", "b")).toBe(1);
+    expect(success.listeners()).toBe(0);
+
+    await pool.allDistances(graph, () => 1, { signal: success.signal });
+
+    expect(success.listeners()).toBe(0);
+
+    await pool.findWords(matcher, ["a"], { signal: success.signal });
+
+    expect(success.listeners()).toBe(0);
+
+    await pool.nearest(tree, [[0]], 1, { signal: success.signal });
+
+    expect(success.listeners()).toBe(0);
+
+    const aborting = countingSignal();
+
+    const abortPool = track(
+      createPool({
+        threads: 1,
+        createWorker: () => fakeWorker(),
+      })
+    );
+
+    const abortedJob = abortPool.findWords(matcher, ["a"], { signal: aborting.signal });
+
+    expect(aborting.listeners()).toBe(1);
+
+    aborting.abort("stop");
+
+    await expect(abortedJob).rejects.toBe("stop");
+    expect(aborting.listeners()).toBe(0);
+
+    const workerError = countingSignal();
+
+    const failingPool = track(
+      createPool({ threads: 1, createWorker: () => filteringWorker("words") })
+    );
+
+    await expect(
+      failingPool.findWords(matcher, ["a"], { signal: workerError.signal })
+    ).rejects.toThrow(/job exploded/u);
+    expect(workerError.listeners()).toBe(0);
+
+    const closing = countingSignal();
+    const started = Promise.withResolvers<void>();
+
+    const closePool = track(
+      createPool({
+        threads: 1,
+        createWorker: () => fakeWorker({ onMessage: () => started.resolve() }),
+      })
+    );
+
+    const closedJob = closePool.findWords(matcher, ["a"], { signal: closing.signal });
+
+    await started.promise;
+
+    expect(closing.listeners()).toBe(1);
+
+    closePool.close();
+
+    await expect(closedJob).rejects.toThrow(/closed/u);
+    expect(closing.listeners()).toBe(0);
+
+    const fatal = countingSignal();
+
+    const fatalPool = track(
+      createPool({
+        threads: 1,
+        createWorker: () => {
+          throw new Error("no worker here");
+        },
+      })
+    );
+
+    await expect(fatalPool.multiply(left, right, { signal: fatal.signal })).rejects.toThrow(
+      /no worker here.*createWorker/u
+    );
+    expect(fatal.listeners()).toBe(0);
+
+    const joinError = countingSignal();
+
+    const joinPool = track(
+      createPool({
+        threads: 1,
+        createWorker: () =>
+          fakeWorker({
+            respond: (part) => ({
+              message: makeFrame(part.kind, part.job, part.part, {
+                ints: [],
+                floats: [],
+                texts: [],
+              }),
+            }),
+          }),
+      })
+    );
+
+    await expect(joinPool.multiply(left, right, { signal: joinError.signal })).rejects.toThrow(
+      Error
+    );
+    expect(joinError.listeners()).toBe(0);
+
+    const longLived = countingSignal();
+
+    const longPool = track(
+      createPool({
+        threads: 1,
+        createWorker: () =>
+          fakeWorker({
+            respond: (part) => ({
+              message: makeFrame(part.kind, part.job, part.part, {
+                ints: [],
+                floats: [new Float64Array([6])],
+                texts: [],
+              }),
+            }),
+          }),
+      })
+    );
+
+    for (let index = 0; index < 1000; index += 1) {
+      const result = await longPool.multiply(left, right, { signal: longLived.signal });
+
+      expect(result.get(0, 0)).toBe(6);
+    }
+
+    expect(longLived.listeners()).toBe(0);
+  });
+
+  it("ignores aborts after settlement and keeps the pool usable after close or abort", async () => {
+    const controller = new AbortController();
+    const pool = inProcessPool(1);
+
+    const settled = pool.multiply(Matrix.from([[2]]), Matrix.from([[3]]), {
+      signal: controller.signal,
+    });
+
+    const product = await settled;
+
+    expect(product.get(0, 0)).toBe(6);
+
+    controller.abort("late");
+
+    await expect(settled).resolves.toBe(product);
+
+    const afterSettle = await pool.multiply(Matrix.from([[2]]), Matrix.from([[3]]));
+
+    expect(afterSettle.get(0, 0)).toBe(6);
+
+    const aborting = countingSignal();
+    const started = Promise.withResolvers<void>();
+
+    const abortPool = track(
+      createPool({
+        threads: 1,
+        createWorker: () => fakeWorker({ onMessage: () => started.resolve() }),
+      })
+    );
+
+    const running = abortPool.findWords(WordMatcher.of("a"), ["a"], {
+      signal: aborting.signal,
+    });
+
+    await started.promise;
+    aborting.abort("stop");
+
+    await expect(running).rejects.toBe("stop");
+    expect(aborting.listeners()).toBe(0);
+    expect(() => abortPool.close()).not.toThrow();
+    expect(() => abortPool.close()).not.toThrow();
+    await expect(abortPool.findWords(WordMatcher.of("a"), ["a"])).rejects.toThrow(/closed/u);
+  });
+
+  it("prefers an already aborted signal over a closed or failed pool", async () => {
+    const reason = { cancelled: "before closed" };
+    const controller = new AbortController();
+    controller.abort(reason);
+    const closedPool = inProcessPool(1);
+
+    closedPool.close();
+
+    await expect(closedPool.multiply(Matrix.from([[1]]), Matrix.from([[2]]))).rejects.toThrow(
+      /closed/u
+    );
+    await expect(
+      closedPool.multiply(Matrix.from([[1]]), Matrix.from([[2]]), { signal: controller.signal })
+    ).rejects.toBe(reason);
+
+    const failedPool = track(
+      createPool({
+        threads: 1,
+        createWorker: () => {
+          throw new Error("no worker here");
+        },
+      })
+    );
+
+    await expect(failedPool.multiply(Matrix.from([[1]]), Matrix.from([[2]]))).rejects.toThrow(
+      /no worker here/u
+    );
+    await expect(failedPool.multiply(Matrix.from([[1]]), Matrix.from([[2]]))).rejects.toThrow(
+      /no worker here/u
+    );
+    await expect(
+      failedPool.multiply(Matrix.from([[1]]), Matrix.from([[2]]), { signal: controller.signal })
+    ).rejects.toBe(reason);
   });
 
   it("closes open jobs and rejects later jobs", async () => {
@@ -1373,6 +1818,34 @@ const typeTests = (pool: ParallelPool): void => {
   expectTypeOf(pool.nearest(dynamicTree, [[1, 2]], 1)).toEqualTypeOf<
     Promise<readonly (readonly (readonly [readonly number[], unknown, number])[])[]>
   >();
+
+  const abortController = new AbortController();
+  const { signal } = abortController;
+  const options: JobOptions = { signal: undefined };
+
+  expectTypeOf(pool.multiply(left, right, { signal })).toEqualTypeOf<Promise<typeof product>>();
+  expectTypeOf(pool.multiply(left, right, { signal: undefined })).toEqualTypeOf<
+    Promise<typeof product>
+  >();
+  expectTypeOf(pool.multiply(left, right, options)).toEqualTypeOf<Promise<typeof product>>();
+  expectTypeOf(pool.allDistances(closed, { signal })).toEqualTypeOf<
+    Promise<DistanceTable<typeof closed, false>>
+  >();
+  expectTypeOf(pool.allDistances(closed, undefined, { signal })).toEqualTypeOf<
+    Promise<DistanceTable<typeof closed, false>>
+  >();
+  expectTypeOf(pool.allDistances(closed, () => 1, { signal })).toEqualTypeOf<
+    Promise<DistanceTable<typeof closed, true>>
+  >();
+  expectTypeOf(pool.findWords(matcher, ["ushers"], { signal: undefined })).toEqualTypeOf<
+    Promise<readonly (readonly { word: "he" | "she"; start: number; end: number }[])[]>
+  >();
+  expectTypeOf(pool.nearest(tree, [[1, 2]], 1, { signal })).toEqualTypeOf<
+    Promise<readonly (readonly (readonly [readonly [number, number], string, number])[])[]>
+  >();
+
+  // @ts-expect-error -- misspelled option name
+  void pool.multiply(left, right, { singal: signal });
 };
 
 it("keeps result types as exact as the normal methods", () => {

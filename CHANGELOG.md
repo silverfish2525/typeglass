@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Unreleased Changes
+
+- Every job of `typeglass/parallel` takes an optional `AbortSignal` through a `{ signal }` argument and rejects with `signal.reason`, as `fetch` does. An already aborted signal rejects before work or workers start, and a running job rejects at once while any part already in a worker finishes in the background.
+
 ## v0.1.1
 
 ### v0.1.1 Changes
