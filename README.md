@@ -13,6 +13,7 @@
 <p align="center">
   <a href="https://npmx.dev/package/typeglass">Package</a> ·
   <a href="docs/guide.md">Guide</a> ·
+  <a href="#-see-your-data-structures">Editor extension</a> ·
   <a href="docs/api.md">API</a> ·
   <a href="docs/benchmarks.md">Benchmarks</a> ·
   <a href="docs/limitations.md">Limitations</a>
@@ -58,6 +59,18 @@ const age = TypedMap.of({ name: "Ada", age: 36 }).set("age", 37).get("age"); // 
 ```
 
 **Data from a network or a file?** Works as usual, with ordinary types such as `number | undefined`.
+
+## 👀 See your data structures
+
+![Hovers that draw a stack, a queue, a heap, a graph, a multiplied matrix and a trie](extension/images/hovers.png)
+
+**These drawings need the typeglass extension** for VS Code and editors based on it. Without it, you see the same answers as plain types.
+
+1. Install Microsoft's [TypeScript 7 extension](https://marketplace.visualstudio.com/items?itemName=TypeScriptTeam.native-preview) and switch it on.
+2. Download [typeglass-hover-0.1.0.vsix](https://github.com/silverfish2525/typeglass/releases/download/extension-v0.1.0/typeglass-hover-0.1.0.vsix).
+3. In the editor, run **Extensions: Install from VSIX…** and choose that file.
+
+Then hover over a stack, queue, heap, graph, matrix, list, set, typed map, trie or bits. [More about the extension](extension/README.md).
 
 ## 🛑 Mistakes do not compile
 
@@ -255,6 +268,7 @@ const next = meetings.lowerBound(10); // [13, "Review"], or undefined
 - [API reference](docs/api.md): every method and its cost
 - [Benchmarks](docs/benchmarks.md): against nine libraries, with the cases that we lose
 - [Limitations](docs/limitations.md): what it does not do
+- [Editor extension](extension/README.md): draws your structures when you hover over them
 
 ## 🤝 Contributing
 
