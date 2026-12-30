@@ -16,6 +16,7 @@
     "Graph": 2667,
     "Heap": 824,
     "IndexedHeap": 1100,
+    "inspect": 27000,
     "KdTree": 2000,
     "LazySegmentTree": 990,
     "LfuCache": 1200,

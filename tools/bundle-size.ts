@@ -27,7 +27,15 @@ interface Budget {
 const root = process.cwd();
 const dist = Path.join(root, "dist");
 const pinnedModules = new Set(["MutableStack", "Stack", "Trie", "TypedMap"]);
-const subpathModules = ["record-codec", "network", "search", "parallel", "parallel-worker"];
+
+const subpathModules = [
+  "record-codec",
+  "network",
+  "search",
+  "parallel",
+  "parallel-worker",
+  "inspect",
+];
 
 const workerSource = `
 import fs from "node:fs";

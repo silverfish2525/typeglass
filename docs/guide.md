@@ -6,6 +6,27 @@ How each collection works, and what its types can and cannot know. The [API refe
 
 Persistent updates return a new value and share unchanged storage. Use them when you need old versions or want the compiler to track facts about a particular version. The `Mutable` classes update in place. Their element types are invariant, and their sizes are ordinary numbers because an alias can change the collection. Give mutable stacks, queues, deques and caches a type through type arguments, annotations, or factories before writing; an unannotated constructor rejects writes with a message naming the type to supply.
 
+## Printing structures
+
+In Node, Bun and Deno, importing from `typeglass` installs custom inspection automatically, so `console.log` shows a structure's contents instead of `Stack {}`. Importing a subpath alone stays ordinary; add `import "typeglass/inspect"` once to install inspection for subpath imports. Bundles never contain it, except with Bun's own bundler for a server. Nested values use the engine's own inspector, so colours, depth and nesting work. Printing never changes a structure, and a cache prints in its public iteration order without counting a use. Large values stop at `maxArrayLength` (default 100), and a matrix shows at most 100 rows and columns. `Heap` prints in priority order through repeated `tryPop`, while `MutableHeap` prints in its normal iterator order.
+
+```ts
+import { Dictionary, Matrix, Stack } from "typeglass";
+
+console.log(Stack.of(1, 2)); // Stack(2) [ 1, 2 ]
+console.log(Dictionary.from([["a", 1]])); // Dictionary(1) { 'a' => 1 }
+console.log(
+  Matrix.of([
+    [4, 5],
+    [10, 11],
+  ])
+);
+// Matrix(2 x 2) [
+//    4,  5
+//   10, 11
+// ]
+```
+
 ## Values that can be one of several versions
 
 ```ts

@@ -5,6 +5,8 @@ import { base } from "./tools/oxlint/base";
 // Public subpaths: add a name here once to expose the matching source file and its `.d.ts`.
 const publicEntries = {
   index: "src/index.ts",
+  inspect: "src/inspect.ts",
+  node: "src/node.ts",
   stack: "src/persistent/stack.ts",
   bits: "src/persistent/bits.ts",
   list: "src/persistent/list.ts",
@@ -109,7 +111,7 @@ export default defineConfig({
       "knip:all": checked("knip --treat-config-hints-as-errors"),
       "knip:strict": checked("knip --strict --treat-config-hints-as-errors"),
       knip: { command: [], dependsOn: ["knip:all", "knip:strict"] },
-      "test:unit": "vp test run --coverage",
+      "test:unit": { command: "vp test run --coverage", dependsOn: ["build"] },
       test: { command: [], dependsOn: ["check", "knip", "test:unit"] },
       ...soundness,
       ...assignability,
@@ -324,7 +326,20 @@ export default defineConfig({
     dts: { generator: "tsrs" },
     // Public subpaths mirror the exported names, not every source file name.
     entry: publicEntries,
-    exports: true,
+    exports: {
+      customExports(entries) {
+        const { "./node": _node, ...rest } = entries;
+
+        return {
+          ...rest,
+          ".": {
+            module: "./dist/index.js",
+            node: "./dist/node.js",
+            default: "./dist/index.js",
+          },
+        };
+      },
+    },
     failOnWarn: "ci-only",
     // The editor reads the documentation from the `.d.ts` files.
     outputOptions: { comments: { jsdoc: false } },
@@ -332,6 +347,9 @@ export default defineConfig({
     publint: { strict: true },
     target: "esnext",
     // One file for each module, so that `sideEffects: false` lets a bundler drop the unused ones.
+    treeshake: {
+      moduleSideEffects: [{ test: /[\\/]src[\\/]inspect\.ts$/u, sideEffects: true }],
+    },
     unbundle: true,
   },
   test: {

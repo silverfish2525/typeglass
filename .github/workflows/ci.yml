@@ -69,13 +69,20 @@ jobs:
         with:
           bun-version: 1.5.0
 
+      - run: vp run build
+
       - parallel:
-          # The messages come from the compiler, not from the runtime, so the job above tests them.
-          - run: vp env exec --node 22 vp test run --exclude tests/messages.test.ts
-          - run: vp env exec --node 24 vp test run --exclude tests/messages.test.ts
-          - run: bun --bun node_modules/vite-plus/bin/vp test run --exclude tests/messages.test.ts
+          # The messages come from the compiler and the package checks need Node's build output,
+          # so the job above tests them.
+          - run: vp env exec --node 22 vp test run --exclude tests/messages.test.ts --exclude tests/package.test.ts
+          - run: vp env exec --node 24 vp test run --exclude tests/messages.test.ts --exclude tests/package.test.ts
+          - run: bun --bun node_modules/vite-plus/bin/vp test run --exclude tests/messages.test.ts --exclude tests/package.test.ts
           # Vite+ starts its workers without the permissions of Deno, so this starts its Vitest directly.
-          - run: deno run -A "$(realpath node_modules/vite-plus)/../vitest/vitest.mjs" run --pool=forks --exclude tests/messages.test.ts
+          - run: deno run -A "$(realpath node_modules/vite-plus)/../vitest/vitest.mjs" run --pool=forks --exclude tests/messages.test.ts --exclude tests/package.test.ts
+          - run: vp env exec --node 22 node tests/printing.mjs
+          - run: vp env exec --node 24 node tests/printing.mjs
+          - run: bun tests/printing.mjs
+          - run: deno run -A tests/printing.mjs
 
   # The engines of Chrome, Firefox and Safari. Only on main, because the system packages for the
   # engine of Safari can take minutes to install. Run `vp run test:browsers` before that.
