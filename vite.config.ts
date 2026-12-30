@@ -104,15 +104,29 @@ export default defineConfig({
   run: {
     tasks: {
       build: ["vp pack", "tsrs -p tsconfig.dist.json"],
+      "build:extension": [
+        "(cd extension && vp pack)",
+        "vp pack extension/src/extension.ts --no-config --format cjs --out-dir extension/dist --no-clean --deps.never-bundle vscode --minify --no-dts",
+      ],
+      "package:extension": {
+        command: "vpx ./extension/tools/package-vsix.ts",
+        dependsOn: ["build:extension"],
+        cache: false,
+      },
       "check:source": checked("vp check --deny-warnings"),
       "check:tools": checked("tsrs -p tools"),
       "check:tests": checked("tsrs -p tests"),
-      check: { command: [], dependsOn: ["check:source", "check:tools", "check:tests"] },
+      "check:extension": checked("tsrs -p extension"),
+      check: {
+        command: [],
+        dependsOn: ["check:source", "check:tools", "check:tests", "check:extension"],
+      },
       "knip:all": checked("knip --treat-config-hints-as-errors"),
       "knip:strict": checked("knip --strict --treat-config-hints-as-errors"),
       knip: { command: [], dependsOn: ["knip:all", "knip:strict"] },
       "test:unit": { command: "vp test run --coverage", dependsOn: ["build"] },
-      test: { command: [], dependsOn: ["check", "knip", "test:unit"] },
+      "test:extension": "vp test run --config extension/vitest.config.ts",
+      test: { command: [], dependsOn: ["check", "knip", "test:unit", "test:extension"] },
       ...soundness,
       ...assignability,
       "test:soundness": { command: [], dependsOn: Object.keys(soundness) },
@@ -146,6 +160,7 @@ export default defineConfig({
           "test:size",
           "test:parallel",
           "test:versions",
+          "build:extension",
         ],
       },
       "build:docs": {
@@ -221,7 +236,7 @@ export default defineConfig({
     overrides: [
       {
         // Vitest globals are disabled. Persistent reverse() returns a new collection.
-        files: ["tests/**/*.ts"],
+        files: ["tests/**/*.ts", "extension/tests/**/*.ts"],
         rules: {
           "vitest/no-importing-vitest-globals": "off",
           "unicorn/no-array-reverse": "off",
@@ -254,6 +269,9 @@ export default defineConfig({
           "tools/type-assignability.ts",
           "tools/type-limits.ts",
           "tools/type-soundness.ts",
+          "extension/tests/read.test.ts",
+          "extension/tests/real-api.ts",
+          "extension/tools/package-vsix.ts",
         ],
         rules: {
           "import/no-nodejs-modules": "off",

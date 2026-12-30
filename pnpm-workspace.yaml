@@ -1,3 +1,6 @@
+packages:
+  - extension
+
 # Vite+ selects the Node.js and pnpm versions.
 runtimeOnFail: ignore
 pmOnFail: ignore

@@ -1,0 +1,53 @@
+{
+  "name": "typeglass-hover",
+  "displayName": "typeglass",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Draws typeglass stack, queue, heap, graph, matrix, list, ordered set, typed map, trie and bits values above TypeScript hovers.",
+  "categories": [
+    "Programming Languages",
+    "Visualization"
+  ],
+  "keywords": [
+    "data structures",
+    "hover",
+    "type inference",
+    "typescript",
+    "visualization"
+  ],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/silverfish2525/typeglass.git",
+    "directory": "extension"
+  },
+  "publisher": "silverfish2525",
+  "files": [
+    "dist",
+    "README.md",
+    "CHANGELOG.md",
+    "LICENSE",
+    "THIRD_PARTY_NOTICES.txt",
+    "icon.png",
+    "images"
+  ],
+  "main": "./dist/extension.cjs",
+  "devDependencies": {
+    "@types/vscode": "1.150.0",
+    "typescript": "7.1.2"
+  },
+  "contributes": {},
+  "activationEvents": [
+    "onLanguage:javascript",
+    "onLanguage:javascriptreact",
+    "onLanguage:typescript",
+    "onLanguage:typescriptreact"
+  ],
+  "extensionDependencies": [
+    "TypeScriptTeam.native-preview"
+  ],
+  "icon": "icon.png",
+  "engines": {
+    "vscode": "^1.126.0"
+  }
+}

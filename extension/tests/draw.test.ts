@@ -1,0 +1,756 @@
+import { describe, expect, it } from "vite-plus/test";
+
+import { displayWidth, draw, escapeText } from "../src/draw";
+import type { GraphVertex, StructureModel } from "../src/draw";
+
+interface RandomGraphCase {
+  readonly drawing: string;
+  readonly expectedEdges: readonly string[];
+  readonly expectedVertices: readonly string[];
+}
+
+const parseDrawnEdges = (drawing: string): string[] => {
+  const lines = drawing.split("\n");
+  const edges: string[] = [];
+  const middle = lines.find((line) => line.includes("│"));
+
+  if (middle !== undefined) {
+    const boxes = [...middle.matchAll(/│ (?<label>[^│]+) │/gu)].map((match) =>
+      (match.groups?.["label"] ?? "").trim()
+    );
+
+    const connectors = [...middle.matchAll(/(?<connector>→|⇄)/gu)].map(
+      (match) => match.groups?.["connector"] ?? ""
+    );
+
+    for (const [index, connector] of connectors.entries()) {
+      const from = boxes[index];
+      const to = boxes[index + 1];
+
+      if (from !== undefined && to !== undefined) {
+        edges.push(`${from}→${to}`);
+
+        if (connector === "⇄") {
+          edges.push(`${to}→${from}`);
+        }
+      }
+    }
+  }
+
+  const alsoLine = lines.find((line) => line.startsWith("  also: "));
+
+  if (alsoLine !== undefined) {
+    const alsoText = alsoLine.slice("  also: ".length);
+
+    for (const part of alsoText.split(", ")) {
+      if (part.length > 0) {
+        edges.push(part.replace(" → ", "→"));
+      }
+    }
+  }
+
+  for (const line of lines) {
+    const match = /^ {2}(?<from>v\d+)(?: → (?<targets>.+))?$/u.exec(line);
+    const targets = match?.groups?.["targets"];
+
+    if (targets !== undefined) {
+      const from = match?.groups?.["from"] ?? "";
+
+      for (const target of targets.split(", ")) {
+        edges.push(`${from}→${target}`);
+      }
+    }
+  }
+
+  return edges.toSorted();
+};
+
+const parseDrawnVertices = (drawing: string): string[] => {
+  const lines = drawing.split("\n");
+  const vertices = new Set<string>();
+  const middle = lines.find((line) => line.includes("│"));
+
+  if (middle !== undefined) {
+    for (const match of middle.matchAll(/│ (?<label>[^│]+) │/gu)) {
+      const label = (match.groups?.["label"] ?? "").trim();
+
+      if (label.length > 0) {
+        vertices.add(label);
+      }
+    }
+  }
+
+  const alsoLine = lines.find((line) => line.startsWith("  also: "));
+
+  if (alsoLine !== undefined) {
+    for (const part of alsoLine.slice("  also: ".length).split(", ")) {
+      const [from, to] = part.split(" → ");
+
+      if (from !== undefined) {
+        vertices.add(from);
+      }
+
+      if (to !== undefined) {
+        vertices.add(to);
+      }
+    }
+  }
+
+  const unconnectedLine = lines.find((line) => line.startsWith("  unconnected: "));
+
+  if (unconnectedLine !== undefined) {
+    for (const name of unconnectedLine.slice("  unconnected: ".length).split(", ")) {
+      if (name.length > 0) {
+        vertices.add(name);
+      }
+    }
+  }
+
+  for (const line of lines) {
+    const match = /^ {2}(?<name>v\d+)(?: → .*)?$/u.exec(line);
+
+    if (match !== null) {
+      vertices.add(match.groups?.["name"] ?? "");
+    }
+  }
+
+  vertices.delete("");
+
+  return [...vertices].toSorted();
+};
+
+const createRandomGraph = (
+  randomInt: (minimum: number, maximum: number) => number
+): {
+  readonly vertices: readonly GraphVertex[];
+  readonly expectedEdges: readonly string[];
+  readonly expectedVertices: readonly string[];
+} => {
+  const vertexCount = randomInt(2, 7);
+  const names = Array.from({ length: vertexCount }, (_, index) => `v${index}`);
+  const isolatedCount = Math.min(vertexCount - 1, randomInt(1, 2));
+  const activeCount = vertexCount - isolatedCount;
+  const edgeSet = new Set<string>();
+  const edges: { from: string; to: string }[] = [];
+  const edgeLimit = randomInt(0, 8);
+
+  for (let index = 0; index < edgeLimit; index += 1) {
+    const from = names[randomInt(0, activeCount - 1)] ?? "v0";
+    const to = names[randomInt(0, activeCount - 1)] ?? "v0";
+    const key = `${from}→${to}`;
+
+    if (!edgeSet.has(key)) {
+      edgeSet.add(key);
+      edges.push({ from, to });
+    }
+  }
+
+  const vertices = names.map((name) => ({
+    name,
+    targets: edges.flatMap((edge) => (edge.from === name ? [edge.to] : [])),
+  }));
+
+  return {
+    vertices,
+    expectedEdges: edges.map((edge) => `${edge.from}→${edge.to}`).toSorted(),
+    expectedVertices: names.toSorted(),
+  };
+};
+
+const createRandomGraphCases = (): RandomGraphCase[] => {
+  let state = 987_654_321;
+
+  const next = (): number => {
+    state = (state * 1_664_525 + 1_013_904_223) % 4_294_967_296;
+
+    return state / 4_294_967_296;
+  };
+
+  const randomInt = (minimum: number, maximum: number): number =>
+    minimum + Math.floor(next() * (maximum - minimum + 1));
+
+  return Array.from({ length: 500 }, () => {
+    const graph = createRandomGraph(randomInt);
+
+    return {
+      drawing: draw({ kind: "graph", vertices: graph.vertices, more: 0 }),
+      expectedEdges: graph.expectedEdges,
+      expectedVertices: graph.expectedVertices,
+    };
+  });
+};
+
+describe("draw", () => {
+  it("draws the stack example", () => {
+    const model: StructureModel = {
+      kind: "stack",
+      items: [{ text: "1" }, { text: "2" }, { text: '"three"' }],
+      more: 0,
+    };
+
+    expect(draw(model)).toBe(
+      [
+        "Stack, last in is first out:",
+        "   push ↓  ↑ pop",
+        '     │ "three" │ ← top',
+        "     │    2    │",
+        "     │    1    │",
+        "     └─────────┘",
+      ].join("\n")
+    );
+  });
+
+  it("draws an empty stack", () => {
+    const model: StructureModel = { kind: "stack", items: [], more: 0 };
+
+    expect(draw(model)).toBe(
+      [
+        "Stack, last in is first out:",
+        "   push ↓  ↑ pop",
+        "     │         │",
+        "     └─────────┘",
+      ].join("\n")
+    );
+  });
+
+  it("draws one stack item", () => {
+    const model: StructureModel = { kind: "stack", items: [{ text: "1" }], more: 0 };
+
+    expect(draw(model)).toBe(
+      ["Stack, last in is first out:", "push ↓  ↑ pop", "     │ 1 │ ← top", "     └───┘"].join("\n")
+    );
+  });
+
+  it("draws the queue example", () => {
+    const model: StructureModel = {
+      kind: "queue",
+      items: [{ text: "1" }, { text: "2" }, { text: "3" }],
+      more: 0,
+    };
+
+    expect(draw(model)).toBe(
+      [
+        "Queue:",
+        "         ┌───────────────┐",
+        "  out ←    1  │  2  │  3    ← in",
+        "         └───────────────┘",
+      ].join("\n")
+    );
+  });
+
+  it("draws an empty queue", () => {
+    const model: StructureModel = { kind: "queue", items: [], more: 0 };
+
+    expect(draw(model)).toBe(
+      ["Queue:", "         ┌─────────┐", "  out ←               ← in", "         └─────────┘"].join(
+        "\n"
+      )
+    );
+  });
+
+  it("draws one queue item", () => {
+    const model: StructureModel = { kind: "queue", items: [{ text: "x" }], more: 0 };
+
+    expect(draw(model)).toBe(
+      ["Queue:", "         ┌───┐", "  out ←    x    ← in", "         └───┘"].join("\n")
+    );
+  });
+
+  it("draws the heap example", () => {
+    const model: StructureModel = {
+      kind: "heap",
+      order: "smallest",
+      items: [{ text: "1" }, { text: "3" }, { text: "5" }],
+      more: 0,
+    };
+
+    expect(draw(model)).toBe(
+      ["Heap, smallest first:", "        1", "      ┌─┴─┐", "      3   5"].join("\n")
+    );
+  });
+
+  it("draws the largest first heap", () => {
+    const model: StructureModel = {
+      kind: "heap",
+      order: "largest",
+      items: [{ text: "5" }, { text: "3" }, { text: "1" }],
+      more: 0,
+    };
+
+    expect(draw(model)).toBe(
+      ["Heap, largest first:", "        5", "      ┌─┴─┐", "      3   1"].join("\n")
+    );
+  });
+
+  it("draws an empty heap", () => {
+    const model: StructureModel = { kind: "heap", order: "smallest", items: [], more: 0 };
+
+    expect(draw(model)).toBe("Heap, smallest first:");
+  });
+
+  it("draws a graph in list form", () => {
+    const model: StructureModel = {
+      kind: "graph",
+      vertices: [
+        { name: "a", targets: ["b", "c"] },
+        { name: "b", targets: [] },
+        { name: "c", targets: [] },
+      ],
+      more: 0,
+    };
+
+    expect(draw(model)).toBe(["Graph:", "  a → b, c", "  b", "  c"].join("\n"));
+  });
+
+  it("draws a one-vertex graph as a list", () => {
+    const model: StructureModel = {
+      kind: "graph",
+      vertices: [{ name: "pay", targets: [] }],
+      more: 0,
+    };
+
+    expect(draw(model)).toBe(["Graph:", "  pay"].join("\n"));
+  });
+
+  it("draws a path graph with boxes and arrows", () => {
+    const model: StructureModel = {
+      kind: "graph",
+      vertices: [
+        { name: "home", targets: ["shop"] },
+        { name: "shop", targets: ["pay"] },
+        { name: "pay", targets: [] },
+      ],
+      more: 0,
+    };
+
+    expect(draw(model)).toBe(
+      [
+        "Graph:",
+        "  ┌──────┐   ┌──────┐   ┌─────┐",
+        "  │ home │ → │ shop │ → │ pay │",
+        "  └──────┘   └──────┘   └─────┘",
+      ].join("\n")
+    );
+  });
+
+  it("draws a cycle graph with an arrow back", () => {
+    const model: StructureModel = {
+      kind: "graph",
+      vertices: [
+        { name: "home", targets: ["shop"] },
+        { name: "shop", targets: ["pay"] },
+        { name: "pay", targets: ["home"] },
+      ],
+      more: 0,
+    };
+
+    expect(draw(model)).toBe(
+      [
+        "Graph:",
+        "  ┌──────┐   ┌──────┐   ┌─────┐",
+        "  │ home │ → │ shop │ → │ pay │",
+        "  └──────┘   └──────┘   └─────┘",
+        "  also: pay → home",
+      ].join("\n")
+    );
+  });
+
+  it("draws the matrix example", () => {
+    const model: StructureModel = {
+      kind: "matrix",
+      rows: 2,
+      cols: 2,
+      cells: [
+        ["4", "5"],
+        ["10", "11"],
+      ],
+    };
+
+    expect(draw(model)).toBe(
+      ["Matrix 2 × 2:", "  ┌        ┐", "  │  4   5 │", "  │ 10  11 │", "  └        ┘"].join("\n")
+    );
+  });
+
+  it("draws unknown matrix cells and a matrix with unknown size", () => {
+    const model: StructureModel = {
+      kind: "matrix",
+      rows: 1,
+      cols: 2,
+      cells: [["1", "·"]],
+    };
+
+    expect(draw(model)).toBe(
+      ["Matrix 1 × 2:", "  ┌      ┐", "  │ 1  · │", "  └      ┘"].join("\n")
+    );
+    expect(draw({ kind: "matrix", rows: 2, cols: null, itemType: "number" })).toBe(
+      "Matrix 2 × ?, holds number:"
+    );
+    expect(draw({ kind: "matrix", rows: null, cols: 3, itemType: "number" })).toBe(
+      "Matrix ? × 3, holds number:"
+    );
+  });
+
+  it("draws sizes only when the multiplication limit is exceeded", () => {
+    expect(draw({ kind: "matrix", rows: 200, cols: 200, sizeOnly: true })).toBe("Matrix 200 × 200");
+  });
+
+  it("draws limits with more items and more cells", () => {
+    const stack: StructureModel = {
+      kind: "stack",
+      items: [1, 2, 3, 4, 5, 6, 7, 8].map((value) => ({ text: String(value) })),
+      more: 40,
+    };
+
+    expect(draw(stack)).toBe(
+      [
+        "Stack, last in is first out:",
+        "push ↓  ↑ pop",
+        "     │ 8 │ ← top",
+        "     │ 7 │",
+        "     │ 6 │",
+        "     │ 5 │",
+        "     │ 4 │",
+        "     │ 3 │",
+        "     │ 2 │",
+        "     │ 1 │",
+        "     └───┘",
+        "     … 40 more",
+      ].join("\n")
+    );
+
+    const matrix: StructureModel = {
+      kind: "matrix",
+      rows: 10,
+      cols: 10,
+      cells: Array.from({ length: 8 }, () => Array.from({ length: 8 }, () => "0")),
+    };
+
+    expect(draw(matrix)).toBe(
+      [
+        "Matrix 10 × 10:",
+        "  ┌                        ┐",
+        ...Array.from({ length: 8 }, () => "  │ 0  0  0  0  0  0  0  0 │"),
+        "  └                        ┘",
+        "  … 10 × 10 in total",
+      ].join("\n")
+    );
+
+    const queue: StructureModel = {
+      kind: "queue",
+      items: [{ text: "a" }],
+      more: 40,
+    };
+
+    expect(draw(queue)).toBe(
+      [
+        "Queue:",
+        "         ┌───┐",
+        "  out ←    a    ← in",
+        "         └───┘",
+        "         … 40 more",
+      ].join("\n")
+    );
+
+    const graph: StructureModel = {
+      kind: "graph",
+      vertices: [{ name: "a", targets: [] }],
+      more: 40,
+    };
+
+    expect(draw(graph)).toBe(["Graph:", "  a", "  … 40 more"].join("\n"));
+
+    const heap: StructureModel = {
+      kind: "heap",
+      order: "smallest",
+      items: [{ text: "1" }],
+      more: 40,
+    };
+
+    expect(draw(heap)).toBe(["Heap, smallest first:", "      1", "      … 40 more"].join("\n"));
+  });
+
+  it("shortens one item to 16 display columns", () => {
+    const model: StructureModel = {
+      kind: "stack",
+      items: [{ text: "abcdefghijklmnopqrstuvwxyz" }],
+      more: 0,
+    };
+
+    expect(draw(model)).toBe(
+      [
+        "Stack, last in is first out:",
+        "        push ↓  ↑ pop",
+        "     │ abcdefghijklmno… │ ← top",
+        "     └──────────────────┘",
+      ].join("\n")
+    );
+  });
+
+  it("keeps borders straight for wide characters and emoji", () => {
+    const model: StructureModel = {
+      kind: "stack",
+      items: [{ text: "界" }, { text: "😀" }],
+      more: 0,
+    };
+
+    expect(draw(model)).toBe(
+      [
+        "Stack, last in is first out:",
+        "push ↓  ↑ pop",
+        "     │ 😀 │ ← top",
+        "     │ 界 │",
+        "     └────┘",
+      ].join("\n")
+    );
+    expect(displayWidth("界")).toBe(2);
+    expect(displayWidth("😀")).toBe(2);
+    expect(displayWidth("a")).toBe(1);
+  });
+
+  it("draws unknown content with the item type", () => {
+    expect(draw({ kind: "stack", itemType: "number" })).toBe(
+      ["Stack, holds number:", "   push ↓  ↑ pop", "     │         │", "     └─────────┘"].join(
+        "\n"
+      )
+    );
+    expect(draw({ kind: "queue", itemType: "string" })).toBe(
+      [
+        "Queue, holds string:",
+        "         ┌─────────┐",
+        "  out ←               ← in",
+        "         └─────────┘",
+      ].join("\n")
+    );
+    expect(draw({ kind: "graph", itemType: "string" })).toBe("Graph, holds string:");
+  });
+
+  it("draws a list with numbered slots", () => {
+    const model: StructureModel = {
+      kind: "list",
+      items: [{ text: '"a"' }, { text: '"b"' }, { text: '"c"' }],
+      more: 0,
+    };
+
+    expect(draw(model)).toBe(
+      [
+        "List:",
+        "  ┌─────┬─────┬─────┐",
+        '  │ "a" │ "b" │ "c" │',
+        "  └─────┴─────┴─────┘",
+        "     0     1     2",
+      ].join("\n")
+    );
+  });
+
+  it("draws an ordered set with its order", () => {
+    const model: StructureModel = {
+      kind: "ordered-set",
+      order: "smallest",
+      items: [{ text: "1" }, { text: "2" }, { text: "3" }],
+      more: 0,
+    };
+
+    expect(draw(model)).toBe(
+      ["OrderedSet, smallest first:", "  ┌───┬───┬───┐", "  │ 1 │ 2 │ 3 │", "  └───┴───┴───┘"].join(
+        "\n"
+      )
+    );
+    expect(
+      draw({
+        kind: "ordered-set",
+        order: "largest",
+        items: [{ text: "3" }, { text: "2" }, { text: "1" }],
+        more: 0,
+      })
+    ).toBe(
+      ["OrderedSet, largest first:", "  ┌───┬───┬───┐", "  │ 3 │ 2 │ 1 │", "  └───┴───┴───┘"].join(
+        "\n"
+      )
+    );
+  });
+
+  it("draws a typed map with aligned columns", () => {
+    const model: StructureModel = {
+      kind: "typed-map",
+      entries: [
+        { name: "name", value: '"Ada"' },
+        { name: "age", value: "36" },
+      ],
+      more: 0,
+    };
+
+    expect(draw(model)).toBe(["TypedMap:", '  name │ "Ada"', "  age  │ 36"].join("\n"));
+  });
+
+  it("draws tries with shared prefixes and marks word ends", () => {
+    expect(draw({ kind: "trie", words: ["car", "cart"], more: 0 })).toBe(
+      ["Trie (· marks the end of a word):", "  car·", "  └─ t·"].join("\n")
+    );
+    expect(draw({ kind: "trie", words: ["car", "cart", "cat", "dog"], more: 0 })).toBe(
+      [
+        "Trie (· marks the end of a word):",
+        "  ├─ ca",
+        "  │  ├─ r·",
+        "  │  │  └─ t·",
+        "  │  └─ t·",
+        "  └─ dog·",
+      ].join("\n")
+    );
+    expect(draw({ kind: "trie", words: ["dog"], more: 0, mayAlsoHold: '"car", "cart"' })).toBe(
+      ["Trie (· marks the end of a word):", '  may also hold "car", "cart"', "  dog·"].join("\n")
+    );
+  });
+
+  it("draws bit flags and skips empty lines", () => {
+    expect(draw({ kind: "bits", on: [0, 3, 31], offCount: 29, unknown: [] })).toBe(
+      ["Bits:", "  on: 0, 3, 31", "  off: the other 29"].join("\n")
+    );
+    expect(draw({ kind: "bits", on: [], offCount: 0, unknown: [5] })).toBe(
+      ["Bits:", "  unknown: 5"].join("\n")
+    );
+    expect(
+      draw({
+        kind: "bits",
+        on: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9],
+        offCount: 0,
+        unknown: [],
+      })
+    ).toBe(["Bits:", "  on: 0, 1, 2, 3, 4, 5, 6, 7, … 2 more"].join("\n"));
+  });
+
+  it("draws empty shapes for mutable structures", () => {
+    expect(draw({ kind: "stack", label: "MutableStack", itemType: "number" })).toBe(
+      [
+        "MutableStack, holds number:",
+        "   push ↓  ↑ pop",
+        "     │         │",
+        "     └─────────┘",
+      ].join("\n")
+    );
+    expect(draw({ kind: "queue", label: "MutableQueue", itemType: "number" })).toBe(
+      [
+        "MutableQueue, holds number:",
+        "         ┌─────────┐",
+        "  out ←               ← in",
+        "         └─────────┘",
+      ].join("\n")
+    );
+  });
+
+  it("draws small graphs with branches, loops and bidirectional edges", () => {
+    expect(
+      draw({
+        kind: "graph",
+        vertices: [
+          { name: "home", targets: ["shop"] },
+          { name: "shop", targets: ["pay", "home"] },
+          { name: "pay", targets: [] },
+        ],
+        more: 0,
+      })
+    ).toBe(
+      [
+        "Graph:",
+        "  ┌──────┐   ┌──────┐   ┌─────┐",
+        "  │ home │ ⇄ │ shop │ → │ pay │",
+        "  └──────┘   └──────┘   └─────┘",
+      ].join("\n")
+    );
+    expect(
+      draw({
+        kind: "graph",
+        vertices: [
+          { name: "a", targets: ["b", "d"] },
+          { name: "b", targets: ["c"] },
+          { name: "c", targets: ["c"] },
+          { name: "d", targets: [] },
+        ],
+        more: 0,
+      })
+    ).toBe(
+      [
+        "Graph:",
+        "  ┌───┐   ┌───┐   ┌───┐",
+        "  │ a │ → │ b │ → │ c │",
+        "  └───┘   └───┘   └───┘",
+        "  also: a → d, c → c",
+      ].join("\n")
+    );
+  });
+
+  it("keeps the list form when the graph row is too short or too wide", () => {
+    expect(
+      draw({
+        kind: "graph",
+        vertices: [
+          { name: "a", targets: ["b"] },
+          { name: "b", targets: ["a"] },
+        ],
+        more: 0,
+      })
+    ).toBe(["Graph:", "  a → b", "  b → a"].join("\n"));
+
+    const wide = draw({
+      kind: "graph",
+      vertices: [
+        { name: "vertexOneLongName", targets: ["vertexTwoLongName"] },
+        { name: "vertexTwoLongName", targets: ["vertexThreeLongName"] },
+        { name: "vertexThreeLongName", targets: ["vertexFourLongName"] },
+        { name: "vertexFourLongName", targets: [] },
+      ],
+      more: 0,
+    });
+
+    expect(wide).toBe(
+      [
+        "Graph:",
+        "  vertexOneLongNa… → vertexTwoLongNa…",
+        "  vertexTwoLongNa… → vertexThreeLong…",
+        "  vertexThreeLong… → vertexFourLongN…",
+        "  vertexFourLongN…",
+      ].join("\n")
+    );
+  });
+
+  it("escapes three backticks", () => {
+    const escaped = escapeText("```");
+
+    expect(escaped).toBe("\\`\\`\\`");
+    expect(escaped).not.toContain("```");
+    expect(draw({ kind: "stack", items: [{ text: '"```"' }], more: 0 })).not.toContain("```");
+  });
+
+  it("shows unconnected vertices under drawn graphs", () => {
+    expect(
+      draw({
+        kind: "graph",
+        vertices: [
+          { name: "a", targets: ["b"] },
+          { name: "b", targets: ["c"] },
+          { name: "c", targets: [] },
+          { name: "alone", targets: [] },
+        ],
+        more: 0,
+      })
+    ).toBe(
+      [
+        "Graph:",
+        "  ┌───┐   ┌───┐   ┌───┐",
+        "  │ a │ → │ b │ → │ c │",
+        "  └───┘   └───┘   └───┘",
+        "  unconnected: alone",
+      ].join("\n")
+    );
+  });
+
+  it("renders every vertex and edge exactly once in 500 random graphs", () => {
+    const cases = createRandomGraphCases();
+
+    expect(cases.map((item) => parseDrawnEdges(item.drawing))).toStrictEqual(
+      cases.map((item) => item.expectedEdges)
+    );
+    expect(cases.map((item) => parseDrawnVertices(item.drawing))).toStrictEqual(
+      cases.map((item) => item.expectedVertices)
+    );
+  });
+});

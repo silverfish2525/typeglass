@@ -11,3 +11,4 @@ dist
 .pi/
 .vite-inspect
 .vite-cache
+*.vsix
