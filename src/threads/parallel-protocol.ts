@@ -1,5 +1,5 @@
 export const PARALLEL_PROTOCOL = "typeglass/parallel";
-export const PARALLEL_VERSION = "0.1.0";
+export const PARALLEL_VERSION = "0.1.1";
 
 export const check: (condition: boolean, message: string) => asserts condition = (
   condition,

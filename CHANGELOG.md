@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.1.1
+
+### v0.1.1 Changes
+
+- The package is built and staged by GitHub Actions, so npm shows which source it was built from. The library works as in v0.1.0.
+
 ## v0.1.0
 
 The first release.

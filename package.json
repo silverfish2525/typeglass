@@ -1,6 +1,6 @@
 {
   "name": "typeglass",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Data structures and algorithms TypeScript solves as you type: exact types for stacks, queues, lists, maps, heaps, graphs and more. Immutable and mutable, no dependencies.",
   "keywords": [
     "algorithms",
@@ -92,15 +92,13 @@
   },
   "scripts": {
     "prepack": "vp run build",
-    "prepare": "vp config --no-agent",
-    "release": "{ git diff --quiet && git diff --cached --quiet; } || { echo 'release: refusing — working tree must be clean (staged or unstaged changes could sweep into the release commit)' >&2; exit 1; } && vp run test && vp run build:docs && git add docs/api.md && vp run build && changelogen --release --push"
+    "prepare": "vp config --no-agent"
   },
   "devDependencies": {
     "@arethetypeswrong/core": "0.18.5",
     "@types/node": "26.6.12",
     "@vitest/browser-playwright": "5.1.2",
     "@vitest/coverage-v8": "5.1.2",
-    "changelogen": "0.6.2",
     "knip": "6.59.0",
     "playwright": "1.66.1",
     "publint": "0.3.25",
@@ -119,8 +117,5 @@
   "engines": {
     "node": ">=22.0.0"
   },
-  "packageManager": "pnpm@12.31.0",
-  "changelog": {
-    "noAuthors": true
-  }
+  "packageManager": "pnpm@12.31.0"
 }
