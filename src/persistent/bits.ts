@@ -21,7 +21,7 @@ import type {
   XorWords,
   Zero,
 } from "../types/bits";
-import type { IsUntyped } from "../types/literal";
+import type { Checked, IsUntyped } from "../types/literal";
 
 const bitsToken: unique symbol = Symbol("Bits");
 
@@ -111,7 +111,7 @@ export class Bits<out W extends Word = Word> implements Iterable<BitIndex> {
   }
 
   /** Build a set from an unsigned 32-bit whole number. */
-  static from<const N extends number>(value: N & ValidFrom<N>): Bits<FromNumber<N>>;
+  static from<const N extends number>(value: Checked<ValidFrom<N>, N>): Bits<FromNumber<N>>;
   static from(value: number): Bits {
     if (!Number.isInteger(value) || value < 0 || value > 4_294_967_295) {
       throw new RangeError("Bits.from requires a whole number from 0 to 4294967295");

@@ -879,7 +879,7 @@ export { type DistanceTable, type ReachabilityOf, type WeightOf, allDistances };
 
 ```ts
 import { Comparator, Direction, NaturalComparator } from "./comparator.js";
-import { Meet, Rejected, Widen } from "./types/literal.js";
+import { Checked, Meet, Widen } from "./types/literal.js";
 import { BuiltInOrder, IsKnownDirection, PossibleOrder, Run, Scalar } from "./types/order.js";
 interface Branch<T> {
   readonly value: T;
@@ -945,8 +945,7 @@ type HeapFilledFlags<S> =
       ? true
       : false
     : false;
-type HeapFilled<S, Message extends string> =
-  false extends HeapFilledFlags<S> ? Rejected<Message> : unknown;
+type HeapFilled<S, Message extends string> = false extends HeapFilledFlags<S> ? Message : never;
 /** Structural evidence shared by every heap, for overload implementation signatures. */
 interface HeapEvidence {
   readonly "~evidence"?: readonly [readonly unknown[], Direction];
@@ -1033,7 +1032,7 @@ export declare class Heap<
   ): HeapPush<S, Value>;
   /** Read the minimum in O(1) after establishing non-emptiness. */
   peek<S extends HeapEvidence>(
-    this: S & HeapFilled<S, "This heap may be empty. Check isNonEmpty() or use tryPeek().">
+    this: Checked<HeapFilled<S, "This heap may be empty. Check isNonEmpty() or use tryPeek().">, S>
   ): HeapPeek<S>;
   /** Read the minimum without requiring a non-empty heap. */
   tryPeek(): NonEmpty extends true
@@ -1043,7 +1042,7 @@ export declare class Heap<
       : T | undefined;
   /** Remove the minimum in O(log n), sharing untouched subtrees. */
   pop<S extends HeapEvidence>(
-    this: S & HeapFilled<S, "This heap may be empty. Check isNonEmpty() or use tryPop().">
+    this: Checked<HeapFilled<S, "This heap may be empty. Check isNonEmpty() or use tryPop().">, S>
   ): HeapPop<S>;
   tryPop(): NonEmpty extends true
     ? Popped<T, Values, Order>
@@ -1064,7 +1063,7 @@ import {
   StaticDimensionDigits,
 } from "./types/index-range.js";
 import { UnsignedIntegerLess } from "./types/integer.js";
-import { IsUnion, IsUntyped, Meet, Rejected, Settle } from "./types/literal.js";
+import { Checked, IsUnion, IsUntyped, Settle } from "./types/literal.js";
 import { AddMatrixData, MatrixCell, MultiplyMatrixData, Transposed } from "./types/matrix-cell.js";
 /**
  * The rows accepted by `Matrix.of` and `Matrix.from`: an outer array-like collection of numeric
@@ -1075,20 +1074,20 @@ import { AddMatrixData, MatrixCell, MultiplyMatrixData, Transposed } from "./typ
 type NumberRows = readonly (readonly number[])[];
 /** Successful addition proves both dimensions, including any overlap of literal unions. */
 type MergedDimension<Left extends number, Right extends number> = Left & Right;
-/** Reject dimension sets that cannot agree at runtime. */
+/** Report dimension sets that cannot agree at runtime. */
 type EqualDimensions<Left extends number, Right extends number> = [Left & Right] extends [never]
-  ? Rejected<`Cannot multiply: ${Left} left columns and ${Right} right rows`>
-  : unknown;
+  ? `Cannot multiply: left columns (${Left}) must equal right rows (${Right})`
+  : never;
 type AddCompatible<
   LeftRows extends number,
   LeftCols extends number,
   RightRows extends number,
   RightCols extends number,
 > = [LeftRows & RightRows] extends [never]
-  ? Rejected<`Cannot add: row counts ${LeftRows} and ${RightRows} differ`>
+  ? `Cannot add: left rows (${LeftRows}) must equal right rows (${RightRows})`
   : [LeftCols & RightCols] extends [never]
-    ? Rejected<`Cannot add: column counts ${LeftCols} and ${RightCols} differ`>
-    : unknown;
+    ? `Cannot add: left columns (${LeftCols}) must equal right columns (${RightCols})`
+    : never;
 /**
  * The length a row can have from its static type. A mutable array or tuple is `number` because its
  * length can change after it is typed; a readonly tuple keeps its exact literal length.
@@ -1170,9 +1169,7 @@ type IsProvablyRagged<Input extends NumberRows> = [ReadonlyTupleRows<Input>] ext
  * The input guard that rejects a provably ragged readonly tuple while keeping one-argument calls.
  */
 type ValidRowsInput<Input extends NumberRows> =
-  IsProvablyRagged<Input> extends true
-    ? Rejected<"All matrix rows must have equal length">
-    : unknown;
+  IsProvablyRagged<Input> extends true ? "All matrix rows must have equal length" : unknown;
 /**
  * Whether a single literal index is definitely not a valid array index, such as a negative or
  * fractional literal.
@@ -1217,19 +1214,17 @@ type InvalidDimension<N extends number> = N extends number
           : UnsignedIntegerLess<"9007199254740991", StaticDimensionDigits<N>>
   : never;
 type ValidDimension<N extends number> =
-  true extends InvalidDimension<N>
-    ? Rejected<"Matrix dimensions must be nonnegative safe integers">
-    : unknown;
+  true extends InvalidDimension<N> ? "Matrix dimensions must be nonnegative safe integers" : never;
 type ValidIndex<Size extends number, Index extends number> =
   IsUntyped<Index> extends true
-    ? unknown
+    ? never
     : true extends InvalidDimension<Index>
-      ? Rejected<"Matrix index must be a nonnegative safe integer. Check hasRow/hasCol or use tryGet().">
+      ? "Matrix index must be a nonnegative safe integer. Check hasRow/hasCol or use tryGet()."
       : true extends DefinitelyOutOfBounds<Size, Index>
-        ? Rejected<"Matrix index may be outside its axis. Check hasRow/hasCol or use tryGet().">
+        ? "Matrix index may be outside its axis. Check hasRow/hasCol or use tryGet()."
         : AllKnown<Size, Index> extends false
-          ? Rejected<"Matrix index is not provably inside its axis. Check hasRow/hasCol or use tryGet().">
-          : unknown;
+          ? "Matrix index is not provably inside its axis. Check hasRow/hasCol or use tryGet()."
+          : never;
 type KnownIndex<Size extends number, Index extends number> = Index extends number
   ? number extends Index
     ? false
@@ -1308,20 +1303,23 @@ type MatrixRowGuard<S, Row extends number> =
   false extends MatrixRowGuardFlags<S, Row> ? never : unknown;
 type MatrixColGuard<S, Col extends number> =
   false extends MatrixColGuardFlags<S, Col> ? never : unknown;
-type GetRowAllowed<S, Row extends number> = Meet<
-  S extends Matrix<infer R, infer _C, infer _D> ? [ValidIndex<R, Row>] : never
->;
-type GetColAllowed<S, Col extends number> = Meet<
-  S extends Matrix<infer _R, infer C, infer _D> ? [ValidIndex<C, Col>] : never
->;
+type GetRowProblem<S, Row extends number> =
+  S extends Matrix<infer R, infer _C, infer _D> ? ValidIndex<R, Row> : never;
+type GetColProblem<S, Col extends number> =
+  S extends Matrix<infer _R, infer C, infer _D> ? ValidIndex<C, Col> : never;
 type MatrixGet<S, Row extends number, Col extends number> =
   S extends Matrix<infer R, infer C, infer D> ? Cell<R, C, Row, Col, D> : never;
 type MatrixTranspose<S> =
   S extends Matrix<infer R, infer C, infer D> ? Matrix<C, R, Transposed<D>> : never;
-type AddPairGuard<S, Other> = Meet<
+/**
+ * The problem itself, but not before the matrix types are known. Without the inference, TypeScript
+ * resolves the problem of two type parameters with their constraint and accepts any pair.
+ */
+type PairProblem<Problem> = Problem extends infer Result ? Result : never;
+type AddPairGuard<S, Other> = PairProblem<
   S extends Matrix<infer R, infer C, infer _D>
     ? Other extends Matrix<infer OR, infer OC, infer _OD>
-      ? [AddCompatible<R, C, OR, OC>]
+      ? AddCompatible<R, C, OR, OC>
       : never
     : never
 >;
@@ -1331,10 +1329,10 @@ type MatrixAdd<S, Other> =
       ? Matrix<MergedDimension<R, OR>, MergedDimension<C, OC>, AddMatrixData<D, OD>>
       : never
     : never;
-export type MultiplyPairGuard<S, Other> = Meet<
+export type MultiplyPairGuard<S, Other> = PairProblem<
   S extends Matrix<infer _R, infer C, infer _D>
     ? Other extends Matrix<infer OR, infer _OC, infer _OD>
-      ? [EqualDimensions<C, OR>]
+      ? EqualDimensions<C, OR>
       : never
     : never
 >;
@@ -1415,8 +1413,8 @@ export declare class Matrix<
    * @complexity O(rows * cols) time and O(rows * cols) space.
    */
   static zeros<const ZeroRows extends number, const ZeroCols extends number>(
-    rows: ZeroRows & ValidDimension<ZeroRows>,
-    cols: ZeroCols & ValidDimension<ZeroCols>
+    rows: Checked<ValidDimension<ZeroRows>, ZeroRows>,
+    cols: Checked<ValidDimension<ZeroCols>, ZeroCols>
   ): Matrix<ZeroRows, ZeroCols, readonly (readonly 0[])[]>;
   /**
    * Returns a transposed copy without modifying this matrix. Copies work in 32 by 32 tiles.
@@ -1436,7 +1434,7 @@ export declare class Matrix<
    */
   add<S extends Matrix, Other extends Matrix>(
     this: S,
-    other: Other & AddPairGuard<S, Other>
+    other: Checked<AddPairGuard<S, Other>, Other>
   ): MatrixAdd<S, Other>;
   /**
    * Multiplies this matrix on the right by another matrix using i-k-j accumulation. For more than
@@ -1454,7 +1452,7 @@ export declare class Matrix<
    */
   multiply<S extends Matrix, Other extends Matrix>(
     this: S,
-    other: Other & MultiplyPairGuard<S, Other>
+    other: Checked<MultiplyPairGuard<S, Other>, Other>
   ): MatrixMultiply<S, Other>;
   /**
    * Test whether a row index is an integer inside the matrix, narrowing a dynamic number to the
@@ -1499,8 +1497,8 @@ export declare class Matrix<
    */
   get<S extends Matrix, const Row extends number, const Col extends number>(
     this: S,
-    row: Row & GetRowAllowed<S, Row>,
-    col: Col & GetColAllowed<S, Col>
+    row: Checked<GetRowProblem<S, Row>, Row>,
+    col: Checked<GetColProblem<S, Col>, Col>
   ): MatrixGet<S, Row, Col>;
   /**
    * Returns the element at an integer index, or `undefined` when either index is negative,
@@ -2654,6 +2652,7 @@ import {
   SequenceNode,
   Snapshot,
 } from "./internal/sequence.js";
+import { Checked } from "./types/literal.js";
 /** Distribute over alternatives so the removed value stays paired with its own remainder. */
 type Removal<A extends readonly unknown[]> = A extends readonly []
   ? never
@@ -2718,7 +2717,10 @@ export declare class Stack<Items extends readonly unknown[]> implements Iterable
    * @remarks Time O(1), Space O(1). Empty stacks reject this call at compile time through `this`.
    */
   peek<S extends Stack<readonly unknown[]>>(
-    this: S & Filled<ItemsIn<S>, "This stack may be empty. Check isNonEmpty() or use tryPeek().">
+    this: Checked<
+      Filled<ItemsIn<S>, "This stack may be empty. Check isNonEmpty() or use tryPeek().">,
+      S
+    >
   ): LastItem<ItemsIn<S>>;
   /**
    * Remove the top item from a statically non-empty stack.
@@ -2727,7 +2729,10 @@ export declare class Stack<Items extends readonly unknown[]> implements Iterable
    * @remarks Time O(1), Space O(1). The remaining stack shares its nodes with this stack.
    */
   pop<S extends Stack<readonly unknown[]>>(
-    this: S & Filled<ItemsIn<S>, "This stack may be empty. Check isNonEmpty() or use tryPop().">
+    this: Checked<
+      Filled<ItemsIn<S>, "This stack may be empty. Check isNonEmpty() or use tryPop().">,
+      S
+    >
   ): Removal<ItemsIn<S>>;
   /** Narrow a stack whose length is unknown before direct access. */
   isNonEmpty<S extends Stack<readonly unknown[]>>(this: S): this is NarrowedStack<S>;
@@ -2804,7 +2809,7 @@ import {
   XorWords,
   Zero,
 } from "./types/bits.js";
-import { IsUntyped } from "./types/literal.js";
+import { Checked, IsUntyped } from "./types/literal.js";
 declare const bitsToken: unique symbol;
 type OfIndexes<Indexes extends readonly BitIndex[], Acc extends Word = Zero> =
   IsUntyped<Indexes> extends true
@@ -2839,7 +2844,7 @@ export declare class Bits<out W extends Word = Word> implements Iterable<BitInde
     ...indexes: Indexes
   ): Bits<OfIndexes<Indexes>>;
   /** Build a set from an unsigned 32-bit whole number. */
-  static from<const N extends number>(value: N & ValidFrom<N>): Bits<FromNumber<N>>;
+  static from<const N extends number>(value: Checked<ValidFrom<N>, N>): Bits<FromNumber<N>>;
   /** Narrow a dynamic number to a bit index. */
   static isIndex(value: number): value is BitIndex;
   /** Read the bit type at an index. */
@@ -2900,7 +2905,7 @@ export {};
 
 ```ts
 import { CanonicalDigits, UnsignedIntegerLess } from "./integer.js";
-import { IsUnion, IsUntyped, Rejected } from "./literal.js";
+import { IsUnion, IsUntyped } from "./literal.js";
 /** One bit: known `true` or `false`, or `boolean` when it is not known. */
 export type Bit = boolean;
 type Octet<Item> = readonly [Item, Item, Item, Item, Item, Item, Item, Item];
@@ -3215,11 +3220,9 @@ type InvalidLiteral<N extends number> =
             : UnsignedIntegerLess<"4294967295", Digits>
           : never
       : never;
-/** Reject a literal outside the unsigned 32-bit range; dynamic numbers are checked at runtime. */
+/** Report a literal outside the unsigned 32-bit range; dynamic numbers are checked at runtime. */
 export type ValidFrom<N extends number> =
-  true extends InvalidLiteral<N>
-    ? Rejected<"Bits.from requires a whole number from 0 to 4294967295">
-    : unknown;
+  true extends InvalidLiteral<N> ? "Bits.from requires a whole number from 0 to 4294967295" : never;
 type IsEmptyResult<W extends Word> = true extends {
   readonly [Key in keyof W]: BitState<W[Key]> extends 1 ? true : false;
 }[number]
@@ -3282,7 +3285,7 @@ import {
   Snapshot,
 } from "./internal/sequence.js";
 import { CanonicalDigits, UnsignedIntegerLess } from "./types/integer.js";
-import { IsOpenKey, IsUnion, IsUntyped, Rejected } from "./types/literal.js";
+import { Checked, IsOpenKey, IsUnion, IsUntyped } from "./types/literal.js";
 /** Distribute over alternatives so the removed value stays paired with its own remainder. */
 type Removal<A extends readonly unknown[]> = A extends readonly []
   ? never
@@ -3342,8 +3345,8 @@ type AnyInvalidWithIndex<
 > = A extends readonly unknown[] ? (InvalidWithIndex<A, I> extends true ? true : false) : false;
 type ValidWithIndex<A extends readonly unknown[], I extends number> =
   false extends AnyInvalidWithIndex<A, I>
-    ? unknown
-    : Rejected<"List.with index must be a nonnegative integer inside the list size.">;
+    ? never
+    : "List.with index must be a nonnegative integer inside the list size.";
 type WidenAllSlots<A extends readonly unknown[], Value> = { readonly [K in keyof A]: A[K] | Value };
 type WidenIndexedSlots<A extends readonly unknown[], I extends number, Value> = {
   readonly [K in keyof A]: K extends `${I}` ? A[K] | Value : A[K];
@@ -3424,7 +3427,7 @@ export declare class List<Items extends readonly unknown[]> implements Iterable<
    */
   with<S extends List<readonly unknown[]>, const I extends number, const Value>(
     this: S,
-    index: I & ValidWithIndex<ItemsIn<S>, I>,
+    index: Checked<ValidWithIndex<ItemsIn<S>, I>, I>,
     value: Value
   ): List<WithValue<ItemsIn<S>, I, Value>>;
   /**
@@ -3445,7 +3448,10 @@ export declare class List<Items extends readonly unknown[]> implements Iterable<
    * @remarks Time O(1), Space O(1). Empty lists reject this call at compile time through `this`.
    */
   pop<S extends List<readonly unknown[]>>(
-    this: S & Filled<ItemsIn<S>, "This list may be empty. Check isNonEmpty() or use tryPop().">
+    this: Checked<
+      Filled<ItemsIn<S>, "This list may be empty. Check isNonEmpty() or use tryPop().">,
+      S
+    >
   ): Removal<ItemsIn<S>>;
   /**
    * Remove the last item without requiring a statically non-empty list.
@@ -3613,7 +3619,15 @@ export {};
 ## word-matcher
 
 ```ts
-import { Guaranteed, IsOpenKey, IsUnion, IsUntyped, Rejected, Settle } from "./types/literal.js";
+import {
+  Checked,
+  Guaranteed,
+  IsOpenKey,
+  IsUnion,
+  IsUntyped,
+  Rejected,
+  Settle,
+} from "./types/literal.js";
 type EmptyWord<Word extends string> = Word extends string
   ? IsUntyped<Word> extends true
     ? false
@@ -3626,7 +3640,10 @@ type EmptyWord<Word extends string> = Word extends string
 type HasEmptyWord<Words extends readonly string[]> =
   true extends EmptyWord<Words[number]> ? true : false;
 type ValidWords<Words extends readonly string[]> =
-  HasEmptyWord<Words> extends true ? Rejected<"WordMatcher words must not be empty."> : unknown;
+  HasEmptyWord<Words> extends true ? Rejected<"WordMatcher words must not be empty."> : never;
+type WordListProblem<Words extends readonly string[]> = [ValidWords<Words>] extends [never]
+  ? never
+  : readonly ValidWords<Words>[];
 type LengthAtMost<
   Text extends string,
   Count extends readonly unknown[] = [],
@@ -3673,11 +3690,11 @@ export declare class WordMatcher<Words extends string = string, Known extends st
   constructor(key: typeof matcherToken, words: readonly Words[]);
   /** Build a matcher from words. An empty word throws `RangeError`. */
   static of<const Words extends readonly string[]>(
-    ...words: Words & ValidWords<Words>
+    ...words: Checked<WordListProblem<Words>, Words>
   ): WordMatcher<Words[number], Guaranteed<Words>>;
   /** Build a matcher from a list of words. An empty word throws `RangeError`. */
   static from<const Words extends readonly string[]>(
-    words: Words & ValidWords<Words>
+    words: Checked<ValidWords<Words>, Words>
   ): WordMatcher<Words[number], Guaranteed<Words>>;
   /** Lazily yield every match ordered by end, with longer words first at the same end. */
   matches(text: string): IterableIterator<
@@ -3881,6 +3898,7 @@ import {
   SequenceNode,
   Snapshot,
 } from "./internal/sequence.js";
+import { Checked } from "./types/literal.js";
 /** Distribute over alternatives so the removed value stays paired with its own remainder. */
 type Removal<A extends readonly unknown[]> = A extends readonly []
   ? never
@@ -3962,7 +3980,10 @@ export declare class Queue<Items extends readonly unknown[]> implements Iterable
    * @remarks Time O(1) amortized. An old version that is reused pays for moving items once.
    */
   peek<S extends Queue<readonly unknown[]>>(
-    this: S & Filled<ItemsIn<S>, "This queue may be empty. Check isNonEmpty() or use tryPeek().">
+    this: Checked<
+      Filled<ItemsIn<S>, "This queue may be empty. Check isNonEmpty() or use tryPeek().">,
+      S
+    >
   ): FirstItem<ItemsIn<S>>;
   /**
    * Remove the front item from a statically non-empty queue.
@@ -3972,7 +3993,10 @@ export declare class Queue<Items extends readonly unknown[]> implements Iterable
    * moving items once.
    */
   dequeue<S extends Queue<readonly unknown[]>>(
-    this: S & Filled<ItemsIn<S>, "This queue may be empty. Check isNonEmpty() or use tryDequeue().">
+    this: Checked<
+      Filled<ItemsIn<S>, "This queue may be empty. Check isNonEmpty() or use tryDequeue().">,
+      S
+    >
   ): Removal<ItemsIn<S>>;
   /** Narrow a queue whose length is unknown before direct access. */
   isNonEmpty<S extends Queue<readonly unknown[]>>(this: S): this is NarrowedQueue<S>;
@@ -4034,7 +4058,7 @@ export {};
 ```ts
 import { Comparator, Direction, NaturalComparator } from "./comparator.js";
 import { At } from "./internal/sequence.js";
-import { Meet, Primitive, Rejected, Widen } from "./types/literal.js";
+import { Checked, Meet, Primitive, Rejected, Widen } from "./types/literal.js";
 import { DistinctOrder, Scalar } from "./types/order.js";
 import { AddValue, CombinedValues, DeleteValue, HasValue } from "./types/set-algebra.js";
 interface Branch<T> {
@@ -4044,14 +4068,10 @@ interface Branch<T> {
   readonly height: number;
   readonly size: number;
 }
-declare const invalidOrder: unique symbol;
-interface OrderConflict<Message extends string> {
-  readonly [invalidOrder]: Message;
-}
 /** Two known directions must agree. An unknown one is checked at runtime. */
 type SameOrder<D extends Direction, E extends Direction> = [D & E] extends [never]
-  ? OrderConflict<`Cannot combine different orders: ${D} and ${E}`>
-  : unknown;
+  ? Rejected<`Cannot combine different orders: ${D} and ${E}`>
+  : never;
 /** Sort fixed inputs under a recorded order. A mutable input only fixes the possible members. */
 type SortedValues<
   T extends Scalar,
@@ -4090,17 +4110,14 @@ type SetDelete<S, Value> =
       ? OrderedSet<T, DeleteValue<T, V, Value & T, D>, D>
       : never
     : never;
-type SetPairGuard<S, Other> = Meet<
+type SetPairGuard<S, Other> =
   S extends OrderedSet<infer T, infer _V, infer D>
     ? Other extends OrderedSet<infer U, infer _W, infer E>
-      ? [
-          [T, U] extends [U, T]
-            ? SameOrder<D, E>
-            : Rejected<"Cannot combine ordered sets with different element types">,
-        ]
-      : [Rejected<"Expected an OrderedSet">]
-    : never
->;
+      ? [T, U] extends [U, T]
+        ? SameOrder<D, E>
+        : Rejected<"Cannot combine ordered sets with different element types">
+      : Rejected<"Expected an OrderedSet">
+    : never;
 type SetCombined<S, Other, Operation extends "union" | "intersection" | "difference"> =
   S extends OrderedSet<infer T, infer V, infer D>
     ? Other extends OrderedSet<infer _U, infer W, infer E>
@@ -4350,7 +4367,7 @@ export declare class OrderedSet<
    */
   union<S extends OrderedSetEvidence, Other extends OrderedSetEvidence>(
     this: S,
-    other: Other & SetPairGuard<S, Other>
+    other: Other & Checked<SetPairGuard<S, Other>, Other>
   ): SetCombined<S, Other, "union">;
   /**
    * Keep only values present in both sets using the same comparator.
@@ -4366,7 +4383,7 @@ export declare class OrderedSet<
    */
   intersection<S extends OrderedSetEvidence, Other extends OrderedSetEvidence>(
     this: S,
-    other: Other & SetPairGuard<S, Other>
+    other: Other & Checked<SetPairGuard<S, Other>, Other>
   ): SetCombined<S, Other, "intersection">;
   /**
    * Remove values present in another set using the same comparator.
@@ -4382,7 +4399,7 @@ export declare class OrderedSet<
    */
   difference<S extends OrderedSetEvidence, Other extends OrderedSetEvidence>(
     this: S,
-    other: Other & SetPairGuard<S, Other>
+    other: Other & Checked<SetPairGuard<S, Other>, Other>
   ): SetCombined<S, Other, "difference">;
   /**
    * Return a frozen sorted snapshot of all values.
@@ -4555,7 +4572,7 @@ export {};
 ```ts
 import { SizeOf, ValidBoundary, ValidRange, ValidSize, ValidSlot } from "./types/bounds.js";
 import { IndexGuard, IndexUnion } from "./types/index-range.js";
-import { Settle } from "./types/literal.js";
+import { Checked, Settle } from "./types/literal.js";
 declare const fenwickToken: unique symbol;
 /**
  * A mutable Fenwick tree over a fixed number of numeric slots, backed by one `Float64Array`.
@@ -4582,7 +4599,7 @@ export declare class FenwickTree<out N extends number = number> {
    * @complexity O(n) time and O(n) space.
    */
   static zeros<const N extends number>(
-    size: N & ValidSize<"FenwickTree", N>
+    size: Checked<ValidSize<"FenwickTree", N>, N>
   ): FenwickTree<Settle<N, number>>;
   /**
    * Builds a tree from slot values in O(n) time.
@@ -4595,12 +4612,12 @@ export declare class FenwickTree<out N extends number = number> {
   static from<const Items extends readonly number[]>(items: Items): FenwickTree<SizeOf<Items>>;
   /** Adds `delta` to one slot in O(log n) time and returns this tree. */
   add<const Index extends number>(
-    index: Index & ValidSlot<"FenwickTree", N, Index>,
+    index: Checked<ValidSlot<"FenwickTree", N, Index>, Index>,
     delta: number
   ): this;
   /** Replaces one slot's value in O(log n) time and returns this tree. */
   set<const Index extends number>(
-    index: Index & ValidSlot<"FenwickTree", N, Index>,
+    index: Checked<ValidSlot<"FenwickTree", N, Index>, Index>,
     value: number
   ): this;
   /**
@@ -4623,7 +4640,9 @@ export declare class FenwickTree<out N extends number = number> {
    * A literal index outside the tree is rejected at compile time. An invalid dynamic index throws
    * a `RangeError`.
    */
-  get<const Index extends number>(index: Index & ValidSlot<"FenwickTree", N, Index>): number;
+  get<const Index extends number>(
+    index: Checked<ValidSlot<"FenwickTree", N, Index>, Index>
+  ): number;
   /**
    * Reads one slot in O(log n) time, or returns `undefined` when the index is negative,
    * non-integer, or out of bounds.
@@ -4639,8 +4658,11 @@ export declare class FenwickTree<out N extends number = number> {
    * Literal bounds outside `0..size` are rejected at compile time.
    */
   sum<const Start extends number = 0, const End extends number = N>(
-    start?: Start & ValidBoundary<"FenwickTree", N, Start> & ValidRange<"FenwickTree", Start, End>,
-    end?: End & ValidBoundary<"FenwickTree", N, End> & ValidRange<"FenwickTree", Start, End>
+    start?: Checked<
+      ValidBoundary<"FenwickTree", N, Start> | ValidRange<"FenwickTree", Start, End>,
+      Start
+    >,
+    end?: Checked<ValidBoundary<"FenwickTree", N, End> | ValidRange<"FenwickTree", Start, End>, End>
   ): number;
   /**
    * Returns the sum of the first `end` slots in O(log n) time.
@@ -4648,7 +4670,7 @@ export declare class FenwickTree<out N extends number = number> {
    * A literal boundary outside `0..size` is rejected at compile time. An invalid dynamic boundary
    * throws a `RangeError`.
    */
-  prefix<const End extends number>(end: End & ValidBoundary<"FenwickTree", N, End>): number;
+  prefix<const End extends number>(end: Checked<ValidBoundary<"FenwickTree", N, End>, End>): number;
   /**
    * Returns the smallest count of leading slots whose sum reaches `target` in O(log n) time.
    *
@@ -5152,7 +5174,7 @@ export declare class MutableIntervalMap<in out K, in out V> implements Iterable<
 ```ts
 import { SizeOf, ValidBoundary, ValidRange, ValidSlot } from "./types/bounds.js";
 import { IndexGuard, IndexUnion } from "./types/index-range.js";
-import { Widen } from "./types/literal.js";
+import { Checked, Widen } from "./types/literal.js";
 declare const treeToken: unique symbol;
 /**
  * A mutable segment tree for any associative operation, combining left to right.
@@ -5208,7 +5230,7 @@ export declare class SegmentTree<in out T, out N extends number = number> implem
    * @param index - Integer position inside the tree.
    * @remarks Time O(1), Space O(1). Throws RangeError for a dynamic index outside the tree.
    */
-  get<const Index extends number>(index: Index & ValidSlot<"SegmentTree", N, Index>): T;
+  get<const Index extends number>(index: Checked<ValidSlot<"SegmentTree", N, Index>, Index>): T;
   /**
    * Read one item, or return `undefined` when the index is negative, non-integer, or out of
    * bounds.
@@ -5224,7 +5246,7 @@ export declare class SegmentTree<in out T, out N extends number = number> implem
    * @remarks The tree stays consistent if combine throws because new nodes are computed first.
    */
   set<const Index extends number>(
-    index: Index & ValidSlot<"SegmentTree", N, Index>,
+    index: Checked<ValidSlot<"SegmentTree", N, Index>, Index>,
     value: T
   ): this;
   /**
@@ -5234,10 +5256,12 @@ export declare class SegmentTree<in out T, out N extends number = number> implem
    * @remarks Time O(log n), Space O(1). An empty range returns identity.
    */
   query(): T;
-  query<const Start extends number>(start: Start & ValidBoundary<"SegmentTree", N, Start>): T;
+  query<const Start extends number>(
+    start: Checked<ValidBoundary<"SegmentTree", N, Start>, Start>
+  ): T;
   query<const Start extends number, const End extends number>(
-    start: Start & ValidBoundary<"SegmentTree", N, Start>,
-    end: End & ValidBoundary<"SegmentTree", N, End> & ValidRange<"SegmentTree", Start, End>
+    start: Checked<ValidBoundary<"SegmentTree", N, Start>, Start>,
+    end: Checked<ValidBoundary<"SegmentTree", N, End> | ValidRange<"SegmentTree", Start, End>, End>
   ): T;
   /**
    * Find the largest end where accept(query(start, end)) holds.
@@ -5246,7 +5270,7 @@ export declare class SegmentTree<in out T, out N extends number = number> implem
    * @remarks Time O(log n), Space O(1). Throws RangeError unless accept(identity) is true.
    */
   findEnd<const Start extends number>(
-    start: Start & ValidBoundary<"SegmentTree", N, Start>,
+    start: Checked<ValidBoundary<"SegmentTree", N, Start>, Start>,
     accept: (value: T) => boolean
   ): number;
   /**
@@ -5263,7 +5287,7 @@ export {};
 
 ```ts
 import { SizeOf, ValidBoundary, ValidRange, ValidSlot } from "./types/bounds.js";
-import { Widen } from "./types/literal.js";
+import { Checked, Widen } from "./types/literal.js";
 interface LazyTreeRules<T, U> {
   readonly combine: (left: T, right: T) => T;
   readonly identity: T;
@@ -5314,7 +5338,7 @@ export declare class LazySegmentTree<in out T, in out U, out N extends number = 
    * @param index - Integer position inside the tree.
    * @remarks Time O(log n), Space O(1). Throws RangeError for a dynamic index outside the tree.
    */
-  get<const Index extends number>(index: Index & ValidSlot<"LazySegmentTree", N, Index>): T;
+  get<const Index extends number>(index: Checked<ValidSlot<"LazySegmentTree", N, Index>, Index>): T;
   /**
    * Replace one item in O(log n) time and O(1) extra space.
    * @param index - Integer position inside the tree.
@@ -5322,7 +5346,7 @@ export declare class LazySegmentTree<in out T, in out U, out N extends number = 
    * @remarks Pending updates on the path are pushed before the value is replaced.
    */
   set<const Index extends number>(
-    index: Index & ValidSlot<"LazySegmentTree", N, Index>,
+    index: Checked<ValidSlot<"LazySegmentTree", N, Index>, Index>,
     value: T
   ): this;
   /**
@@ -5334,8 +5358,11 @@ export declare class LazySegmentTree<in out T, in out U, out N extends number = 
    * range throw RangeError.
    */
   update<const Start extends number, const End extends number>(
-    start: Start & ValidBoundary<"LazySegmentTree", N, Start>,
-    end: End & ValidBoundary<"LazySegmentTree", N, End> & ValidRange<"LazySegmentTree", Start, End>,
+    start: Checked<ValidBoundary<"LazySegmentTree", N, Start>, Start>,
+    end: Checked<
+      ValidBoundary<"LazySegmentTree", N, End> | ValidRange<"LazySegmentTree", Start, End>,
+      End
+    >,
     update: U
   ): this;
   /**
@@ -5346,10 +5373,15 @@ export declare class LazySegmentTree<in out T, in out U, out N extends number = 
    * reversed range throw RangeError.
    */
   query(): T;
-  query<const Start extends number>(start: Start & ValidBoundary<"LazySegmentTree", N, Start>): T;
+  query<const Start extends number>(
+    start: Checked<ValidBoundary<"LazySegmentTree", N, Start>, Start>
+  ): T;
   query<const Start extends number, const End extends number>(
-    start: Start & ValidBoundary<"LazySegmentTree", N, Start>,
-    end: End & ValidBoundary<"LazySegmentTree", N, End> & ValidRange<"LazySegmentTree", Start, End>
+    start: Checked<ValidBoundary<"LazySegmentTree", N, Start>, Start>,
+    end: Checked<
+      ValidBoundary<"LazySegmentTree", N, End> | ValidRange<"LazySegmentTree", Start, End>,
+      End
+    >
   ): T;
   /**
    * Return the current items in order as a frozen array.
@@ -5364,7 +5396,7 @@ export {};
 
 ```ts
 import { SizeOf, ValidBoundary, ValidRange, ValidSlot } from "./types/bounds.js";
-import { Widen } from "./types/literal.js";
+import { Checked, Widen } from "./types/literal.js";
 declare const sparseTableToken: unique symbol;
 /**
  * An immutable sparse table for associative, idempotent range queries in O(1) time.
@@ -5411,7 +5443,7 @@ export declare class SparseTable<in out T, out N extends number = number> {
    * @param index - Integer position inside the table.
    * @remarks Time O(1), Space O(1). Throws RangeError for a dynamic index outside the table.
    */
-  at<const Index extends number>(index: Index & ValidSlot<"SparseTable", N, Index>): T;
+  at<const Index extends number>(index: Checked<ValidSlot<"SparseTable", N, Index>, Index>): T;
   /**
    * Combine the half-open range [start, end), defaulting to the whole table.
    * @param start - Inclusive start, default 0.
@@ -5422,11 +5454,11 @@ export declare class SparseTable<in out T, out N extends number = number> {
    */
   query(): T | undefined;
   query<const Start extends number>(
-    start: Start & ValidBoundary<"SparseTable", N, Start>
+    start: Checked<ValidBoundary<"SparseTable", N, Start>, Start>
   ): T | undefined;
   query<const Start extends number, const End extends number>(
-    start: Start & ValidBoundary<"SparseTable", N, Start>,
-    end: End & ValidBoundary<"SparseTable", N, End> & ValidRange<"SparseTable", Start, End>
+    start: Checked<ValidBoundary<"SparseTable", N, Start>, Start>,
+    end: Checked<ValidBoundary<"SparseTable", N, End> | ValidRange<"SparseTable", Start, End>, End>
   ): T | undefined;
   /**
    * Return the stored items in order as a frozen array.
@@ -5441,7 +5473,7 @@ export {};
 
 ```ts
 import { ValidBoundary, ValidSize, ValidSlot } from "./types/bounds.js";
-import { Settle } from "./types/literal.js";
+import { Checked, Settle } from "./types/literal.js";
 declare const bitSetToken: unique symbol;
 /**
  * A mutable fixed-size bit set over integers 0 through size - 1, stored in 32-bit words.
@@ -5461,7 +5493,9 @@ export declare class BitSet<out N extends number = number> implements Iterable<n
    * @param size - Number of positions in the fixed range.
    * @remarks Time O(1), Space O(size / 32). Invalid runtime sizes throw RangeError.
    */
-  static empty<const N extends number>(size: N & ValidSize<"BitSet", N>): BitSet<Settle<N, number>>;
+  static empty<const N extends number>(
+    size: Checked<ValidSize<"BitSet", N>, N>
+  ): BitSet<Settle<N, number>>;
   /**
    * Create a bit set from members inside the fixed range.
    * @param size - Number of positions in the fixed range.
@@ -5470,7 +5504,7 @@ export declare class BitSet<out N extends number = number> implements Iterable<n
    * RangeError.
    */
   static from<const N extends number>(
-    size: N & ValidSize<"BitSet", N>,
+    size: Checked<ValidSize<"BitSet", N>, N>,
     members: Iterable<number>
   ): BitSet<Settle<N, number>>;
   /**
@@ -5489,28 +5523,28 @@ export declare class BitSet<out N extends number = number> implements Iterable<n
    * @returns `true` when set; a dynamic index outside the range returns `false`.
    * @remarks Time O(1), Space O(1).
    */
-  has<const Index extends number>(index: Index & ValidSlot<"BitSet", N, Index>): boolean;
+  has<const Index extends number>(index: Checked<ValidSlot<"BitSet", N, Index>, Index>): boolean;
   /**
    * Add a position as a member.
    * @param index - Position to set.
    * @returns This set, for chaining.
    * @remarks Time O(1), Space O(1). Invalid dynamic indexes throw RangeError.
    */
-  add<const Index extends number>(index: Index & ValidSlot<"BitSet", N, Index>): this;
+  add<const Index extends number>(index: Checked<ValidSlot<"BitSet", N, Index>, Index>): this;
   /**
    * Remove a position from the members.
    * @param index - Position to clear.
    * @returns `true` when the position was a member and is now removed.
    * @remarks Time O(1), Space O(1). Invalid dynamic indexes throw RangeError.
    */
-  delete<const Index extends number>(index: Index & ValidSlot<"BitSet", N, Index>): boolean;
+  delete<const Index extends number>(index: Checked<ValidSlot<"BitSet", N, Index>, Index>): boolean;
   /**
    * Flip membership of a position.
    * @param index - Position to toggle.
    * @returns This set, for chaining.
    * @remarks Time O(1), Space O(1). Invalid dynamic indexes throw RangeError.
    */
-  toggle<const Index extends number>(index: Index & ValidSlot<"BitSet", N, Index>): this;
+  toggle<const Index extends number>(index: Checked<ValidSlot<"BitSet", N, Index>, Index>): this;
   /**
    * Remove every member.
    * @remarks Time O(size / 32), Space O(1).
@@ -5529,7 +5563,7 @@ export declare class BitSet<out N extends number = number> implements Iterable<n
    * RangeError.
    */
   next<const From extends number>(
-    from: From & ValidBoundary<"BitSet", N, From>
+    from: Checked<ValidBoundary<"BitSet", N, From>, From>
   ): number | undefined;
   /**
    * Add every member of another bit set to this set.
@@ -5597,7 +5631,7 @@ export {};
 
 ```ts
 import { CanonicalDigits, UnsignedIntegerLess } from "./types/integer.js";
-import { IsUnion, IsUntyped, Rejected } from "./types/literal.js";
+import { Checked, IsUnion, IsUntyped } from "./types/literal.js";
 interface BloomOptions {
   readonly capacity: number;
   readonly errorRate: number;
@@ -5630,23 +5664,25 @@ type BadErrorRate<R extends number> =
           : `${R}` extends `0.${string}` | `${string}e-${string}`
             ? false
             : true;
-type ValidOptions<Options extends BloomOptions> =
+type CapacityProblem<Options extends BloomOptions> =
   IsUntyped<Options> extends true
-    ? unknown
-    : {
-        readonly capacity: Options["capacity"] &
-          (true extends BadCapacity<Options["capacity"]>
-            ? Rejected<"BloomFilter capacity must be a positive safe integer.">
-            : unknown);
-        readonly errorRate: Options["errorRate"] &
-          (true extends BadErrorRate<Options["errorRate"]>
-            ? Rejected<"BloomFilter errorRate must be strictly between 0 and 1.">
-            : unknown);
-      };
+    ? never
+    : true extends BadCapacity<Options["capacity"]>
+      ? "BloomFilter capacity must be a positive safe integer."
+      : never;
+type ErrorRateProblem<Options extends BloomOptions> =
+  IsUntyped<Options> extends true
+    ? never
+    : true extends BadErrorRate<Options["errorRate"]>
+      ? "BloomFilter errorRate must be strictly between 0 and 1."
+      : never;
+type ValidOptions<Options extends BloomOptions> =
+  | CapacityProblem<Options>
+  | ErrorRateProblem<Options>;
 /** Mutable Bloom filter over strings; membership may report a false positive but never a false negative. */
 export declare class BloomFilter<const Options extends BloomOptions = BloomOptions> {
   #private;
-  constructor(options: Options & ValidOptions<Options>);
+  constructor(options: Checked<ValidOptions<Options>, Options>);
   get bitCount(): number;
   get hashCount(): number;
   add(value: string): this;
@@ -5656,7 +5692,7 @@ export declare class BloomFilter<const Options extends BloomOptions = BloomOptio
   toBytes(): Uint8Array;
   static fromBytes<const Options extends BloomOptions>(
     bytes: Uint8Array,
-    options: Options & ValidOptions<Options>
+    options: Checked<ValidOptions<Options>, Options>
   ): BloomFilter;
 }
 export {};
@@ -5665,7 +5701,7 @@ export {};
 ## kd-tree
 
 ```ts
-import { IsUnion, IsUntyped, Rejected, Widen } from "./types/literal.js";
+import { Checked, IsUnion, IsUntyped, Widen } from "./types/literal.js";
 type Entry = readonly [readonly number[], unknown];
 type PointLength<Point> =
   IsUntyped<Point> extends true
@@ -5679,14 +5715,14 @@ type LengthsOf<Entries extends readonly Entry[]> =
   IsUntyped<Entries> extends true ? number : PointLength<Entries[number][0]>;
 type ValidLengths<Entries extends readonly Entry[]> =
   IsUntyped<Entries> extends true
-    ? unknown
+    ? never
     : Entries extends readonly []
-      ? unknown
+      ? never
       : number extends LengthsOf<Entries>
-        ? unknown
+        ? never
         : true extends IsUnion<LengthsOf<Entries>>
-          ? Rejected<"All points must have the same number of coordinates.">
-          : unknown;
+          ? "All points must have the same number of coordinates."
+          : never;
 type PlainPoint<Point extends readonly number[]> =
   IsUntyped<Point> extends true
     ? readonly number[]
@@ -5730,7 +5766,7 @@ export declare class KdTree<
   readonly "~evidence"?: NonEmpty;
   constructor(key: typeof treeToken, points: readonly Point[], values: readonly Value[]);
   static from<const Entries extends readonly Entry[]>(
-    entries: Entries & ValidLengths<Entries>
+    entries: Checked<ValidLengths<Entries>, Entries>
   ): KdTree<PointOf<Entries>, ValueOf<Entries>, HasEntries<Entries>>;
   static from<Point extends readonly number[], Value>(
     entries: Iterable<readonly [Point, Value]> & {

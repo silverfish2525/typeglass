@@ -5,6 +5,7 @@
 ### Unreleased Changes
 
 - Every job of `typeglass/parallel` takes an optional `AbortSignal` through a `{ signal }` argument and rejects with `signal.reason`, as `fetch` does. An already aborted signal rejects before work or workers start, and a running job rejects at once while any part already in a worker finishes in the background.
+- Rejected calls now report the problem directly, such as `Cannot multiply: left columns (3) must equal right rows (2)` or `This stack may be empty. Check isNonEmpty() or use tryPeek().`, instead of repeating both argument types and a missing branded property. `Heap<number, B extends boolean>.peek()` is now rejected because the heap may be empty; check `isNonEmpty()` or use `tryPeek()`. Apart from that stricter heap check, accepted calls and result types are unchanged.
 
 ## v0.1.1
 

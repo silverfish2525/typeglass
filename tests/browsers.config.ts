@@ -11,8 +11,12 @@ export default defineConfig({
       provider: playwright(),
       screenshotFailures: false,
     },
-    // The lint rule runs inside Vite+, not in a browser, and workers run in Node.
-    exclude: ["tests/lint-plugin.test.ts", "tests/record-codec-worker.test.ts"],
+    // The lint rule runs inside Vite+, not in a browser, and messages run the TypeScript compiler.
+    exclude: [
+      "tests/lint-plugin.test.ts",
+      "tests/messages.test.ts",
+      "tests/record-codec-worker.test.ts",
+    ],
     include: ["tests/**/*.test.ts"],
     testTimeout: 15_000,
   },

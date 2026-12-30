@@ -1,6 +1,6 @@
 import { read } from "../internal/array";
 import { MutableHeap } from "../mutable/heap";
-import type { IsUnion, IsUntyped, Rejected, Widen } from "../types/literal";
+import type { Checked, IsUnion, IsUntyped, Widen } from "../types/literal";
 
 type Entry = readonly [readonly number[], unknown];
 
@@ -18,14 +18,14 @@ type LengthsOf<Entries extends readonly Entry[]> =
 
 type ValidLengths<Entries extends readonly Entry[]> =
   IsUntyped<Entries> extends true
-    ? unknown
+    ? never
     : Entries extends readonly []
-      ? unknown
+      ? never
       : number extends LengthsOf<Entries>
-        ? unknown
+        ? never
         : true extends IsUnion<LengthsOf<Entries>>
-          ? Rejected<"All points must have the same number of coordinates.">
-          : unknown;
+          ? "All points must have the same number of coordinates."
+          : never;
 
 type PlainPoint<Point extends readonly number[]> =
   IsUntyped<Point> extends true
@@ -227,7 +227,7 @@ export class KdTree<
     this.#width = width;
   }
   static from<const Entries extends readonly Entry[]>(
-    entries: Entries & ValidLengths<Entries>
+    entries: Checked<ValidLengths<Entries>, Entries>
   ): KdTree<PointOf<Entries>, ValueOf<Entries>, HasEntries<Entries>>;
   static from<Point extends readonly number[], Value>(
     entries: Iterable<readonly [Point, Value]> & { readonly length?: never }

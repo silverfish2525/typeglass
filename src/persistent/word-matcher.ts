@@ -1,5 +1,13 @@
 import { read } from "../internal/array";
-import type { Guaranteed, IsOpenKey, IsUnion, IsUntyped, Rejected, Settle } from "../types/literal";
+import type {
+  Checked,
+  Guaranteed,
+  IsOpenKey,
+  IsUnion,
+  IsUntyped,
+  Rejected,
+  Settle,
+} from "../types/literal";
 
 type EmptyWord<Word extends string> = Word extends string
   ? IsUntyped<Word> extends true
@@ -15,7 +23,11 @@ type HasEmptyWord<Words extends readonly string[]> =
   true extends EmptyWord<Words[number]> ? true : false;
 
 type ValidWords<Words extends readonly string[]> =
-  HasEmptyWord<Words> extends true ? Rejected<"WordMatcher words must not be empty."> : unknown;
+  HasEmptyWord<Words> extends true ? Rejected<"WordMatcher words must not be empty."> : never;
+
+type WordListProblem<Words extends readonly string[]> = [ValidWords<Words>] extends [never]
+  ? never
+  : readonly ValidWords<Words>[];
 
 type LengthAtMost<
   Text extends string,
@@ -151,16 +163,18 @@ export class WordMatcher<Words extends string = string, Known extends string = n
 
   /** Build a matcher from words. An empty word throws `RangeError`. */
   static of<const Words extends readonly string[]>(
-    ...words: Words & ValidWords<Words>
-  ): WordMatcher<Words[number], Guaranteed<Words>> {
-    return new WordMatcher<Words[number], Guaranteed<Words>>(matcherToken, words);
+    ...words: Checked<WordListProblem<Words>, Words>
+  ): WordMatcher<Words[number], Guaranteed<Words>>;
+  static of(...words: readonly string[]): WordMatcher {
+    return new WordMatcher(matcherToken, words);
   }
 
   /** Build a matcher from a list of words. An empty word throws `RangeError`. */
   static from<const Words extends readonly string[]>(
-    words: Words & ValidWords<Words>
-  ): WordMatcher<Words[number], Guaranteed<Words>> {
-    return new WordMatcher<Words[number], Guaranteed<Words>>(matcherToken, words);
+    words: Checked<ValidWords<Words>, Words>
+  ): WordMatcher<Words[number], Guaranteed<Words>>;
+  static from(words: readonly string[]): WordMatcher {
+    return new WordMatcher(matcherToken, words);
   }
 
   /** Lazily yield every match ordered by end, with longer words first at the same end. */

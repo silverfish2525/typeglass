@@ -1,7 +1,7 @@
 import { read } from "../internal/array";
 import type { SizeOf, ValidBoundary, ValidRange, ValidSlot } from "../types/bounds";
 import type { IndexGuard, IndexUnion } from "../types/index-range";
-import type { Widen } from "../types/literal";
+import type { Checked, Widen } from "../types/literal";
 
 const treeToken: unique symbol = Symbol("SegmentTree");
 
@@ -114,7 +114,7 @@ export class SegmentTree<in out T, out N extends number = number> implements Ite
    * @param index - Integer position inside the tree.
    * @remarks Time O(1), Space O(1). Throws RangeError for a dynamic index outside the tree.
    */
-  get<const Index extends number>(index: Index & ValidSlot<"SegmentTree", N, Index>): T;
+  get<const Index extends number>(index: Checked<ValidSlot<"SegmentTree", N, Index>, Index>): T;
   get(index: number): T {
     check(index, this.#size - 1);
 
@@ -143,7 +143,7 @@ export class SegmentTree<in out T, out N extends number = number> implements Ite
    * @remarks The tree stays consistent if combine throws because new nodes are computed first.
    */
   set<const Index extends number>(
-    index: Index & ValidSlot<"SegmentTree", N, Index>,
+    index: Checked<ValidSlot<"SegmentTree", N, Index>, Index>,
     value: T
   ): this;
   set(index: number, value: T): this {
@@ -183,10 +183,12 @@ export class SegmentTree<in out T, out N extends number = number> implements Ite
    * @remarks Time O(log n), Space O(1). An empty range returns identity.
    */
   query(): T;
-  query<const Start extends number>(start: Start & ValidBoundary<"SegmentTree", N, Start>): T;
+  query<const Start extends number>(
+    start: Checked<ValidBoundary<"SegmentTree", N, Start>, Start>
+  ): T;
   query<const Start extends number, const End extends number>(
-    start: Start & ValidBoundary<"SegmentTree", N, Start>,
-    end: End & ValidBoundary<"SegmentTree", N, End> & ValidRange<"SegmentTree", Start, End>
+    start: Checked<ValidBoundary<"SegmentTree", N, Start>, Start>,
+    end: Checked<ValidBoundary<"SegmentTree", N, End> | ValidRange<"SegmentTree", Start, End>, End>
   ): T;
   query(start?: number, end?: number): T {
     const from = start ?? 0;
@@ -233,7 +235,7 @@ export class SegmentTree<in out T, out N extends number = number> implements Ite
    * @remarks Time O(log n), Space O(1). Throws RangeError unless accept(identity) is true.
    */
   findEnd<const Start extends number>(
-    start: Start & ValidBoundary<"SegmentTree", N, Start>,
+    start: Checked<ValidBoundary<"SegmentTree", N, Start>, Start>,
     accept: (value: T) => boolean
   ): number;
   findEnd(start: number, accept: (value: T) => boolean): number {

@@ -1,6 +1,6 @@
 import type { SizeOf, ValidBoundary, ValidRange, ValidSize, ValidSlot } from "../types/bounds";
 import type { IndexGuard, IndexUnion } from "../types/index-range";
-import type { Settle } from "../types/literal";
+import type { Checked, Settle } from "../types/literal";
 
 /** Bitwise operators read 32-bit integers, so a larger index would not advance. */
 const MAX_SIZE = 2_147_483_647;
@@ -56,7 +56,7 @@ export class FenwickTree<out N extends number = number> {
    * @complexity O(n) time and O(n) space.
    */
   static zeros<const N extends number>(
-    size: N & ValidSize<"FenwickTree", N>
+    size: Checked<ValidSize<"FenwickTree", N>, N>
   ): FenwickTree<Settle<N, number>>;
   static zeros(size: number): FenwickTree {
     if (!Number.isInteger(size) || size < 0 || size > MAX_SIZE) {
@@ -106,9 +106,10 @@ export class FenwickTree<out N extends number = number> {
 
   /** Adds `delta` to one slot in O(log n) time and returns this tree. */
   add<const Index extends number>(
-    index: Index & ValidSlot<"FenwickTree", N, Index>,
+    index: Checked<ValidSlot<"FenwickTree", N, Index>, Index>,
     delta: number
-  ): this {
+  ): this;
+  add(index: number, delta: number): this {
     checkIndex(this.#size - 1, index);
     this.#add(index, delta);
 
@@ -117,9 +118,10 @@ export class FenwickTree<out N extends number = number> {
 
   /** Replaces one slot's value in O(log n) time and returns this tree. */
   set<const Index extends number>(
-    index: Index & ValidSlot<"FenwickTree", N, Index>,
+    index: Checked<ValidSlot<"FenwickTree", N, Index>, Index>,
     value: number
-  ): this {
+  ): this;
+  set(index: number, value: number): this {
     checkIndex(this.#size - 1, index);
     this.#add(index, value - (this.#prefixAt(index + 1) - this.#prefixAt(index)));
 
@@ -152,7 +154,10 @@ export class FenwickTree<out N extends number = number> {
    * A literal index outside the tree is rejected at compile time. An invalid dynamic index throws
    * a `RangeError`.
    */
-  get<const Index extends number>(index: Index & ValidSlot<"FenwickTree", N, Index>): number {
+  get<const Index extends number>(
+    index: Checked<ValidSlot<"FenwickTree", N, Index>, Index>
+  ): number;
+  get(index: number): number {
     checkIndex(this.#size - 1, index);
 
     return this.#prefixAt(index + 1) - this.#prefixAt(index);
@@ -180,9 +185,13 @@ export class FenwickTree<out N extends number = number> {
    * Literal bounds outside `0..size` are rejected at compile time.
    */
   sum<const Start extends number = 0, const End extends number = N>(
-    start?: Start & ValidBoundary<"FenwickTree", N, Start> & ValidRange<"FenwickTree", Start, End>,
-    end?: End & ValidBoundary<"FenwickTree", N, End> & ValidRange<"FenwickTree", Start, End>
-  ): number {
+    start?: Checked<
+      ValidBoundary<"FenwickTree", N, Start> | ValidRange<"FenwickTree", Start, End>,
+      Start
+    >,
+    end?: Checked<ValidBoundary<"FenwickTree", N, End> | ValidRange<"FenwickTree", Start, End>, End>
+  ): number;
+  sum(start?: number, end?: number): number {
     const size: number = this.#size;
     const from = start ?? 0;
     const to = end ?? size;
@@ -203,7 +212,8 @@ export class FenwickTree<out N extends number = number> {
    * A literal boundary outside `0..size` is rejected at compile time. An invalid dynamic boundary
    * throws a `RangeError`.
    */
-  prefix<const End extends number>(end: End & ValidBoundary<"FenwickTree", N, End>): number {
+  prefix<const End extends number>(end: Checked<ValidBoundary<"FenwickTree", N, End>, End>): number;
+  prefix(end: number): number {
     checkIndex(this.#size, end);
 
     return this.#prefixAt(end);

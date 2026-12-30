@@ -21,7 +21,7 @@ import type {
   Snapshot,
 } from "../internal/sequence";
 import type { CanonicalDigits, UnsignedIntegerLess } from "../types/integer";
-import type { IsOpenKey, IsUnion, IsUntyped, Rejected } from "../types/literal";
+import type { Checked, IsOpenKey, IsUnion, IsUntyped } from "../types/literal";
 
 /** Distribute over alternatives so the removed value stays paired with its own remainder. */
 type Removal<A extends readonly unknown[]> = A extends readonly []
@@ -90,8 +90,8 @@ type AnyInvalidWithIndex<
 
 type ValidWithIndex<A extends readonly unknown[], I extends number> =
   false extends AnyInvalidWithIndex<A, I>
-    ? unknown
-    : Rejected<"List.with index must be a nonnegative integer inside the list size.">;
+    ? never
+    : "List.with index must be a nonnegative integer inside the list size.";
 
 type WidenAllSlots<A extends readonly unknown[], Value> = {
   readonly [K in keyof A]: A[K] | Value;
@@ -210,7 +210,7 @@ export class List<Items extends readonly unknown[]> implements Iterable<ItemOf<I
    */
   with<S extends List<readonly unknown[]>, const I extends number, const Value>(
     this: S,
-    index: I & ValidWithIndex<ItemsIn<S>, I>,
+    index: Checked<ValidWithIndex<ItemsIn<S>, I>, I>,
     value: Value
   ): List<WithValue<ItemsIn<S>, I, Value>>;
   with<Value>(index: number, value: Value): List<readonly (ItemOf<Items> | Value)[]> {
@@ -268,7 +268,10 @@ export class List<Items extends readonly unknown[]> implements Iterable<ItemOf<I
    * @remarks Time O(1), Space O(1). Empty lists reject this call at compile time through `this`.
    */
   pop<S extends List<readonly unknown[]>>(
-    this: S & Filled<ItemsIn<S>, "This list may be empty. Check isNonEmpty() or use tryPop().">
+    this: Checked<
+      Filled<ItemsIn<S>, "This list may be empty. Check isNonEmpty() or use tryPop().">,
+      S
+    >
   ): Removal<ItemsIn<S>>;
   pop(): readonly [ItemOf<Items>, List<readonly ItemOf<Items>[]>] {
     const result = this.#removeLast();

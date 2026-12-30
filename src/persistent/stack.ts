@@ -12,6 +12,7 @@ import type {
   SequenceNode,
   Snapshot,
 } from "../internal/sequence";
+import type { Checked } from "../types/literal";
 
 /** Distribute over alternatives so the removed value stays paired with its own remainder. */
 type Removal<A extends readonly unknown[]> = A extends readonly []
@@ -137,7 +138,10 @@ export class Stack<Items extends readonly unknown[]> implements Iterable<ItemOf<
    * @remarks Time O(1), Space O(1). Empty stacks reject this call at compile time through `this`.
    */
   peek<S extends Stack<readonly unknown[]>>(
-    this: S & Filled<ItemsIn<S>, "This stack may be empty. Check isNonEmpty() or use tryPeek().">
+    this: Checked<
+      Filled<ItemsIn<S>, "This stack may be empty. Check isNonEmpty() or use tryPeek().">,
+      S
+    >
   ): LastItem<ItemsIn<S>>;
   peek(): ItemOf<Items> {
     const node = this.#node;
@@ -156,7 +160,10 @@ export class Stack<Items extends readonly unknown[]> implements Iterable<ItemOf<
    * @remarks Time O(1), Space O(1). The remaining stack shares its nodes with this stack.
    */
   pop<S extends Stack<readonly unknown[]>>(
-    this: S & Filled<ItemsIn<S>, "This stack may be empty. Check isNonEmpty() or use tryPop().">
+    this: Checked<
+      Filled<ItemsIn<S>, "This stack may be empty. Check isNonEmpty() or use tryPop().">,
+      S
+    >
   ): Removal<ItemsIn<S>>;
   pop(): readonly [ItemOf<Items>, Stack<readonly ItemOf<Items>[]>] {
     const node = this.#node;

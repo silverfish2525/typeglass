@@ -70,11 +70,12 @@ jobs:
           bun-version: 1.5.0
 
       - parallel:
-          - run: vp env exec --node 22 vp test run
-          - run: vp env exec --node 24 vp test run
-          - run: bun --bun node_modules/vite-plus/bin/vp test run
+          # The messages come from the compiler, not from the runtime, so the job above tests them.
+          - run: vp env exec --node 22 vp test run --exclude tests/messages.test.ts
+          - run: vp env exec --node 24 vp test run --exclude tests/messages.test.ts
+          - run: bun --bun node_modules/vite-plus/bin/vp test run --exclude tests/messages.test.ts
           # Vite+ starts its workers without the permissions of Deno, so this starts its Vitest directly.
-          - run: deno run -A "$(realpath node_modules/vite-plus)/../vitest/vitest.mjs" run --pool=forks
+          - run: deno run -A "$(realpath node_modules/vite-plus)/../vitest/vitest.mjs" run --pool=forks --exclude tests/messages.test.ts
 
   # The engines of Chrome, Firefox and Safari. Only on main, because the system packages for the
   # engine of Safari can take minutes to install. Run `vp run test:browsers` before that.

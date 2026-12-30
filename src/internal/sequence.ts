@@ -1,6 +1,6 @@
 import type { AddIntegers } from "../types/decimal";
 import type { UnsignedIntegerLess } from "../types/integer";
-import type { IsOpenKey, Rejected } from "../types/literal";
+import type { IsOpenKey } from "../types/literal";
 
 interface ReverseChain<Value> {
   node?: SequenceNode<Value>;
@@ -41,10 +41,10 @@ export type Occupied<
   Dynamic extends readonly unknown[],
 > = Items extends readonly [] ? never : [] extends Items ? Dynamic : Items;
 
-/** Reject a receiver that can be empty, explaining how to check it first. */
+/** Report a receiver that can be empty, explaining how to check it first. */
 export type Filled<Items extends readonly unknown[], Message extends string> = [] extends Items
-  ? Rejected<Message>
-  : unknown;
+  ? Message
+  : never;
 
 /** Dynamic collections can miss, fixed nonempty tuples always yield a value. */
 export type ReadValue<Items extends readonly unknown[], Value> = Items extends readonly []

@@ -1,6 +1,6 @@
 import { read } from "../internal/array";
 import { DisjointSet } from "../mutable/disjoint-set";
-import type { IsOpenKey, IsUnion, Rejected } from "../types/literal";
+import type { Checked, IsOpenKey, IsUnion, Rejected } from "../types/literal";
 
 /** A connection between two vertices. */
 export interface Edge<V> {
@@ -31,12 +31,12 @@ type ValidCapacity<W extends number> =
   true extends IsNegative<W> ? Rejected<"A capacity must not be negative."> : unknown;
 
 type ValidSink<Source, Sink> = true extends IsUnion<Source> | IsUnion<Sink>
-  ? unknown
+  ? never
   : [Source, Sink] extends [bigint | boolean | number | string, Source]
     ? true extends IsOpenKey<`${Source & (bigint | boolean | number | string)}`>
-      ? unknown
+      ? never
       : Rejected<"Source and sink must differ.">
-    : unknown;
+    : never;
 
 /** Minimum spanning forest (Kruskal): undirected, stable ties, frozen input edges. O(E log E). */
 export const minimumSpanningForest = <const E extends Edge<unknown>>(
@@ -140,7 +140,7 @@ export const maximumFlow = <
 >(
   edges: readonly (E & { readonly weight: ValidCapacity<E["weight"]> })[],
   source: Source,
-  sink: Sink & ValidSink<Source, Sink>
+  sink: Checked<ValidSink<Source, Sink>, Sink>
 ): number => {
   for (const edge of edges) {
     if (Number.isNaN(edge.weight) || edge.weight < 0) {

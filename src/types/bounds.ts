@@ -1,5 +1,5 @@
 import type { CanonicalDigits, UnsignedIntegerLess } from "./integer";
-import type { IsUnion, IsUntyped, Rejected } from "./literal";
+import type { IsUnion, IsUntyped } from "./literal";
 
 /** A number literal that cannot be a nonnegative safe integer. */
 type BadNumberLiteral<Value extends number> =
@@ -29,11 +29,9 @@ type HasLiteralBounds<Size extends number> =
 
 type InvalidSize<N extends number> = true extends BadNumberLiteral<N> ? true : false;
 
-/** Reject a literal size that no collection can have. The name appears in the message. */
+/** Report a literal size that no collection can have. The name appears in the message. */
 export type ValidSize<Name extends string, N extends number> =
-  true extends InvalidSize<N>
-    ? Rejected<`${Name} size must be a nonnegative safe integer literal.`>
-    : unknown;
+  true extends InvalidSize<N> ? `${Name} size must be a nonnegative safe integer literal.` : never;
 
 /** Exact readonly tuple lengths stay literal; mutable or dynamic lengths widen. */
 export type SizeOf<Items extends readonly unknown[]> =
@@ -112,20 +110,18 @@ type ReversedRange<Start extends number, End extends number> =
                   ? true
                   : false;
 
-/** Reject a literal index of an item that is outside a literal size. */
+/** Report a literal index of an item that is outside a literal size. */
 export type ValidSlot<Name extends string, Size extends number, Index extends number> =
   true extends SlotOutOfRange<Size, Index>
-    ? Rejected<`${Name} index must be a nonnegative safe integer below size.`>
-    : unknown;
+    ? `${Name} index must be a nonnegative safe integer below size.`
+    : never;
 
-/** Reject a literal range boundary that is outside a literal size. The size itself is allowed. */
+/** Report a literal range boundary that is outside a literal size. The size itself is allowed. */
 export type ValidBoundary<Name extends string, Size extends number, Index extends number> =
   true extends BoundaryOutOfRange<Size, Index>
-    ? Rejected<`${Name} boundary must be a nonnegative safe integer at most size.`>
-    : unknown;
+    ? `${Name} boundary must be a nonnegative safe integer at most size.`
+    : never;
 
-/** Reject literal boundaries in the wrong order. */
+/** Report literal boundaries in the wrong order. */
 export type ValidRange<Name extends string, Start extends number, End extends number> =
-  true extends ReversedRange<Start, End>
-    ? Rejected<`${Name} range start must not exceed its end.`>
-    : unknown;
+  true extends ReversedRange<Start, End> ? `${Name} range start must not exceed its end.` : never;

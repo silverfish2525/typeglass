@@ -6,7 +6,7 @@ import { readKdTree } from "../persistent/kd-tree";
 import type { KdTree } from "../persistent/kd-tree";
 import type { Matrix, MatrixMultiply, MultiplyPairGuard } from "../persistent/matrix";
 import type { WordMatcher } from "../persistent/word-matcher";
-import type { IsUntyped, Rejected } from "../types/literal";
+import type { Checked, IsUntyped } from "../types/literal";
 import * as graphJob from "./jobs/graph";
 import * as matrixJob from "./jobs/matrix";
 import * as nearestJob from "./jobs/nearest";
@@ -31,7 +31,7 @@ type ValidThreads<Count extends number> =
     : number extends Count
       ? unknown
       : `${Count}` extends `-${string}` | `${string}.${string}` | `${string}e-${string}`
-        ? Rejected<"Pool threads must be a nonnegative integer">
+        ? "Pool threads must be a nonnegative integer"
         : unknown;
 
 /** The parts of a standard `AbortSignal` that a job uses. */
@@ -117,7 +117,7 @@ export interface ParallelPool {
   /** Multiply two matrices. Pass `signal` in `options` to cancel the job; see `JobOptions`. */
   readonly multiply: <S extends Matrix, Other extends Matrix>(
     left: S,
-    right: Other & MultiplyPairGuard<S, Other>,
+    right: Checked<MultiplyPairGuard<S, Other>, Other>,
     options?: JobOptions
   ) => Promise<MatrixMultiply<S, Other>>;
   readonly allDistances: AllDistances;
@@ -560,7 +560,7 @@ class Pool implements ParallelPool {
 
   multiply<S extends Matrix, Other extends Matrix>(
     left: S,
-    right: Other & MultiplyPairGuard<S, Other>,
+    right: Checked<MultiplyPairGuard<S, Other>, Other>,
     options?: JobOptions
   ): Promise<MatrixMultiply<S, Other>>;
   // oxlint-disable-next-line oxc/no-async-await -- The pool API returns promises settled by worker messages.

@@ -1,6 +1,6 @@
 import { read as readAt } from "../internal/array";
 import { plainKeys } from "../internal/record";
-import type { IsUntyped, Rejected } from "../types/literal";
+import type { Checked, IsUntyped, Rejected } from "../types/literal";
 
 type KindValue<Kind> =
   IsUntyped<Kind> extends true
@@ -29,7 +29,7 @@ type ValidKindItems<List> = List extends readonly [infer Head, ...infer Rest]
         : ValidKindItems<Rest>
       : never
     : Rejected<"A field kind list must contain strings">
-  : unknown;
+  : never;
 
 type ValidKindList<List> = List extends readonly []
   ? Rejected<"A field kind list must not be empty">
@@ -39,12 +39,14 @@ type ValidKindList<List> = List extends readonly []
 
 type SchemaConst = Rejected<"Declare the schema with `as const`, or write it in the call">;
 
+type HasProblem<Problem> = [Problem] extends [never] ? false : true;
+
 type BadKind<Kind> = string extends Kind
   ? "const"
   : Kind extends "number" | "integer" | "boolean"
     ? false
     : Kind extends readonly unknown[]
-      ? ValidKindList<Kind> extends Rejected<string>
+      ? HasProblem<ValidKindList<Kind>> extends true
         ? true
         : string extends Kind[number]
           ? number extends Kind["length"]
@@ -57,16 +59,16 @@ type BadKind<Kind> = string extends Kind
 
 type ValidKind<Kind> =
   IsUntyped<Kind> extends true
-    ? unknown
+    ? never
     : true extends BadKind<Kind>
       ? Rejected<"Unknown field kind">
       : "const" extends BadKind<Kind>
         ? SchemaConst
-        : unknown;
+        : never;
 
 type ValidSchema<Schema> =
   IsUntyped<Schema> extends true
-    ? unknown
+    ? never
     : Schema extends readonly unknown[]
       ? Rejected<"Schema must be a plain object">
       : Schema extends object
@@ -74,9 +76,9 @@ type ValidSchema<Schema> =
           ? Rejected<"Schema must have at least one field">
           : {
               readonly [Key in keyof Schema]: Key extends "__proto__"
-                ? Schema[Key] & Rejected<"The field name __proto__ is not allowed">
-                : Schema[Key] & ValidKind<Schema[Key]>;
-            }
+                ? Rejected<"The field name __proto__ is not allowed">
+                : ValidKind<Schema[Key]>;
+            }[keyof Schema]
         : Rejected<"Schema must be a plain object">;
 
 type DynamicRecord = Record<string, number | boolean | string>;
@@ -226,7 +228,7 @@ const isList = (value: unknown): value is readonly unknown[] => Array.isArray(va
 
 /** Build a codec that packs records into one `Float64Array` and unpacks them again. */
 export function recordCodec<const Schema extends object>(
-  schema: Schema & ValidSchema<Schema>
+  schema: Checked<ValidSchema<Schema>, Schema>
 ): RecordCodec<RecordOf<Schema>>;
 // oxlint-disable-next-line anti-slop/no-object-parameters -- The implementation validates the schema at runtime.
 export function recordCodec(schema: object): RecordCodec<DynamicRecord> {

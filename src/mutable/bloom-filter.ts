@@ -1,5 +1,5 @@
 import type { CanonicalDigits, UnsignedIntegerLess } from "../types/integer";
-import type { IsUnion, IsUntyped, Rejected } from "../types/literal";
+import type { Checked, IsUnion, IsUntyped } from "../types/literal";
 
 interface BloomOptions {
   readonly capacity: number;
@@ -36,19 +36,23 @@ type BadErrorRate<R extends number> =
             ? false
             : true;
 
-type ValidOptions<Options extends BloomOptions> =
+type CapacityProblem<Options extends BloomOptions> =
   IsUntyped<Options> extends true
-    ? unknown
-    : {
-        readonly capacity: Options["capacity"] &
-          (true extends BadCapacity<Options["capacity"]>
-            ? Rejected<"BloomFilter capacity must be a positive safe integer.">
-            : unknown);
-        readonly errorRate: Options["errorRate"] &
-          (true extends BadErrorRate<Options["errorRate"]>
-            ? Rejected<"BloomFilter errorRate must be strictly between 0 and 1.">
-            : unknown);
-      };
+    ? never
+    : true extends BadCapacity<Options["capacity"]>
+      ? "BloomFilter capacity must be a positive safe integer."
+      : never;
+
+type ErrorRateProblem<Options extends BloomOptions> =
+  IsUntyped<Options> extends true
+    ? never
+    : true extends BadErrorRate<Options["errorRate"]>
+      ? "BloomFilter errorRate must be strictly between 0 and 1."
+      : never;
+
+type ValidOptions<Options extends BloomOptions> =
+  | CapacityProblem<Options>
+  | ErrorRateProblem<Options>;
 
 const wordAt = (words: Uint32Array, index: number): number => Number(words[index]);
 
@@ -84,7 +88,8 @@ export class BloomFilter<const Options extends BloomOptions = BloomOptions> {
   readonly #hashCount: number;
   readonly #words: Uint32Array;
 
-  constructor(options: Options & ValidOptions<Options>) {
+  constructor(options: Checked<ValidOptions<Options>, Options>);
+  constructor(options: BloomOptions) {
     const capacity: number = options.capacity;
     const errorRate: number = options.errorRate;
 
@@ -176,7 +181,7 @@ export class BloomFilter<const Options extends BloomOptions = BloomOptions> {
 
   static fromBytes<const Options extends BloomOptions>(
     bytes: Uint8Array,
-    options: Options & ValidOptions<Options>
+    options: Checked<ValidOptions<Options>, Options>
   ): BloomFilter;
   static fromBytes(bytes: Uint8Array, options: BloomOptions): BloomFilter {
     const filter = new BloomFilter<BloomOptions>(options);
