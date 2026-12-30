@@ -1,5 +1,5 @@
 import type { CanonicalDigits, UnsignedIntegerLess } from "./integer";
-import type { IsUnion, IsUntyped, Rejected } from "./literal";
+import type { IsUnion, IsUntyped } from "./literal";
 
 /** One bit: known `true` or `false`, or `boolean` when it is not known. */
 export type Bit = boolean;
@@ -369,11 +369,9 @@ type InvalidLiteral<N extends number> =
           : never
       : never;
 
-/** Reject a literal outside the unsigned 32-bit range; dynamic numbers are checked at runtime. */
+/** Report a literal outside the unsigned 32-bit range; dynamic numbers are checked at runtime. */
 export type ValidFrom<N extends number> =
-  true extends InvalidLiteral<N>
-    ? Rejected<"Bits.from requires a whole number from 0 to 4294967295">
-    : unknown;
+  true extends InvalidLiteral<N> ? "Bits.from requires a whole number from 0 to 4294967295" : never;
 
 type IsEmptyResult<W extends Word> = true extends {
   readonly [Key in keyof W]: BitState<W[Key]> extends 1 ? true : false;

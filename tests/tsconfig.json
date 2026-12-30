@@ -6,5 +6,6 @@
     "isolatedDeclarations": false,
     "declaration": false
   },
-  "include": ["**/*.ts"]
+  "include": ["**/*.ts"],
+  "exclude": ["fixtures/**"]
 }

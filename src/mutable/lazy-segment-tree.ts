@@ -1,6 +1,6 @@
 import { read } from "../internal/array";
 import type { SizeOf, ValidBoundary, ValidRange, ValidSlot } from "../types/bounds";
-import type { Widen } from "../types/literal";
+import type { Checked, Widen } from "../types/literal";
 
 interface LazyTreeRules<T, U> {
   readonly combine: (left: T, right: T) => T;
@@ -114,7 +114,7 @@ export class LazySegmentTree<in out T, in out U, out N extends number = number> 
    * @param index - Integer position inside the tree.
    * @remarks Time O(log n), Space O(1). Throws RangeError for a dynamic index outside the tree.
    */
-  get<const Index extends number>(index: Index & ValidSlot<"LazySegmentTree", N, Index>): T;
+  get<const Index extends number>(index: Checked<ValidSlot<"LazySegmentTree", N, Index>, Index>): T;
   get(index: number): T {
     check(index, this.#size - 1);
 
@@ -128,7 +128,7 @@ export class LazySegmentTree<in out T, in out U, out N extends number = number> 
    * @remarks Pending updates on the path are pushed before the value is replaced.
    */
   set<const Index extends number>(
-    index: Index & ValidSlot<"LazySegmentTree", N, Index>,
+    index: Checked<ValidSlot<"LazySegmentTree", N, Index>, Index>,
     value: T
   ): this;
   set(index: number, value: T): this {
@@ -147,8 +147,11 @@ export class LazySegmentTree<in out T, in out U, out N extends number = number> 
    * range throw RangeError.
    */
   update<const Start extends number, const End extends number>(
-    start: Start & ValidBoundary<"LazySegmentTree", N, Start>,
-    end: End & ValidBoundary<"LazySegmentTree", N, End> & ValidRange<"LazySegmentTree", Start, End>,
+    start: Checked<ValidBoundary<"LazySegmentTree", N, Start>, Start>,
+    end: Checked<
+      ValidBoundary<"LazySegmentTree", N, End> | ValidRange<"LazySegmentTree", Start, End>,
+      End
+    >,
     update: U
   ): this;
   update(start: number, end: number, update: U): this {
@@ -170,10 +173,15 @@ export class LazySegmentTree<in out T, in out U, out N extends number = number> 
    * reversed range throw RangeError.
    */
   query(): T;
-  query<const Start extends number>(start: Start & ValidBoundary<"LazySegmentTree", N, Start>): T;
+  query<const Start extends number>(
+    start: Checked<ValidBoundary<"LazySegmentTree", N, Start>, Start>
+  ): T;
   query<const Start extends number, const End extends number>(
-    start: Start & ValidBoundary<"LazySegmentTree", N, Start>,
-    end: End & ValidBoundary<"LazySegmentTree", N, End> & ValidRange<"LazySegmentTree", Start, End>
+    start: Checked<ValidBoundary<"LazySegmentTree", N, Start>, Start>,
+    end: Checked<
+      ValidBoundary<"LazySegmentTree", N, End> | ValidRange<"LazySegmentTree", Start, End>,
+      End
+    >
   ): T;
   query(start?: number, end?: number): T {
     const from = start ?? 0;

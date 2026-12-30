@@ -1,5 +1,5 @@
 import type { ValidBoundary, ValidSize, ValidSlot } from "../types/bounds";
-import type { Settle } from "../types/literal";
+import type { Checked, Settle } from "../types/literal";
 
 /** Bitwise operators read 32-bit integers, so a larger index would not advance. */
 const MAX_SIZE = 2_147_483_647;
@@ -59,7 +59,9 @@ export class BitSet<out N extends number = number> implements Iterable<number> {
    * @param size - Number of positions in the fixed range.
    * @remarks Time O(1), Space O(size / 32). Invalid runtime sizes throw RangeError.
    */
-  static empty<const N extends number>(size: N & ValidSize<"BitSet", N>): BitSet<Settle<N, number>>;
+  static empty<const N extends number>(
+    size: Checked<ValidSize<"BitSet", N>, N>
+  ): BitSet<Settle<N, number>>;
   static empty(size: number): BitSet {
     checkSize(size);
 
@@ -74,7 +76,7 @@ export class BitSet<out N extends number = number> implements Iterable<number> {
    * RangeError.
    */
   static from<const N extends number>(
-    size: N & ValidSize<"BitSet", N>,
+    size: Checked<ValidSize<"BitSet", N>, N>,
     members: Iterable<number>
   ): BitSet<Settle<N, number>>;
   static from(size: number, members: Iterable<number>): BitSet {
@@ -111,7 +113,7 @@ export class BitSet<out N extends number = number> implements Iterable<number> {
    * @returns `true` when set; a dynamic index outside the range returns `false`.
    * @remarks Time O(1), Space O(1).
    */
-  has<const Index extends number>(index: Index & ValidSlot<"BitSet", N, Index>): boolean;
+  has<const Index extends number>(index: Checked<ValidSlot<"BitSet", N, Index>, Index>): boolean;
   has(index: number): boolean {
     const size: number = this.#size;
 
@@ -131,7 +133,7 @@ export class BitSet<out N extends number = number> implements Iterable<number> {
    * @returns This set, for chaining.
    * @remarks Time O(1), Space O(1). Invalid dynamic indexes throw RangeError.
    */
-  add<const Index extends number>(index: Index & ValidSlot<"BitSet", N, Index>): this;
+  add<const Index extends number>(index: Checked<ValidSlot<"BitSet", N, Index>, Index>): this;
   add(index: number): this {
     checkIndex(this.#size - 1, index);
 
@@ -154,7 +156,7 @@ export class BitSet<out N extends number = number> implements Iterable<number> {
    * @returns `true` when the position was a member and is now removed.
    * @remarks Time O(1), Space O(1). Invalid dynamic indexes throw RangeError.
    */
-  delete<const Index extends number>(index: Index & ValidSlot<"BitSet", N, Index>): boolean;
+  delete<const Index extends number>(index: Checked<ValidSlot<"BitSet", N, Index>, Index>): boolean;
   delete(index: number): boolean {
     checkIndex(this.#size - 1, index);
 
@@ -179,7 +181,7 @@ export class BitSet<out N extends number = number> implements Iterable<number> {
    * @returns This set, for chaining.
    * @remarks Time O(1), Space O(1). Invalid dynamic indexes throw RangeError.
    */
-  toggle<const Index extends number>(index: Index & ValidSlot<"BitSet", N, Index>): this;
+  toggle<const Index extends number>(index: Checked<ValidSlot<"BitSet", N, Index>, Index>): this;
   toggle(index: number): this {
     checkIndex(this.#size - 1, index);
 
@@ -234,7 +236,7 @@ export class BitSet<out N extends number = number> implements Iterable<number> {
    * RangeError.
    */
   next<const From extends number>(
-    from: From & ValidBoundary<"BitSet", N, From>
+    from: Checked<ValidBoundary<"BitSet", N, From>, From>
   ): number | undefined;
   next(from: number): number | undefined {
     return this.#next(from);

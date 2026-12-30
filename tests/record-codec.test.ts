@@ -415,6 +415,7 @@ describe("record codec", () => {
 
     // oxlint-disable-next-line typescript/no-explicit-any -- Callers can pass any kind.
     const anyKind: any = "number";
+    // oxlint-disable-next-line typescript/no-unsafe-assignment -- The call intentionally passes any to check untyped kinds.
     const kindCodec = recordCodec({ kind: anyKind });
     const kindPacked = kindCodec.pack([]);
 

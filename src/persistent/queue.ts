@@ -13,6 +13,7 @@ import type {
   SequenceNode,
   Snapshot,
 } from "../internal/sequence";
+import type { Checked } from "../types/literal";
 
 /** Distribute over alternatives so the removed value stays paired with its own remainder. */
 type Removal<A extends readonly unknown[]> = A extends readonly []
@@ -273,7 +274,10 @@ export class Queue<Items extends readonly unknown[]> implements Iterable<ItemOf<
    * @remarks Time O(1) amortized. An old version that is reused pays for moving items once.
    */
   peek<S extends Queue<readonly unknown[]>>(
-    this: S & Filled<ItemsIn<S>, "This queue may be empty. Check isNonEmpty() or use tryPeek().">
+    this: Checked<
+      Filled<ItemsIn<S>, "This queue may be empty. Check isNonEmpty() or use tryPeek().">,
+      S
+    >
   ): FirstItem<ItemsIn<S>>;
   peek(): ItemOf<Items> {
     const value = this.tryPeek();
@@ -293,7 +297,10 @@ export class Queue<Items extends readonly unknown[]> implements Iterable<ItemOf<
    * moving items once.
    */
   dequeue<S extends Queue<readonly unknown[]>>(
-    this: S & Filled<ItemsIn<S>, "This queue may be empty. Check isNonEmpty() or use tryDequeue().">
+    this: Checked<
+      Filled<ItemsIn<S>, "This queue may be empty. Check isNonEmpty() or use tryDequeue().">,
+      S
+    >
   ): Removal<ItemsIn<S>>;
   dequeue(): readonly [ItemOf<Items>, Queue<readonly ItemOf<Items>[]>] {
     const result = this.#removeFront();

@@ -1,6 +1,6 @@
 import { read } from "../internal/array";
 import type { SizeOf, ValidBoundary, ValidRange, ValidSlot } from "../types/bounds";
-import type { Widen } from "../types/literal";
+import type { Checked, Widen } from "../types/literal";
 
 const sparseTableToken: unique symbol = Symbol("SparseTable");
 
@@ -98,7 +98,7 @@ export class SparseTable<in out T, out N extends number = number> {
    * @param index - Integer position inside the table.
    * @remarks Time O(1), Space O(1). Throws RangeError for a dynamic index outside the table.
    */
-  at<const Index extends number>(index: Index & ValidSlot<"SparseTable", N, Index>): T;
+  at<const Index extends number>(index: Checked<ValidSlot<"SparseTable", N, Index>, Index>): T;
   at(index: number): T {
     check(index, this.#size - 1);
 
@@ -115,11 +115,11 @@ export class SparseTable<in out T, out N extends number = number> {
    */
   query(): T | undefined;
   query<const Start extends number>(
-    start: Start & ValidBoundary<"SparseTable", N, Start>
+    start: Checked<ValidBoundary<"SparseTable", N, Start>, Start>
   ): T | undefined;
   query<const Start extends number, const End extends number>(
-    start: Start & ValidBoundary<"SparseTable", N, Start>,
-    end: End & ValidBoundary<"SparseTable", N, End> & ValidRange<"SparseTable", Start, End>
+    start: Checked<ValidBoundary<"SparseTable", N, Start>, Start>,
+    end: Checked<ValidBoundary<"SparseTable", N, End> | ValidRange<"SparseTable", Start, End>, End>
   ): T | undefined;
   query(start?: number, end?: number): T | undefined {
     const from = start ?? 0;

@@ -5,7 +5,7 @@ import type {
   StaticDimensionDigits,
 } from "../types/index-range";
 import type { UnsignedIntegerLess } from "../types/integer";
-import type { IsUnion, IsUntyped, Meet, Rejected, Settle } from "../types/literal";
+import type { Checked, IsUnion, IsUntyped, Settle } from "../types/literal";
 import type {
   AddMatrixData,
   MatrixCell,
@@ -24,10 +24,10 @@ type NumberRows = readonly (readonly number[])[];
 /** Successful addition proves both dimensions, including any overlap of literal unions. */
 type MergedDimension<Left extends number, Right extends number> = Left & Right;
 
-/** Reject dimension sets that cannot agree at runtime. */
+/** Report dimension sets that cannot agree at runtime. */
 type EqualDimensions<Left extends number, Right extends number> = [Left & Right] extends [never]
-  ? Rejected<`Cannot multiply: ${Left} left columns and ${Right} right rows`>
-  : unknown;
+  ? `Cannot multiply: left columns (${Left}) must equal right rows (${Right})`
+  : never;
 
 type AddCompatible<
   LeftRows extends number,
@@ -35,10 +35,10 @@ type AddCompatible<
   RightRows extends number,
   RightCols extends number,
 > = [LeftRows & RightRows] extends [never]
-  ? Rejected<`Cannot add: row counts ${LeftRows} and ${RightRows} differ`>
+  ? `Cannot add: left rows (${LeftRows}) must equal right rows (${RightRows})`
   : [LeftCols & RightCols] extends [never]
-    ? Rejected<`Cannot add: column counts ${LeftCols} and ${RightCols} differ`>
-    : unknown;
+    ? `Cannot add: left columns (${LeftCols}) must equal right columns (${RightCols})`
+    : never;
 
 /**
  * The length a row can have from its static type. A mutable array or tuple is `number` because its
@@ -129,9 +129,7 @@ type IsProvablyRagged<Input extends NumberRows> = [ReadonlyTupleRows<Input>] ext
  * The input guard that rejects a provably ragged readonly tuple while keeping one-argument calls.
  */
 type ValidRowsInput<Input extends NumberRows> =
-  IsProvablyRagged<Input> extends true
-    ? Rejected<"All matrix rows must have equal length">
-    : unknown;
+  IsProvablyRagged<Input> extends true ? "All matrix rows must have equal length" : unknown;
 
 /**
  * Whether a single literal index is definitely not a valid array index, such as a negative or
@@ -180,20 +178,18 @@ type InvalidDimension<N extends number> = N extends number
   : never;
 
 type ValidDimension<N extends number> =
-  true extends InvalidDimension<N>
-    ? Rejected<"Matrix dimensions must be nonnegative safe integers">
-    : unknown;
+  true extends InvalidDimension<N> ? "Matrix dimensions must be nonnegative safe integers" : never;
 
 type ValidIndex<Size extends number, Index extends number> =
   IsUntyped<Index> extends true
-    ? unknown
+    ? never
     : true extends InvalidDimension<Index>
-      ? Rejected<"Matrix index must be a nonnegative safe integer. Check hasRow/hasCol or use tryGet().">
+      ? "Matrix index must be a nonnegative safe integer. Check hasRow/hasCol or use tryGet()."
       : true extends DefinitelyOutOfBounds<Size, Index>
-        ? Rejected<"Matrix index may be outside its axis. Check hasRow/hasCol or use tryGet().">
+        ? "Matrix index may be outside its axis. Check hasRow/hasCol or use tryGet()."
         : AllKnown<Size, Index> extends false
-          ? Rejected<"Matrix index is not provably inside its axis. Check hasRow/hasCol or use tryGet().">
-          : unknown;
+          ? "Matrix index is not provably inside its axis. Check hasRow/hasCol or use tryGet()."
+          : never;
 
 type KnownIndex<Size extends number, Index extends number> = Index extends number
   ? number extends Index
@@ -313,13 +309,11 @@ type MatrixRowGuard<S, Row extends number> =
 type MatrixColGuard<S, Col extends number> =
   false extends MatrixColGuardFlags<S, Col> ? never : unknown;
 
-type GetRowAllowed<S, Row extends number> = Meet<
-  S extends Matrix<infer R, infer _C, infer _D> ? [ValidIndex<R, Row>] : never
->;
+type GetRowProblem<S, Row extends number> =
+  S extends Matrix<infer R, infer _C, infer _D> ? ValidIndex<R, Row> : never;
 
-type GetColAllowed<S, Col extends number> = Meet<
-  S extends Matrix<infer _R, infer C, infer _D> ? [ValidIndex<C, Col>] : never
->;
+type GetColProblem<S, Col extends number> =
+  S extends Matrix<infer _R, infer C, infer _D> ? ValidIndex<C, Col> : never;
 
 type MatrixGet<S, Row extends number, Col extends number> =
   S extends Matrix<infer R, infer C, infer D> ? Cell<R, C, Row, Col, D> : never;
@@ -327,10 +321,16 @@ type MatrixGet<S, Row extends number, Col extends number> =
 type MatrixTranspose<S> =
   S extends Matrix<infer R, infer C, infer D> ? Matrix<C, R, Transposed<D>> : never;
 
-type AddPairGuard<S, Other> = Meet<
+/**
+ * The problem itself, but not before the matrix types are known. Without the inference, TypeScript
+ * resolves the problem of two type parameters with their constraint and accepts any pair.
+ */
+type PairProblem<Problem> = Problem extends infer Result ? Result : never;
+
+type AddPairGuard<S, Other> = PairProblem<
   S extends Matrix<infer R, infer C, infer _D>
     ? Other extends Matrix<infer OR, infer OC, infer _OD>
-      ? [AddCompatible<R, C, OR, OC>]
+      ? AddCompatible<R, C, OR, OC>
       : never
     : never
 >;
@@ -342,10 +342,10 @@ type MatrixAdd<S, Other> =
       : never
     : never;
 
-export type MultiplyPairGuard<S, Other> = Meet<
+export type MultiplyPairGuard<S, Other> = PairProblem<
   S extends Matrix<infer _R, infer C, infer _D>
     ? Other extends Matrix<infer OR, infer _OC, infer _OD>
-      ? [EqualDimensions<C, OR>]
+      ? EqualDimensions<C, OR>
       : never
     : never
 >;
@@ -526,9 +526,10 @@ export class Matrix<
    * @complexity O(rows * cols) time and O(rows * cols) space.
    */
   static zeros<const ZeroRows extends number, const ZeroCols extends number>(
-    rows: ZeroRows & ValidDimension<ZeroRows>,
-    cols: ZeroCols & ValidDimension<ZeroCols>
-  ): Matrix<ZeroRows, ZeroCols, readonly (readonly 0[])[]> {
+    rows: Checked<ValidDimension<ZeroRows>, ZeroRows>,
+    cols: Checked<ValidDimension<ZeroCols>, ZeroCols>
+  ): Matrix<ZeroRows, ZeroCols, readonly (readonly 0[])[]>;
+  static zeros(rows: number, cols: number): Matrix {
     if (!isValidDimension(rows) || !isValidDimension(cols)) {
       throw new RangeError(
         `Matrix dimensions ${rows} x ${cols} must be non-negative safe integers with a safe length.`
@@ -543,12 +544,7 @@ export class Matrix<
       );
     }
 
-    return new Matrix<ZeroRows, ZeroCols, readonly (readonly 0[])[]>(
-      matrixToken,
-      rows,
-      cols,
-      createZeroedData(rows, cols, length)
-    );
+    return new Matrix(matrixToken, rows, cols, createZeroedData(rows, cols, length));
   }
 
   /**
@@ -607,7 +603,7 @@ export class Matrix<
    */
   add<S extends Matrix, Other extends Matrix>(
     this: S,
-    other: Other & AddPairGuard<S, Other>
+    other: Checked<AddPairGuard<S, Other>, Other>
   ): MatrixAdd<S, Other>;
   add(other: Matrix): Matrix {
     const leftRows: number = this.#rows;
@@ -646,7 +642,7 @@ export class Matrix<
    */
   multiply<S extends Matrix, Other extends Matrix>(
     this: S,
-    other: Other & MultiplyPairGuard<S, Other>
+    other: Checked<MultiplyPairGuard<S, Other>, Other>
   ): MatrixMultiply<S, Other>;
   multiply(other: Matrix): Matrix {
     const leftRows: number = this.#rows;
@@ -781,8 +777,8 @@ export class Matrix<
    */
   get<S extends Matrix, const Row extends number, const Col extends number>(
     this: S,
-    row: Row & GetRowAllowed<S, Row>,
-    col: Col & GetColAllowed<S, Col>
+    row: Checked<GetRowProblem<S, Row>, Row>,
+    col: Checked<GetColProblem<S, Col>, Col>
   ): MatrixGet<S, Row, Col>;
   get(row: number, col: number): number {
     const value = this.tryGet(row, col);

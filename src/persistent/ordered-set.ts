@@ -2,7 +2,7 @@ import type { Comparator, Direction, NaturalComparator } from "../comparator";
 import { compareNumbers, compareStrings, isNatural, isSameOrder } from "../comparator";
 import { read } from "../internal/array";
 import type { At } from "../internal/sequence";
-import type { Meet, Primitive, Rejected, Widen } from "../types/literal";
+import type { Checked, Meet, Primitive, Rejected, Widen } from "../types/literal";
 import type { DistinctOrder, Scalar } from "../types/order";
 import type { AddValue, CombinedValues, DeleteValue, HasValue } from "../types/set-algebra";
 
@@ -18,16 +18,10 @@ interface Branch<T> {
 
 type Split<T> = readonly [Branch<T> | null, boolean, Branch<T> | null];
 
-declare const invalidOrder: unique symbol;
-
-interface OrderConflict<Message extends string> {
-  readonly [invalidOrder]: Message;
-}
-
 /** Two known directions must agree. An unknown one is checked at runtime. */
 type SameOrder<D extends Direction, E extends Direction> = [D & E] extends [never]
-  ? OrderConflict<`Cannot combine different orders: ${D} and ${E}`>
-  : unknown;
+  ? Rejected<`Cannot combine different orders: ${D} and ${E}`>
+  : never;
 
 /** Sort fixed inputs under a recorded order. A mutable input only fixes the possible members. */
 type SortedValues<
@@ -74,17 +68,14 @@ type SetDelete<S, Value> =
       : never
     : never;
 
-type SetPairGuard<S, Other> = Meet<
+type SetPairGuard<S, Other> =
   S extends OrderedSet<infer T, infer _V, infer D>
     ? Other extends OrderedSet<infer U, infer _W, infer E>
-      ? [
-          [T, U] extends [U, T]
-            ? SameOrder<D, E>
-            : Rejected<"Cannot combine ordered sets with different element types">,
-        ]
-      : [Rejected<"Expected an OrderedSet">]
-    : never
->;
+      ? [T, U] extends [U, T]
+        ? SameOrder<D, E>
+        : Rejected<"Cannot combine ordered sets with different element types">
+      : Rejected<"Expected an OrderedSet">
+    : never;
 
 type SetCombined<S, Other, Operation extends "union" | "intersection" | "difference"> =
   S extends OrderedSet<infer T, infer V, infer D>
@@ -856,7 +847,7 @@ export class OrderedSet<
    */
   union<S extends OrderedSetEvidence, Other extends OrderedSetEvidence>(
     this: S,
-    other: Other & SetPairGuard<S, Other>
+    other: Other & Checked<SetPairGuard<S, Other>, Other>
   ): SetCombined<S, Other, "union">;
   union(other: OrderedSet<T>): OrderedSetEvidence | never {
     this.#assertSameCompare(other);
@@ -879,7 +870,7 @@ export class OrderedSet<
    */
   intersection<S extends OrderedSetEvidence, Other extends OrderedSetEvidence>(
     this: S,
-    other: Other & SetPairGuard<S, Other>
+    other: Other & Checked<SetPairGuard<S, Other>, Other>
   ): SetCombined<S, Other, "intersection">;
   intersection(other: OrderedSet<T>): OrderedSetEvidence | never {
     this.#assertSameCompare(other);
@@ -902,7 +893,7 @@ export class OrderedSet<
    */
   difference<S extends OrderedSetEvidence, Other extends OrderedSetEvidence>(
     this: S,
-    other: Other & SetPairGuard<S, Other>
+    other: Other & Checked<SetPairGuard<S, Other>, Other>
   ): SetCombined<S, Other, "difference">;
   difference(other: OrderedSet<T>): OrderedSetEvidence | never {
     this.#assertSameCompare(other);

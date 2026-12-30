@@ -1,6 +1,6 @@
 import type { Comparator, Direction, NaturalComparator } from "../comparator";
 import { compareNumbers, compareStrings } from "../comparator";
-import type { Meet, Rejected, Widen } from "../types/literal";
+import type { Checked, Meet, Widen } from "../types/literal";
 import type { BuiltInOrder, IsKnownDirection, PossibleOrder, Run, Scalar } from "../types/order";
 
 interface Branch<T> {
@@ -104,8 +104,7 @@ type HeapFilledFlags<S> =
       : false
     : false;
 
-type HeapFilled<S, Message extends string> =
-  false extends HeapFilledFlags<S> ? Rejected<Message> : unknown;
+type HeapFilled<S, Message extends string> = false extends HeapFilledFlags<S> ? Message : never;
 
 /** Structural evidence shared by every heap, for overload implementation signatures. */
 interface HeapEvidence {
@@ -285,7 +284,7 @@ export class Heap<
 
   /** Read the minimum in O(1) after establishing non-emptiness. */
   peek<S extends HeapEvidence>(
-    this: S & HeapFilled<S, "This heap may be empty. Check isNonEmpty() or use tryPeek().">
+    this: Checked<HeapFilled<S, "This heap may be empty. Check isNonEmpty() or use tryPeek().">, S>
   ): HeapPeek<S>;
   peek(): T {
     if (this.#root === null) {
@@ -307,7 +306,7 @@ export class Heap<
 
   /** Remove the minimum in O(log n), sharing untouched subtrees. */
   pop<S extends HeapEvidence>(
-    this: S & HeapFilled<S, "This heap may be empty. Check isNonEmpty() or use tryPop().">
+    this: Checked<HeapFilled<S, "This heap may be empty. Check isNonEmpty() or use tryPop().">, S>
   ): HeapPop<S>;
   pop(): readonly [unknown, HeapEvidence] | never {
     const root = this.#root;

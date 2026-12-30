@@ -195,7 +195,12 @@ export default defineConfig({
       node: true,
     },
     // The benchmarks call other libraries through their own, untyped shapes.
-    ignorePatterns: ["benchmarks/**", "tools/oxlint/anti-slop/**", "tools/oxlint/landmines/**"],
+    ignorePatterns: [
+      "benchmarks/**",
+      "tests/fixtures/**",
+      "tools/oxlint/anti-slop/**",
+      "tools/oxlint/landmines/**",
+    ],
     jsPlugins: [
       "./tools/oxlint/oxlint-plugin-no-comments.ts",
       {

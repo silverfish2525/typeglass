@@ -22,6 +22,9 @@ export type IsUntyped<Value> = unknown extends Value ? true : false;
 /** Replace any or unknown with the widest honest type, so it can never select a literal answer. */
 export type Settle<Value, Wide> = IsUntyped<Value> extends true ? Wide : Value;
 
+/** The value itself, or the message that explains why it is refused. */
+export type Checked<Problem, Value> = [Problem] extends [never] ? Value : Problem;
+
 /** Flatten an intersection so that hovers and errors show plain fields. */
 export type Simplify<Fields> = { [Key in keyof Fields]: Fields[Key] };
 
