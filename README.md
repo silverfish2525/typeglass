@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/assets/hero.webp" alt="typeglass: your compiler knows the answer before your code runs. Multiplying two matrices and reading a cell has the type 19. Asking whether the pay page can be reached from the home page has the type true. Peeking at an empty stack is an error that says: this stack may be empty. 36 structures, up to 7.9 times as fast on 8 threads, a queue 7 times as fast as in Immutable.js, a stack of 0.8 KB, no dependencies." width="100%">
+  <img src="https://raw.githubusercontent.com/silverfish2525/typeglass/main/docs/assets/hero.webp" alt="typeglass: your compiler knows the answer before your code runs. Multiplying two matrices and reading a cell has the type 19. Asking whether the pay page can be reached from the home page has the type true. Peeking at an empty stack is an error that says: this stack may be empty. 36 structures, up to 7.9 times as fast on 8 threads, a queue 7 times as fast as in Immutable.js, a stack of 0.8 KB, no dependencies." width="100%">
 </p>
 
 <p align="center">
@@ -62,7 +62,7 @@ const age = TypedMap.of({ name: "Ada", age: 36 }).set("age", 37).get("age"); // 
 
 ## 👀 See your data structures
 
-![Hovers that draw a stack, a queue, a heap, a graph, a multiplied matrix and a trie](extension/images/hovers.png)
+![Hovers that draw a stack, a queue, a heap, a graph, a multiplied matrix and a trie](https://raw.githubusercontent.com/silverfish2525/typeglass/main/extension/images/hovers.png)
 
 **These drawings need the typeglass extension** for VS Code and editors based on it. Without it, you see the same answers as plain types.
 
