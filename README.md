@@ -11,6 +11,7 @@
 </p>
 
 <p align="center">
+  <a href="https://npmx.dev/package/typeglass">Package</a> ·
   <a href="docs/guide.md">Guide</a> ·
   <a href="docs/api.md">API</a> ·
   <a href="docs/benchmarks.md">Benchmarks</a> ·
