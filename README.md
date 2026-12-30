@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/assets/hero.png" alt="typeglass: data structures and algorithms TypeScript solves as you type. An editor shows the compiler multiplying two matrices to the type 19, sorting a set to readonly [1, 2, 3], and rejecting matrices whose sizes do not match. A pool finds all distances in a graph on 8 threads, over 7 times as fast as on one. A chart shows a queue 7 times as fast as with Immutable.js." width="100%">
+  <img src="docs/assets/hero.webp" alt="typeglass: your compiler knows the answer before your code runs. Multiplying two matrices and reading a cell has the type 19. Asking whether the pay page can be reached from the home page has the type true. Peeking at an empty stack is an error that says: this stack may be empty. 36 structures, up to 7.9 times as fast on 8 threads, a queue 7 times as fast as in Immutable.js, a stack of 0.8 KB, no dependencies." width="100%">
 </p>
 
 <p align="center">
@@ -17,32 +17,20 @@
   <a href="docs/limitations.md">Limitations</a>
 </p>
 
-**typeglass is a library of data structures and algorithms for TypeScript.** The compiler sorts your sets, multiplies your matrices and searches your graphs while you type. Your editor shows the real answer, and a mistake is a red line instead of a crash.
+**36 data structures and the algorithms around them, for TypeScript.** With other libraries, `peek()` gives you `number | undefined`. With typeglass it gives you `2`, because the compiler followed every step. And when a step cannot work, you get a red line instead of a crash.
 
-## 👀 See the difference
-
-```ts
-import { Heap, List, Stack, TypedMap } from "typeglass";
-
-const top = Stack.of(1, 2).push("three").peek(); // "three"
-const smallest = Heap.of(5, 1, 3).peek(); // 1
-const second = List.of("a", "b").at(1); // "b"
-const age = TypedMap.of({ name: "Ada", age: 36 }).set("age", 37).get("age"); // 37
-
-// @ts-expect-error -- There is nothing to peek at, so this does not compile.
-const nothing = () => Stack.empty().peek();
+```sh
+npm install typeglass
 ```
 
-Those comments are the **types**, not only the values. Hover over them in your editor. The same `peek` in the other libraries below is `number | undefined`, even on a stack that you just filled.
+## 🧠 TypeScript runs the algorithm
 
-### 🧠 TypeScript does the work
-
-None of this runs. The compiler finds every answer:
+Nothing here has to run. Hover over a name in your editor, and its type is the answer:
 
 ```ts
-import { Graph, Matrix, OrderedSet, Trie } from "typeglass";
+import { Graph, Matrix, OrderedSet, Stack, Trie, TypedMap } from "typeglass";
 
-// It multiplies matrices, and checks their sizes.
+// Multiply matrices
 const left = Matrix.of([
   [1, 2],
   [3, 4],
@@ -53,30 +41,40 @@ const right = Matrix.of([
 ]);
 const cell = left.multiply(right).get(0, 0); // 19
 
-// @ts-expect-error -- "Cannot multiply: 2 left columns and 1 right rows"
-const wrong = () => left.multiply(Matrix.of([[1, 2, 3]]));
-
-// It searches graphs.
+// Search a graph
 const site = Graph.from({ home: ["shop"], shop: ["pay"], pay: [] });
 const canBuy = site.canReach("home", "pay"); // true
 
-// It sorts, removes duplicates and combines sets.
+// Sort, remove duplicates and combine
 const merged = OrderedSet.of(3, 1, 3).union(OrderedSet.of(2)).toArray(); // readonly [1, 2, 3]
 
-// It searches words by prefix.
+// Find words by prefix
 const found = Trie.of("car", "cart", "dog").prefix("car"); // readonly ["car", "cart"]
+
+// Follow every change
+const top = Stack.of(1, 2).push("three").peek(); // "three"
+const age = TypedMap.of({ name: "Ada", age: 36 }).set("age", 37).get("age"); // 37
 ```
 
 **Data from a network or a file?** Works as usual, with ordinary types such as `number | undefined`.
 
-## ✨ Why typeglass
+## 🛑 Mistakes do not compile
 
-- 🔍 **Exact types.** Not only `number`, but `37`. Up to [documented limits](docs/guide.md#literal-inference), so your editor stays fast.
-- 🛡️ **Types you can trust.** Every check runs thousands of random programs and compares each type with the real result.
-- 🪶 **Pay for what you use.** No dependencies. A `Stack` is 0.8 KB, a `List` 1.5 KB, everything in the main import under 25 KB.
-- ⚡ **Quick.** Adding to and removing from an immutable queue is 7 times as fast as with Immutable.js. [See where we lose, too](docs/benchmarks.md#where-typeglass-loses).
-- 🧵 **Several threads.** Heavy jobs run on a [pool of threads](#-work-on-several-threads), up to 7 times as fast with 8 threads.
-- 🧰 **36 structures**, immutable and mutable, plus graph and network algorithms.
+| You write | Your editor says |
+| --- | --- |
+| `Stack.empty().peek()` | This stack may be empty. Check isNonEmpty() or use tryPeek(). |
+| A 2 × 3 matrix times a 2 × 2 matrix | Cannot multiply: left columns (3) must equal right rows (2) |
+| `BitSet.empty(4).add(9)` | BitSet index must be a nonnegative safe integer below size. |
+| `OrderedSet.of(1).union(OrderedSet.of("a"))` | Cannot combine ordered sets with different element types |
+
+Can you trust the types? Every change runs thousands of random programs and compares each inferred type with the real result.
+
+## ✨ And it is quick and small
+
+- 🧵 **Up to 7.9× as fast on 8 threads.** Hand a heavy job to [a pool](#-work-on-several-threads). You write no worker code.
+- ⚡ **A queue 7× as fast as in Immutable.js.** [All benchmarks](docs/benchmarks.md) are published, with [the cases that we lose](docs/benchmarks.md#where-typeglass-loses).
+- 🪶 **No dependencies.** A `Stack` is 0.8 KB, a `List` 1.5 KB, everything in the main import under 25 KB.
+- 🌍 **Runs everywhere.** Tested in Node, Deno, Bun, Chrome, Firefox and Safari.
 
 ## ⚖️ How it compares
 
@@ -127,6 +125,9 @@ pool.close();
 
 Small jobs stay on the calling thread. A single `push` or `get` takes nanoseconds, so threads do not help there.
 
+<details>
+<summary><b>Your own workers:</b> send typed records 10× as fast as objects</summary>
+
 For your own workers, `recordCodec` hands typed records to other threads. JavaScript normally sends them as unchecked `any`; here a schema checks every value on both sides.
 
 ```ts
@@ -151,13 +152,11 @@ const [first] = orders.unpack(received); // { kind: "buy" | "sell"; id: number; 
 | 0.4 µs               |      1.9× |      3.7× |      5.7× |
 | 4 µs or more         |      1.9× |      3.8× |   🚀 6.6× |
 
+</details>
+
 ## 📦 Install
 
-```sh
-npm install typeglass
-```
-
-Needs TypeScript 5.6 or later and ES modules. Works in browsers, Node, Deno and Bun. Bundlers drop what you do not import. Without a bundler, load one structure at a time: `import { LruCache } from "typeglass/lru-cache"`.
+Needs TypeScript 5.6 or later and ES modules. Bundlers drop what you do not import. Without a bundler, load one structure at a time: `import { LruCache } from "typeglass/lru-cache"`.
 
 ## 🗂️ What is in it
 
