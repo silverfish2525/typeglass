@@ -1,0 +1,178 @@
+import {
+  Bits,
+  Graph,
+  Heap,
+  List,
+  Matrix,
+  MutableHeap,
+  MutableQueue,
+  MutableStack,
+  OrderedSet,
+  Queue,
+  Stack,
+  Trie,
+  TypedMap,
+  compareNumbers,
+  reverseOrder,
+} from "../../../src/index";
+
+export const stack = Stack.of(1, 2, "three");
+
+export const queue = Queue.of(1, 2, 3);
+
+export const heap = Heap.of(3, 1, 5);
+
+export const descendingHeap = Heap.from([1, 3, 5], reverseOrder(compareNumbers));
+
+export const graph = Graph.from({ home: ["shop"], shop: ["pay", "home"], pay: [] });
+
+export const pathGraph = Graph.from({ home: ["shop"], shop: ["pay"], pay: [] });
+
+export const cycleGraph = Graph.from({ home: ["shop"], shop: ["pay"], pay: ["home"] });
+
+export const oneVertexGraph = Graph.from({ pay: [] });
+
+export const matrix = Matrix.of([
+  [4, 5],
+  [10, 11],
+]);
+
+export const zeros = Matrix.zeros(2, 3);
+
+export const added = Matrix.of([
+  [1, 2],
+  [3, 4],
+]).add(
+  Matrix.of([
+    [10, 20],
+    [30, 40],
+  ])
+);
+
+export const multiplied = Matrix.of([
+  [1, 2],
+  [3, 4],
+]).multiply(
+  Matrix.of([
+    [5, 6],
+    [7, 8],
+  ])
+);
+
+export const transposed = Matrix.of([
+  [1, 2, 3],
+  [4, 5, 6],
+]).transpose();
+
+export const nested = Matrix.of([
+  [1, 2],
+  [3, 4],
+])
+  .add(
+    Matrix.of([
+      [5, 6],
+      [7, 8],
+    ])
+  )
+  .transpose()
+  .multiply(
+    Matrix.of([
+      [1, 0],
+      [0, 1],
+    ])
+  );
+
+export const bigStack = Stack.of(1, 2, 3, 4, 5, 6, 7, 8, 9, 10);
+
+export const wideStack = Stack.of("界", "😀");
+
+export const longStack = Stack.of("abcdefghijklmnopqrstuvwxyz");
+
+const numbers: number[] = [1, 2, 3];
+
+export const dynamicStack = Stack.from(numbers);
+
+const words: string[] = ["a", "b"];
+
+export const dynamicQueue = Queue.from(words);
+
+const rows: number[][] = [[1, 2]];
+
+export const dynamicMatrix = Matrix.from(rows);
+
+const dynamicNumber = Math.floor(2.5);
+
+export const unknownCell = Matrix.of([
+  [1, dynamicNumber],
+  [3, 4],
+]);
+
+export const unknownFormula = Matrix.of([
+  [1, dynamicNumber],
+  [3, 4],
+]).multiply(
+  Matrix.of([
+    [1, 0],
+    [0, 1],
+  ])
+);
+
+export const unionStack = Math.random() > 0.5 ? Stack.of(1) : Stack.of("a");
+
+export const plain = [1, 2, 3];
+
+const base = Matrix.of([
+  [1, 2, 3, 4, 5, 6, 7, 8],
+  [1, 2, 3, 4, 5, 6, 7, 8],
+  [1, 2, 3, 4, 5, 6, 7, 8],
+  [1, 2, 3, 4, 5, 6, 7, 8],
+  [1, 2, 3, 4, 5, 6, 7, 8],
+  [1, 2, 3, 4, 5, 6, 7, 8],
+  [1, 2, 3, 4, 5, 6, 7, 8],
+  [1, 2, 3, 4, 5, 6, 7, 8],
+]);
+
+export const oversized = base.multiply(base).multiply(base).multiply(base).multiply(base);
+
+const dynamicBit = Math.floor(5.5);
+
+const unionWord = Math.random() > 0.5 ? "car" : "cart";
+
+export const list = List.of("a", "b", "c");
+
+export const emptyList = List.empty();
+
+export const dynamicList = List.from(numbers);
+
+export const orderedSet = OrderedSet.of(3, 1, 2);
+
+export const orderedDescending = OrderedSet.from([1, 2, 3], reverseOrder(compareNumbers));
+
+export const dynamicSet = OrderedSet.from(numbers, compareNumbers);
+
+export const typedMap = TypedMap.of({ name: "Ada", age: 36 });
+
+export const trie = Trie.of("car", "cart", "cat", "dog");
+
+export const triePossible = Trie.of(unionWord, "dog");
+
+export const trieMixed = Trie.of("car", words[0] ?? "");
+
+export const bits = Bits.of(0, 3, 31);
+
+export const bitsEmpty = Bits.empty();
+
+export const bitsUnknown = Bits.from(dynamicBit);
+
+export const mutableStack = new MutableStack<number>();
+
+export const mutableQueue = MutableQueue.from([1, 2]);
+
+export const mutableHeap = new MutableHeap<number>((left, right) => left - right);
+
+export const oneSidedMatrix = Matrix.of([
+  [1, 2],
+  [3, 4],
+]).multiply(Matrix.from(rows));
+
+export const dynamicHeap = Heap.from(numbers, compareNumbers);

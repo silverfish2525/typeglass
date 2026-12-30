@@ -1,10 +1,18 @@
 {
   "$schema": "https://unpkg.com/knip@6/schema.json",
-  "project": ["src/**/*.ts!", "{src,tests}/**/*.ts", "tools/oxlint/landmines/rules/*.ts"],
-  "entry": ["tests/typescript-versions/consumer.ts"],
   "ignore": ["tests/fixtures/**"],
   "ignoreDependencies": ["@arethetypeswrong/core", "publint"],
   "rules": {
     "cycles": "error"
+  },
+  "workspaces": {
+    ".": {
+      "project": ["src/**/*.ts!", "{src,tests}/**/*.ts", "tools/oxlint/landmines/rules/*.ts"],
+      "entry": ["tests/typescript-versions/consumer.ts"]
+    },
+    "extension": {
+      "entry": ["tests/**/*.test.ts", "sample/demo.ts", "tools/package-vsix.ts"],
+      "project": ["src/**/*.ts", "tests/**/*.ts", "sample/**/*.ts", "tools/**/*.ts"]
+    }
   }
 }
