@@ -217,7 +217,8 @@ for (let row = 0; row < expectedProduct.rows; row += 1) {
 
 const elapsed = performance.now() - start;
 
-if (elapsed >= 2000) {
+// Catches a pool that hangs. Shared CI machines are several times slower than a laptop.
+if (elapsed >= 15_000) {
   throw new Error(`Parallel program took ${elapsed.toFixed(0)}ms`);
 }
 

@@ -36,11 +36,17 @@
   ],
   "type": "module",
   "sideEffects": [
-    "./dist/parallel-worker.js"
+    "./dist/parallel-worker.js",
+    "./dist/inspect.js",
+    "./dist/node.js"
   ],
   "types": "./dist/index.d.ts",
   "exports": {
-    ".": "./dist/index.js",
+    ".": {
+      "module": "./dist/index.js",
+      "node": "./dist/node.js",
+      "default": "./dist/index.js"
+    },
     "./bit-set": "./dist/bit-set.js",
     "./bits": "./dist/bits.js",
     "./bloom-filter": "./dist/bloom-filter.js",
@@ -52,6 +58,7 @@
     "./graph-algorithms": "./dist/graph-algorithms.js",
     "./heap": "./dist/heap.js",
     "./indexed-heap": "./dist/indexed-heap.js",
+    "./inspect": "./dist/inspect.js",
     "./kd-tree": "./dist/kd-tree.js",
     "./lazy-segment-tree": "./dist/lazy-segment-tree.js",
     "./lfu-cache": "./dist/lfu-cache.js",

@@ -122,6 +122,17 @@ const MAX_RECORD_FIELDS = 120;
 
 const token: unique symbol = Symbol("TypedMap");
 
+interface TypedMapData {
+  readonly size: number;
+  readonly entries: Iterable<readonly [string, unknown]>;
+}
+
+/** @internal */
+// oxlint-disable-next-line import/no-mutable-exports, init-declarations -- Filled by the class static block.
+export let readTypedMap: <Fields extends object, Keys extends PropertyKey>(
+  map: TypedMap<Fields, Keys>
+) => TypedMapData;
+
 /** Reads fields from a large map. The key is generic per call, so the view stays covariant in Fields. */
 interface FieldReader<out Fields extends object> {
   readonly get: <Key extends StringKeyOf<Fields>>(key: Key) => Fields[Key] | undefined;
@@ -166,6 +177,35 @@ export class TypedMap<Fields extends object, Keys extends PropertyKey = keyof Fi
   readonly #reader: FieldReader<Fields> | undefined;
   #table: FieldTable<string, unknown> | undefined;
   readonly #count: number;
+
+  static {
+    readTypedMap = <MapFields extends object, MapKeys extends PropertyKey>(
+      map: TypedMap<MapFields, MapKeys>
+    ): TypedMapData => ({
+      size: map.#count,
+      entries: {
+        *[Symbol.iterator]() {
+          const source = map.#source;
+
+          if (source !== undefined) {
+            for (const key in source) {
+              if (Object.hasOwn(source, key)) {
+                yield [key, source[key]];
+              }
+            }
+
+            return;
+          }
+
+          const table = map.#table;
+
+          if (table !== undefined) {
+            yield* table.entries();
+          }
+        },
+      },
+    });
+  }
 
   constructor(
     key: typeof token,

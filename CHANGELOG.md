@@ -4,6 +4,7 @@
 
 ### Unreleased Changes
 
+- In Node, Bun and Deno, importing from `typeglass` now installs inspection, so `console.log` and `util.inspect` show the contents of every collection, such as `Stack(2) [ 1, 2 ]`, `Dictionary(1) { 'a' => 1 }`, a right-aligned `Matrix(2 x 2)` grid, or `Graph(3) { home: [ 'shop' ], shop: [ 'pay' ], pay: [] }`, instead of `Stack {}`. Subpath imports can opt in once with `import "typeglass/inspect"`. Bundles never contain the printer, except with Bun's own bundler for a server. Output respects `depth` and `maxArrayLength`, stops at 100 matrix rows and columns, prints caches in public iteration order without counting a use, and prints heaps in their normal public iteration order. Printing never changes a structure.
 - Every job of `typeglass/parallel` takes an optional `AbortSignal` through a `{ signal }` argument and rejects with `signal.reason`, as `fetch` does. An already aborted signal rejects before work or workers start, and a running job rejects at once while any part already in a worker finishes in the background.
 - Rejected calls now report the problem directly, such as `Cannot multiply: left columns (3) must equal right rows (2)` or `This stack may be empty. Check isNonEmpty() or use tryPeek().`, instead of repeating both argument types and a missing branded property. `Heap<number, B extends boolean>.peek()` is now rejected because the heap may be empty; check `isNonEmpty()` or use `tryPeek()`. Apart from that stricter heap check, accepted calls and result types are unchanged.
 
