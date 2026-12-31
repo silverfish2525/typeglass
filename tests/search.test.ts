@@ -394,4 +394,22 @@ describe("findPath", () => {
 
     expect([badGoal, badNeighbor]).toHaveLength(2);
   });
+
+  it("reads neighbor pair slots by position instead of their iterator", () => {
+    const pair: readonly [string, number] = ["goal", 1];
+
+    Object.assign(pair, {
+      [Symbol.iterator]() {
+        return [2, 1].values();
+      },
+    });
+
+    const result = findPath({
+      start: "start",
+      isGoal: (state) => state !== "start",
+      neighbors: () => [pair],
+    });
+
+    expect(result).toStrictEqual({ path: ["start", "goal"], cost: 1 });
+  });
 });

@@ -18,6 +18,11 @@
 - `KdTree.from` and `WordMatcher.from` no longer trust a mutable tuple that may have changed.
 - Number keys work in `Graph.from` and `TypedMap.of`.
 - A comparator that copies the mark of a built-in one is refused.
+- `TypedMap.of(value)` and `Graph.from(value)` with a value of type `object` or `{}` no longer claim to be empty. `TypedMap.of({})` and `Graph.from({})` have the same wider type, because TypeScript cannot tell them apart.
+- `floor`, `lower`, `lowerBound` and `upperBound` on one of several possible sets return an item of any of them, not only an item they share.
+- A `Readonly` view of a `Heap`, `OrderedSet` or `DisjointSet` gives the right results instead of `never`.
+- `Bits` that may be one of several values no longer claim a wrong number, and `trie.prefix` with a pattern such as `` `${number}` `` no longer misses negative numbers.
+- A number type of your own, such as `number & { readonly index: true }`, is accepted as an index and checked at run time.
 - A map or graph made from one of several objects knows the names of all of them, and a check such as `hasKey` narrows a name only when every possible map is fully known.
 - With keys such as `` `id${number}` ``, reading another field gives `unknown`, not the type of those keys.
 - A map no longer claims to have `toString` or another method that every object inherits.
@@ -30,8 +35,11 @@
 ### v0.4.0 Fixes
 
 - **Pools:** a closed pool refuses small jobs too, a worker that stops early rejects its job, and changing your data after the call no longer breaks the result.
-- **A pool with a broken worker** rejects every waiting job at once. Before, later jobs could wait forever. One worker that fails to stop no longer keeps the others alive.
+- **A pool with a broken worker** rejects every waiting job at once. Before, later jobs could wait forever. One worker or signal that fails during the cleanup no longer stops it.
 - **`MutableHeap`** stays as it was when your comparator throws in `push` or `pop`.
+- **Pairs and lists you pass in** are read by position, so an iterator of their own cannot change the result. `KdTree.from` also accepts a generator that reuses its pair.
+- **`recordCodec`** packs the list as it was at the start of the call.
+- **The lint rule** follows a `const` that points to another collection and understands `list["push"](1)`.
 - **`WordMatcher`** needs memory in proportion to the length of its words, also when many words end the same way.
 - **`Rope`** throws when a text would get too long for exact positions.
 - **`recordCodec`** refuses symbol keys and inherited fields, and accepts lists of more than 1,000 words.

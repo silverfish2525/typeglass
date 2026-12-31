@@ -17,6 +17,19 @@ const gcd = (left: number, right: number): number => {
 
 const asNumber = (value: number): number => value;
 
+type BrandIndex = number & { readonly index: unique symbol };
+
+const isBrandIndex = (value: number): value is BrandIndex =>
+  Number.isInteger(value) && value >= 0 && value <= 3;
+
+const checkedBrandIndex = (value: number): BrandIndex => {
+  if (!isBrandIndex(value)) {
+    throw new RangeError("Invalid index");
+  }
+
+  return value;
+};
+
 const sizes = [0, 1, 2, 3, 31, 32, 33, 63, 64, 65];
 
 const createRandom = (seed: number): (() => number) => {
@@ -146,6 +159,11 @@ const randomRangeMismatches = (): readonly string[] => {
   return mismatches;
 };
 
+declare enum EnumIndex {
+  One = 1,
+  Negative = -1,
+}
+
 describe("sparse table", () => {
   it("types sizes, values, and literal bounds", () => {
     const table = SparseTable.from([5, 2, 8, 6], Math.min);
@@ -256,5 +274,25 @@ describe("sparse table", () => {
     expect(empty.query(0)).toBeUndefined();
     expect(empty.query(0, 0)).toBeUndefined();
     expect(empty.toArray()).toStrictEqual([]);
+  });
+
+  it("accepts validated branded bounds and checks dynamic enums", () => {
+    const table = SparseTable.from([4, 5, 6], Math.min);
+    const enumAt = (index: EnumIndex): number => table.at(index);
+    const enumQuery = (index: EnumIndex): number | undefined => table.query(index);
+    const index = checkedBrandIndex(1);
+    const start = checkedBrandIndex(0);
+    const end = checkedBrandIndex(2);
+
+    expectTypeOf(table.at(index)).toEqualTypeOf<number>();
+    expectTypeOf(table.query(start)).toEqualTypeOf<number | undefined>();
+    expectTypeOf(table.query(start, end)).toEqualTypeOf<number | undefined>();
+
+    expect(table.at(index)).toBe(5);
+    expect(table.query(start, end)).toBe(4);
+    expect(table.query(index, end)).toBe(5);
+
+    expectTypeOf(enumAt).toBeFunction();
+    expectTypeOf(enumQuery).toBeFunction();
   });
 });

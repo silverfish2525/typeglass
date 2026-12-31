@@ -395,6 +395,66 @@ describe("kdTree mutable tuple inputs", () => {
     expect(hit[1]).toBe("one");
     expect(hit[2]).toBe(0);
   });
+
+  it("widens mutable point tuples from iterable producers and unions", () => {
+    const point: [number, number] = [0, 1];
+    point.pop();
+
+    const fromMap = KdTree.from(new Map([[point, "point"]] as const));
+
+    expectTypeOf(fromMap).toEqualTypeOf<KdTree<readonly number[], string>>();
+    expectTypeOf(fromMap.nearest([0])).toEqualTypeOf<
+      readonly [readonly number[], string, number] | undefined
+    >();
+
+    const [hit] = [...fromMap];
+    const [pointAtHit] = hit ?? [];
+    const [, second] = pointAtHit ?? [];
+
+    expectTypeOf(pointAtHit).toEqualTypeOf<readonly number[] | undefined>();
+    expectTypeOf(second).toEqualTypeOf<number | undefined>();
+
+    // @ts-expect-error -- the mutable tuple may have been shortened before construction
+    const narrowedSecond: number = second;
+
+    expect([second, narrowedSecond]).toStrictEqual([undefined, undefined]);
+
+    const produced: readonly [[number, number], string] = [[1, 2], "generated"];
+
+    const fromGenerator = KdTree.from(
+      (function* () {
+        yield produced;
+      })()
+    );
+
+    expectTypeOf(fromGenerator).toEqualTypeOf<KdTree<readonly number[], string>>();
+    expectTypeOf(fromGenerator.size).toEqualTypeOf<number>();
+
+    const unionPoint: readonly [number, number] | [number, number] = [1, 2];
+
+    const unionMap = new Map<readonly [number, number] | [number, number], string>([
+      [unionPoint, "union"],
+    ]);
+
+    const fromUnion = KdTree.from(unionMap);
+
+    expectTypeOf(fromUnion).toEqualTypeOf<KdTree<readonly number[], string>>();
+    expectTypeOf(fromUnion.nearest([1, 2])).toEqualTypeOf<
+      readonly [readonly number[], string, number] | undefined
+    >();
+
+    const readonlyPoint = [3, 4] as const;
+    const fromReadonly = KdTree.from(new Map([[readonlyPoint, "fixed"]] as const));
+
+    expectTypeOf(fromReadonly).toEqualTypeOf<KdTree<readonly [number, number], string>>();
+    expectTypeOf(fromReadonly.nearest([3, 4])).toEqualTypeOf<
+      readonly [readonly [number, number], string, number] | undefined
+    >();
+
+    expect([fromMap.size, fromGenerator.size, fromUnion.size, fromReadonly.size]).toStrictEqual([
+      1, 1, 1, 1,
+    ]);
+  });
 });
 
 const maxDistanceSquared = BigInt(Number.MAX_VALUE) ** 2n;

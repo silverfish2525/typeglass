@@ -8,7 +8,7 @@ import {
 } from "../comparator";
 import { read, toItems } from "../internal/array";
 import type { At } from "../internal/sequence";
-import type { Checked, Meet, Primitive, Rejected, Widen } from "../types/literal";
+import type { Checked, Meet, Primitive, Rejected, ViewEvidence, Widen } from "../types/literal";
 import type { DistinctOrder, Scalar } from "../types/order";
 import type { AddValue, CombinedValues, DeleteValue, HasValue } from "../types/set-algebra";
 
@@ -40,52 +40,62 @@ type SortedValues<
     : DistinctOrder<Items, T, D>
   : readonly T[];
 
+/** Evidence shared by every ordered set and any view that keeps its evidence. */
+interface SetView<T, Values extends readonly T[], Order extends Direction> {
+  readonly "~evidence"?: readonly [T, Values, Order];
+}
+
 /** What every possible set accepts. An argument for one of several sets must fit them all. */
-type SetItem<S> = Meet<S extends OrderedSet<infer T, infer _V, infer _D> ? [T] : never>;
+type SetItem<S> = Meet<S extends SetView<infer T, infer _V, infer _D> ? [T] : never>;
+
+/** An item of the active set. A result distributes over a union of possible receivers. */
+type SetResult<S> = S extends SetView<infer T, infer _V, infer _D> ? T : never;
 
 type SetValues<S> =
-  S extends OrderedSet<infer T, infer V, infer _D> ? (V extends readonly T[] ? V : never) : never;
+  S extends SetView<infer T, infer V, infer _D> ? (V extends readonly T[] ? V : never) : never;
 
 type SetAt<S, I extends number> =
-  S extends OrderedSet<infer T, infer V, infer _D>
+  S extends SetView<infer T, infer V, infer _D>
     ? V extends readonly T[]
       ? At<V, I>
       : never
     : never;
 
 type SetHas<S, Query> =
-  S extends OrderedSet<infer T, infer V, infer D>
+  S extends SetView<infer T, infer V, infer D>
     ? V extends readonly T[]
       ? HasValue<V, Query, D>
       : never
     : never;
 
 type SetAdd<S, Value> =
-  S extends OrderedSet<infer T, infer V, infer D>
+  S extends SetView<infer T, infer V, infer D>
     ? V extends readonly T[]
       ? OrderedSet<T, AddValue<T, V, Value & T, D>, D>
       : never
     : never;
 
 type SetDelete<S, Value> =
-  S extends OrderedSet<infer T, infer V, infer D>
+  S extends SetView<infer T, infer V, infer D>
     ? V extends readonly T[]
       ? OrderedSet<T, DeleteValue<T, V, Value & T, D>, D>
       : never
     : never;
 
 type SetPairGuard<S, Other> =
-  S extends OrderedSet<infer T, infer _V, infer D>
-    ? Other extends OrderedSet<infer U, infer _W, infer E>
-      ? [T, U] extends [U, T]
-        ? SameOrder<D, E>
-        : Rejected<"Cannot combine ordered sets with different element types">
-      : Rejected<"Expected an OrderedSet">
+  S extends SetView<infer T, infer _V, infer D>
+    ? [ViewEvidence<Other>] extends [never]
+      ? Other extends SetView<infer U, infer _W, infer E>
+        ? [T, U] extends [U, T]
+          ? SameOrder<D, E>
+          : Rejected<"Cannot combine ordered sets with different element types">
+        : Rejected<"Expected an OrderedSet">
+      : ViewEvidence<Other>
     : never;
 
 type SetCombined<S, Other, Operation extends "union" | "intersection" | "difference"> =
-  S extends OrderedSet<infer T, infer V, infer D>
-    ? Other extends OrderedSet<infer _U, infer W, infer E>
+  S extends SetView<infer T, infer V, infer D>
+    ? Other extends SetView<infer _U, infer W, infer E>
       ? V extends readonly T[]
         ? W extends readonly T[]
           ? OrderedSet<T, CombinedValues<Operation, T, V, W, D & E>, D & E>
@@ -93,11 +103,6 @@ type SetCombined<S, Other, Operation extends "union" | "intersection" | "differe
         : never
       : never
     : never;
-
-/** Structural evidence shared by every ordered set, for overload implementation signatures. */
-interface OrderedSetEvidence {
-  readonly "~evidence"?: readonly [readonly unknown[], Direction];
-}
 
 const construct: unique symbol = Symbol("OrderedSet");
 
@@ -504,7 +509,7 @@ export class OrderedSet<
   Values extends readonly T[] = readonly T[],
   Order extends Direction = Direction,
 > implements Iterable<T> {
-  declare readonly "~evidence"?: readonly [Values, Order];
+  declare readonly "~evidence"?: readonly [T, Values, Order];
   readonly #root: Branch<T> | null;
   readonly #compare: Comparator<T>;
   readonly #size: number;
@@ -644,8 +649,8 @@ export class OrderedSet<
    * @param value - Value to look up.
    * @returns Whether an equal value is stored.
    */
-  has<S extends OrderedSetEvidence, const Query extends SetItem<S>>(
-    this: S,
+  has<S extends object, const Query extends SetItem<S>>(
+    this: Checked<ViewEvidence<S>, S>,
     value: Query
   ): SetHas<S, Query>;
   has(value: T): boolean {
@@ -698,8 +703,8 @@ export class OrderedSet<
    * @param index - Zero-based position, or a negative offset from the end.
    * @returns The value at `index`, or `undefined` when the index is fractional or out of range.
    */
-  at<S extends OrderedSetEvidence, const Index extends number>(
-    this: S,
+  at<S extends object, const Index extends number>(
+    this: Checked<ViewEvidence<S>, S>,
     index: Index
   ): SetAt<S, Index>;
   at(index: number): T | undefined {
@@ -736,7 +741,7 @@ export class OrderedSet<
    *
    * @returns The first value, or `undefined` when the set is empty.
    */
-  first<S extends OrderedSetEvidence>(this: S): SetAt<S, 0>;
+  first<S extends object>(this: Checked<ViewEvidence<S>, S>): SetAt<S, 0>;
   first<V extends readonly T[]>(this: OrderedSet<T, V>): At<V, 0> {
     return this.at(0);
   }
@@ -749,7 +754,7 @@ export class OrderedSet<
    *
    * @returns The last value, or `undefined` when the set is empty.
    */
-  last<S extends OrderedSetEvidence>(this: S): SetAt<S, -1>;
+  last<S extends object>(this: Checked<ViewEvidence<S>, S>): SetAt<S, -1>;
   last<V extends readonly T[]>(this: OrderedSet<T, V>): At<V, -1> {
     return this.at(-1);
   }
@@ -763,7 +768,10 @@ export class OrderedSet<
    * @param value - Lower value bound.
    * @returns The first matching value, or `undefined` when none qualifies.
    */
-  lowerBound<S extends OrderedSetEvidence>(this: S, value: SetItem<S>): SetItem<S> | undefined;
+  lowerBound<S extends object>(
+    this: Checked<ViewEvidence<S>, S>,
+    value: SetItem<S>
+  ): SetResult<S> | undefined;
   lowerBound(value: T): T | undefined {
     const node = this.#nearest(value, true, true);
 
@@ -779,7 +787,10 @@ export class OrderedSet<
    * @param value - Exclusive lower value bound.
    * @returns The first matching value, or `undefined` when none qualifies.
    */
-  upperBound<S extends OrderedSetEvidence>(this: S, value: SetItem<S>): SetItem<S> | undefined;
+  upperBound<S extends object>(
+    this: Checked<ViewEvidence<S>, S>,
+    value: SetItem<S>
+  ): SetResult<S> | undefined;
   upperBound(value: T): T | undefined {
     const node = this.#nearest(value, true, false);
 
@@ -795,7 +806,10 @@ export class OrderedSet<
    * @param value - Inclusive upper value bound.
    * @returns The last matching value, or `undefined` when none qualifies.
    */
-  floor<S extends OrderedSetEvidence>(this: S, value: SetItem<S>): SetItem<S> | undefined;
+  floor<S extends object>(
+    this: Checked<ViewEvidence<S>, S>,
+    value: SetItem<S>
+  ): SetResult<S> | undefined;
   floor(value: T): T | undefined {
     const node = this.#nearest(value, false, true);
 
@@ -811,7 +825,10 @@ export class OrderedSet<
    * @param value - Exclusive upper value bound.
    * @returns The last matching value, or `undefined` when none qualifies.
    */
-  lower<S extends OrderedSetEvidence>(this: S, value: SetItem<S>): SetItem<S> | undefined;
+  lower<S extends object>(
+    this: Checked<ViewEvidence<S>, S>,
+    value: SetItem<S>
+  ): SetResult<S> | undefined;
   lower(value: T): T | undefined {
     const node = this.#nearest(value, false, false);
 
@@ -831,11 +848,11 @@ export class OrderedSet<
    * @param value - Value to insert.
    * @returns A new set containing `value`.
    */
-  add<S extends OrderedSetEvidence, const Value extends SetItem<S>>(
-    this: S,
+  add<S extends object, const Value extends SetItem<S>>(
+    this: Checked<ViewEvidence<S>, S>,
     value: Value
   ): SetAdd<S, Value>;
-  add(value: T): OrderedSetEvidence | never {
+  add(value: T): SetView<unknown, readonly unknown[], Direction> | never {
     const root = insertNode(this.#root, value, this.#compare);
 
     return new OrderedSet<T>(construct, root, this.#compare, sizeOf(root), this.#indexable);
@@ -853,11 +870,11 @@ export class OrderedSet<
    * @param value - Value to remove.
    * @returns A new set without equal values.
    */
-  delete<S extends OrderedSetEvidence, const Value extends SetItem<S>>(
-    this: S,
+  delete<S extends object, const Value extends SetItem<S>>(
+    this: Checked<ViewEvidence<S>, S>,
     value: Value
   ): SetDelete<S, Value>;
-  delete(value: T): OrderedSetEvidence | never {
+  delete(value: T): SetView<unknown, readonly unknown[], Direction> | never {
     const root = removeNode(this.#root, value, this.#compare);
 
     return new OrderedSet<T>(construct, root, this.#compare, sizeOf(root), this.#indexable);
@@ -876,11 +893,11 @@ export class OrderedSet<
    * @param other - Set to union with this set.
    * @returns A new set containing values present in either input.
    */
-  union<S extends OrderedSetEvidence, Other extends OrderedSetEvidence>(
-    this: S,
+  union<S extends object, Other extends object>(
+    this: Checked<ViewEvidence<S>, S>,
     other: Other & Checked<SetPairGuard<S, Other>, Other>
   ): SetCombined<S, Other, "union">;
-  union(other: OrderedSet<T>): OrderedSetEvidence | never {
+  union(other: OrderedSet<T>): SetView<unknown, readonly unknown[], Direction> | never {
     this.#assertSameCompare(other);
     const root = unionNodes(this.#root, other.#root, this.#compare);
 
@@ -899,11 +916,11 @@ export class OrderedSet<
    * @param other - Set to intersect with this set.
    * @returns A new set containing values present in both inputs.
    */
-  intersection<S extends OrderedSetEvidence, Other extends OrderedSetEvidence>(
-    this: S,
+  intersection<S extends object, Other extends object>(
+    this: Checked<ViewEvidence<S>, S>,
     other: Other & Checked<SetPairGuard<S, Other>, Other>
   ): SetCombined<S, Other, "intersection">;
-  intersection(other: OrderedSet<T>): OrderedSetEvidence | never {
+  intersection(other: OrderedSet<T>): SetView<unknown, readonly unknown[], Direction> | never {
     this.#assertSameCompare(other);
     const root = intersectNodes(this.#root, other.#root, this.#compare);
 
@@ -922,11 +939,11 @@ export class OrderedSet<
    * @param other - Set whose values are removed from this set.
    * @returns A new set containing values in this set but not in `other`.
    */
-  difference<S extends OrderedSetEvidence, Other extends OrderedSetEvidence>(
-    this: S,
+  difference<S extends object, Other extends object>(
+    this: Checked<ViewEvidence<S>, S>,
     other: Other & Checked<SetPairGuard<S, Other>, Other>
   ): SetCombined<S, Other, "difference">;
-  difference(other: OrderedSet<T>): OrderedSetEvidence | never {
+  difference(other: OrderedSet<T>): SetView<unknown, readonly unknown[], Direction> | never {
     this.#assertSameCompare(other);
     const root = differenceNodes(this.#root, other.#root, this.#compare);
 
@@ -941,7 +958,7 @@ export class OrderedSet<
    *
    * @returns A frozen readonly sorted array of the values.
    */
-  toArray<S extends OrderedSetEvidence>(this: S): SetValues<S>;
+  toArray<S extends object>(this: Checked<ViewEvidence<S>, S>): SetValues<S>;
   toArray(): readonly T[] {
     const values: T[] = [];
     appendTo(values, this.#root);

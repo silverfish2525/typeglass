@@ -88,8 +88,8 @@ export class LruCache<
   static from<K, V>(entries: Iterable<readonly [K, V]>, capacity: number): LruCache<K, V> {
     const cache = new LruCache<K, V>(capacity);
 
-    for (const [key, value] of entries) {
-      cache.set(key, value);
+    for (const entry of entries) {
+      cache.set(entry[0], entry[1]);
     }
 
     return cache;

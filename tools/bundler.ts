@@ -95,7 +95,7 @@ export const bundleVirtual = async (
   return {
     code,
     gzipBytes: code.length === 0 ? 0 : gzipSync(code, { level: 9 }).length,
-    minBytes: code.length,
+    minBytes: Buffer.byteLength(code, "utf-8"),
     modules,
   };
 };

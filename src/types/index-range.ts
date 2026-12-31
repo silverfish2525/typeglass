@@ -1,4 +1,4 @@
-import type { CanonicalDigits, UnsignedIntegerLess } from "./integer";
+import type { CanonicalDigits, IsPlainNumberLiteral, UnsignedIntegerLess } from "./integer";
 import type { IsUnion, Settle } from "./literal";
 
 /**
@@ -8,9 +8,11 @@ export type SingleDimension<Dimension extends number> = [Dimension] extends [nev
   ? never
   : number extends Dimension
     ? never
-    : true extends IsUnion<Dimension>
-      ? never
-      : Dimension;
+    : IsPlainNumberLiteral<Dimension> extends true
+      ? true extends IsUnion<Dimension>
+        ? never
+        : Dimension
+      : never;
 
 /**
  * The canonical decimal digits of a single literal dimension, or `never` for `number` and unions.

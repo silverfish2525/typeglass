@@ -66,8 +66,8 @@ const buildTree = <K, V>(
 ): AvlNode<K, V> | null => {
   const nodes: AvlNode<K, V>[] = [];
 
-  for (const [key, value] of entries) {
-    nodes.push(new AvlNode(key, value));
+  for (const entry of entries) {
+    nodes.push(new AvlNode(entry[0], entry[1]));
   }
 
   nodes.sort((left, right) => compare(left.key, right.key));
@@ -145,7 +145,8 @@ const fillIndex = <K, V>(node: AvlNode<K, V> | null, index: Map<K, V>): void => 
  * Keys are ordered by the supplied {@link Comparator}: the left key comes first when it compares
  * negative, zero means the keys are the same key, and a positive comparison puts the right key
  * first. The comparator must be deterministic and define a total order for the keys stored in the
- * map; inserting keys that compare inconsistently gives unspecified ordering and structure.
+ * map; inserting keys that compare inconsistently gives unspecified ordering and structure. A
+ * given function must not change the collection while it runs.
  *
  * `set`, `delete`, `rank`, and `at` run in O(log n) time. For a built-in comparator, `get` and `has`
  * search the tree until their lookup count exceeds the current size, then use a hash index in O(1)

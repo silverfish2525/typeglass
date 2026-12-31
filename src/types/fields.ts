@@ -76,12 +76,18 @@ type SourceFieldsOne<Fields> = RelaxInheritedFields<NormalizedSourceFields<Field
 /** Normalize each shape when a numeric or `__proto__` key needs it, keeping other field types untouched. */
 export type SourceFields<Fields> = Fields extends unknown ? SourceFieldsOne<Fields> : never;
 
+type HasKnownFields<Fields> = [Extract<keyof Fields, string | number>] extends [never]
+  ? false
+  : true;
+
 type FieldKeysOne<Fields extends object> =
   HasOpenStringKey<Fields> extends true
     ? PropertyKey
-    : AllReadonlyFields<Fields> extends true
-      ? keyof Fields
-      : PropertyKey;
+    : HasKnownFields<Fields> extends false
+      ? PropertyKey
+      : AllReadonlyFields<Fields> extends true
+        ? keyof Fields
+        : PropertyKey;
 
 /**
  * Finite closed keys stay literal; an open string index or a mutable field opens the set. A union of

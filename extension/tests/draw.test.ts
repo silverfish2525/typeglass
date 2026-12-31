@@ -215,6 +215,8 @@ const createDenseGraph = (): GraphVertex[] => {
   return vertices;
 };
 
+const drawWord = (word: string): string => draw({ kind: "trie", words: [word], more: 0 });
+
 describe("draw", () => {
   it("draws the stack example", () => {
     const model: StructureModel = {
@@ -380,7 +382,7 @@ describe("draw", () => {
         ],
         more: 0,
       })
-    ).toBe(["Graph:", "  a → b, c, …", "  b", "  c"].join("\n"));
+    ).toBe(["Graph:", "  a → b, c, … 1 more", "  b", "  c"].join("\n"));
   });
 
   it("draws a vertex named with an ellipsis as a real vertex", () => {
@@ -1166,7 +1168,7 @@ describe("draw", () => {
 
   it("escapes control characters and shortens quoted blank names", () => {
     expect(draw({ kind: "trie", words: ["\b\f\n\r\t\u0000\u007F\u2028"], more: 0 })).toBe(
-      ["Trie (· marks the end of a word):", "  \\b\\f\\n\\r\\t\\u0000\\u007f\\u2028·"].join("\n")
+      ["Trie (· marks the end of a word):", '  "\\b\\f\\n\\r\\t\\u0000\\u007f\\u2028"·'].join("\n")
     );
 
     const drawing = draw({ kind: "trie", words: [" ".repeat(100)], more: 0 });
@@ -1223,6 +1225,256 @@ describe("draw", () => {
         "  unconnected: alone",
       ].join("\n")
     );
+  });
+
+  it("quotes names with edge whitespace or surrounding quotes in maps", () => {
+    const plain = draw({
+      kind: "typed-map",
+      entries: [
+        { name: "a", value: "1" },
+        { name: "a ", value: "2" },
+        { name: '"a"', value: "3" },
+      ],
+      more: 0,
+    });
+
+    expect(plain.split("\n")).toStrictEqual([
+      "TypedMap:",
+      "  a       │ 1",
+      '  "a "    │ 2',
+      '  "\\"a\\"" │ 3',
+    ]);
+    expect(draw({ kind: "typed-map", entries: [{ name: "a", value: "1" }], more: 0 })).toBe(
+      ["TypedMap:", "  a │ 1"].join("\n")
+    );
+  });
+
+  it("quotes names with edge whitespace or surrounding quotes in graphs", () => {
+    expect(
+      draw({
+        kind: "graph",
+        vertices: [
+          { name: "a", targets: [] },
+          { name: "a ", targets: [] },
+          { name: '"a"', targets: [] },
+        ],
+        more: 0,
+      })
+    ).toBe(["Graph:", "  a", '  "a "', '  "\\"a\\""'].join("\n"));
+    expect(
+      draw({
+        kind: "graph",
+        vertices: [
+          { name: "a ", targets: ["b ", "b"] },
+          { name: "b", targets: [] },
+        ],
+        more: 0,
+      })
+    ).toBe(["Graph:", '  "a " → "b ", b', "  b"].join("\n"));
+
+    const picture = draw({
+      kind: "graph",
+      vertices: [
+        { name: " a", targets: ["b ", '"c"', "d "] },
+        { name: "b ", targets: ['"c"'] },
+        { name: '"c"', targets: [] },
+        { name: "d ", targets: [] },
+      ],
+      more: 0,
+    });
+
+    expect(picture).toContain('│ " a" │');
+    expect(picture).toContain('" a" → "d "');
+
+    const unconnected = draw({
+      kind: "graph",
+      vertices: [
+        { name: "a", targets: ["b"] },
+        { name: "b", targets: ["c"] },
+        { name: "c", targets: [] },
+        { name: " e", targets: [] },
+      ],
+      more: 0,
+    });
+
+    expect(unconnected).toContain('unconnected: " e"');
+  });
+
+  it("quotes names with edge whitespace or surrounding quotes in tries", () => {
+    expect(drawWord("a")).toBe(["Trie (· marks the end of a word):", "  a·"].join("\n"));
+    expect(drawWord("a ")).toBe(["Trie (· marks the end of a word):", '  "a "·'].join("\n"));
+    expect(drawWord(" a")).toBe(["Trie (· marks the end of a word):", '  " a"·'].join("\n"));
+    expect(drawWord('"a"')).toBe(["Trie (· marks the end of a word):", '  "\\"a\\""·'].join("\n"));
+  });
+
+  it("quotes names that could merge with map syntax", () => {
+    const map = draw({
+      kind: "typed-map",
+      entries: [
+        { name: "a, b", value: "1" },
+        { name: "a → b", value: "2" },
+        { name: "a\\nb", value: "3" },
+        { name: "a\nb", value: "4" },
+        { name: '"a', value: "5" },
+        { name: "'a'", value: "6" },
+        { name: "", value: "7" },
+      ],
+      more: 0,
+    });
+
+    for (const name of ["a, b", "a → b", "a\\nb", '"a', ""]) {
+      expect(map).toContain(JSON.stringify(name));
+    }
+
+    expect(map).toContain("\n  a\\nb");
+    expect(map).toContain("  'a' ");
+  });
+
+  it("quotes names that could merge with graph list syntax", () => {
+    expect(
+      draw({
+        kind: "graph",
+        vertices: [
+          { name: "a", targets: ["a, b"] },
+          { name: "a, b", targets: [] },
+        ],
+        more: 0,
+      })
+    ).toBe(["Graph:", '  a → "a, b"', '  "a, b"'].join("\n"));
+
+    expect(
+      draw({
+        kind: "graph",
+        vertices: [
+          { name: "a", targets: ["a", "b"] },
+          { name: "a", targets: [] },
+          { name: "b", targets: [] },
+        ],
+        more: 0,
+      })
+    ).toBe(["Graph:", "  a → a, b", "  a", "  b"].join("\n"));
+
+    expect(draw({ kind: "graph", vertices: [{ name: "a → b", targets: [] }], more: 0 })).toBe(
+      ["Graph:", '  "a → b"'].join("\n")
+    );
+
+    expect(
+      draw({
+        kind: "graph",
+        vertices: [
+          { name: "a\\nb", targets: ["a\nb"] },
+          { name: "a\nb", targets: [] },
+        ],
+        more: 0,
+      })
+    ).toBe(["Graph:", `  ${JSON.stringify("a\\nb")} → a\\nb`, "  a\\nb"].join("\n"));
+  });
+
+  it("quotes names that could merge with graph picture syntax", () => {
+    const picture = draw({
+      kind: "graph",
+      vertices: [
+        { name: "a, b", targets: ["c → d"] },
+        { name: "c → d", targets: ["e\\nf"] },
+        { name: "e\\nf", targets: [] },
+      ],
+      more: 0,
+    });
+
+    expect(picture).toContain(`│ ${JSON.stringify("a, b")} │`);
+    expect(picture).toContain(JSON.stringify("c → d"));
+    expect(picture).toContain(JSON.stringify("e\\nf"));
+  });
+
+  it("quotes names that could merge with also edges", () => {
+    const also = draw({
+      kind: "graph",
+      vertices: [
+        { name: "a", targets: ["b", "d, e", "f\\ng", "h → i"] },
+        { name: "b", targets: ["c"] },
+        { name: "c", targets: [] },
+        { name: "d, e", targets: [] },
+        { name: "f\\ng", targets: [] },
+        { name: "h → i", targets: [] },
+      ],
+      more: 0,
+    });
+
+    expect(also).toContain(`a → ${JSON.stringify("d, e")}`);
+    expect(also).toContain(`a → ${JSON.stringify("f\\ng")}`);
+    expect(also).toContain(`a → ${JSON.stringify("h → i")}`);
+  });
+
+  it("quotes names that could merge with unconnected vertices", () => {
+    const unconnected = draw({
+      kind: "graph",
+      vertices: [
+        { name: "x", targets: ["y"] },
+        { name: "y", targets: ["z"] },
+        { name: "z", targets: [] },
+        { name: "a, b", targets: [] },
+        { name: "c → d", targets: [] },
+        { name: "e\\nf", targets: [] },
+      ],
+      more: 0,
+    });
+
+    expect(unconnected).toContain(
+      `unconnected: ${JSON.stringify("a, b")}, ${JSON.stringify("c → d")}, ${JSON.stringify("e\\nf")}`
+    );
+  });
+
+  it("quotes names that could merge with trie syntax", () => {
+    for (const name of ["a, b", "a → b", "a\\nb", '"a']) {
+      expect(drawWord(name)).toBe(
+        ["Trie (· marks the end of a word):", `  ${JSON.stringify(name)}·`].join("\n")
+      );
+    }
+
+    expect(drawWord("a\nb")).toBe(["Trie (· marks the end of a word):", "  a\\nb·"].join("\n"));
+    expect(drawWord("'a'")).toBe(["Trie (· marks the end of a word):", "  'a'·"].join("\n"));
+  });
+
+  it("shows unknown content and open maps and graphs", () => {
+    expect(draw({ kind: "typed-map", keyType: "unknown", itemType: "unknown" })).toBe(
+      "TypedMap, holds unknown under unknown keys:"
+    );
+    expect(
+      draw({
+        kind: "typed-map",
+        entries: [{ name: "name", value: "string" }],
+        more: 0,
+        maybeMore: true,
+      })
+    ).toBe(["TypedMap:", "  name │ string", "  … maybe more"].join("\n"));
+    expect(draw({ kind: "typed-map", entries: [], more: 0 })).toBe("TypedMap, empty:");
+    expect(draw({ kind: "graph", itemType: "unknown" })).toBe("Graph, holds unknown:");
+    expect(
+      draw({
+        kind: "graph",
+        vertices: [
+          { name: "home", targets: null },
+          { name: "shop", targets: null },
+        ],
+        more: 0,
+        maybeMore: true,
+      })
+    ).toBe(["Graph:", "  home → ?", "  shop → ?", "  … maybe more"].join("\n"));
+  });
+
+  it("uses the list form for repeated edges and loops", () => {
+    const repeated = draw({
+      kind: "graph",
+      vertices: [
+        { name: "a", targets: ["b", "b"] },
+        { name: "b", targets: ["a", "a", "c"] },
+        { name: "c", targets: ["c", "c"] },
+      ],
+      more: 0,
+    });
+
+    expect(repeated).toBe(["Graph:", "  a → b, b", "  b → a, a, c", "  c → c, c"].join("\n"));
+    expect(repeated).not.toContain("┌");
   });
 
   it("renders every vertex and edge exactly once in 500 random graphs", () => {

@@ -17,19 +17,31 @@ type HasWord<Words extends string, Known extends string, Query extends string> =
     ? true
     : boolean;
 
-/** A branded prefix is some string we cannot spell, so it can match every word. */
-type Matches<W extends string, P extends string> = W extends string
-  ? IsOpenKey<W> extends true
-    ? W
-    : W extends `${P}${string}`
+/** The fixed text at the start of a pattern, or empty when a placeholder comes first. */
+type FixedPrefix<P extends string, Out extends string = ""> = P extends `${infer Head}${infer Tail}`
+  ? IsOpenKey<Head> extends true
+    ? Out
+    : FixedPrefix<Tail, `${Out}${Head}`>
+  : Out;
+
+/** A failed match proves absence only for a closed prefix or text the fixed pattern prefix excludes. */
+type MatchesOne<W extends string, P extends string> = W extends `${P}${string}`
+  ? W
+  : IsOpenKey<P> extends true
+    ? W extends `${FixedPrefix<P>}${string}`
       ? W
-      : P extends `${infer Head}${infer Tail}`
-        ? `${Head}${Tail}` extends P
-          ? never
-          : W
-        : IsOpenKey<P> extends true
-          ? W
-          : never
+      : never
+    : never;
+
+/** A branded prefix is some string we cannot spell, so it can match every word. */
+type Matches<W extends string, P extends string> = W extends unknown
+  ? P extends unknown
+    ? W extends string
+      ? IsOpenKey<W> extends true
+        ? W
+        : MatchesOne<W, P>
+      : never
+    : never
   : never;
 
 type IsCertain<S extends string> = true extends IsUnion<S> | IsOpenKey<S> ? false : true;

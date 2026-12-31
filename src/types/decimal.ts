@@ -1,4 +1,4 @@
-import type { Digit, UnsignedIntegerLess } from "./integer";
+import type { Digit, IsPlainNumberLiteral, UnsignedIntegerLess } from "./integer";
 import type { IsUnion } from "./literal";
 
 declare const arithmeticWidened: unique symbol;
@@ -109,13 +109,14 @@ type Negative<N extends number> = `${N}` extends `-${string}` ? true : false;
 
 type Safe<S extends string> = UnsignedIntegerLess<S, "9007199254740992">;
 
-type Exact<N extends number> = number extends N
-  ? false
-  : true extends IsUnion<N>
-    ? false
-    : `${N}` extends `${bigint}`
-      ? Safe<Abs<N>>
-      : false;
+type Exact<N extends number> =
+  IsPlainNumberLiteral<N> extends true
+    ? true extends IsUnion<N>
+      ? false
+      : `${N}` extends `${bigint}`
+        ? Safe<Abs<N>>
+        : false
+    : false;
 
 type Encode<S extends string, Neg extends boolean> = S extends "0"
   ? 0
@@ -166,4 +167,10 @@ type Increment<S extends string, Digits extends string = ""> = S extends `9${inf
     : `1${Digits}`;
 
 export type NextIndex<N extends number> =
-  Increment<Reverse<`${N}`>> extends `${infer Next extends number}` ? Next : never;
+  IsPlainNumberLiteral<N> extends true
+    ? true extends IsUnion<N>
+      ? number
+      : Increment<Reverse<`${N}`>> extends `${infer Next extends number}`
+        ? Next
+        : never
+    : number;

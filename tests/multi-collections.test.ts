@@ -28,6 +28,28 @@ const record = (failures: string[], condition: boolean, message: string): void =
   }
 };
 
+const countingComparator = <T>(
+  compare: Comparator<T>
+): {
+  readonly compare: Comparator<T>;
+  readonly calls: () => number;
+  readonly reset: () => void;
+} => {
+  let calls = 0;
+
+  return {
+    compare: (left, right) => {
+      calls += 1;
+
+      return compare(left, right);
+    },
+    calls: () => calls,
+    reset: () => {
+      calls = 0;
+    },
+  };
+};
+
 const sameValues = <T>(left: readonly T[], right: readonly T[]): boolean =>
   left.length === right.length &&
   left.every((value, index) => Object.is(value, read(right, index)));
@@ -1093,6 +1115,48 @@ describe("mutable multiset", () => {
   it("matches sorting each window for the sliding-window median", () => {
     expect(checkSlidingMedian()).toStrictEqual([]);
   });
+
+  it("uses O(k log n) comparisons for deleteAll and O(log n + k) for range", () => {
+    for (const size of [128, 1024, 8192] as const) {
+      const counter = countingComparator(compareNumbers);
+      const set = new MutableMultiSet<number>(counter.compare);
+
+      for (let index = 0; index < size; index += 1) {
+        set.add(1);
+      }
+
+      counter.reset();
+
+      expect(set.deleteAll(1)).toBe(size);
+
+      const removedCalls = counter.calls();
+
+      expect(removedCalls).toBeGreaterThan(size * 4);
+      expect(removedCalls).toBeLessThanOrEqual(size * (2 * Math.ceil(Math.log2(size)) + 4));
+
+      for (let index = 0; index < size; index += 1) {
+        set.add(1);
+      }
+
+      counter.reset();
+
+      expect(set.deleteAll(2)).toBe(0);
+
+      const missingCalls = counter.calls();
+
+      expect(missingCalls).toBeGreaterThan(0);
+      expect(missingCalls).toBeLessThanOrEqual(2 * Math.ceil(Math.log2(size + 1)));
+
+      counter.reset();
+
+      expect([...set.range(1, 2)]).toHaveLength(size);
+
+      const rangeCalls = counter.calls();
+
+      expect(rangeCalls).toBeGreaterThanOrEqual(size);
+      expect(rangeCalls).toBeLessThanOrEqual(size + 2 * Math.ceil(Math.log2(size + 1)) + 2);
+    }
+  });
 });
 
 describe("mutable multimap", () => {
@@ -1126,5 +1190,47 @@ describe("mutable multimap", () => {
 
   it("matches a sorted-array model across random operations", () => {
     expect(checkMultiMapModel()).toStrictEqual([]);
+  });
+
+  it("uses O(n) keys comparisons and O(k log n) comparisons for deleteAll", () => {
+    for (const size of [128, 1024, 8192] as const) {
+      const counter = countingComparator(compareNumbers);
+      const map = new MutableMultiMap<number, number>(counter.compare);
+
+      for (let index = 0; index < size; index += 1) {
+        map.add(1, index);
+      }
+
+      counter.reset();
+
+      expect([...map.keys()]).toStrictEqual([1]);
+
+      const keysCalls = counter.calls();
+
+      expect(keysCalls).toBeGreaterThanOrEqual(size - 1);
+      expect(keysCalls).toBeLessThanOrEqual(size);
+
+      counter.reset();
+
+      expect(map.deleteAll(1)).toBe(size);
+
+      const removedCalls = counter.calls();
+
+      expect(removedCalls).toBeGreaterThan(size * 4);
+      expect(removedCalls).toBeLessThanOrEqual(size * (2 * Math.ceil(Math.log2(size)) + 4));
+
+      for (let index = 0; index < size; index += 1) {
+        map.add(1, index);
+      }
+
+      counter.reset();
+
+      expect(map.deleteAll(2)).toBe(0);
+
+      const missingCalls = counter.calls();
+
+      expect(missingCalls).toBeGreaterThan(0);
+      expect(missingCalls).toBeLessThanOrEqual(2 * Math.ceil(Math.log2(size + 1)));
+    }
   });
 });

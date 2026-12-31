@@ -1,5 +1,13 @@
 import { read } from "../internal/array";
-import type { IsOpenKey, IsUnion, IsUntyped, Meet, Writes } from "../types/literal";
+import type {
+  Checked,
+  IsOpenKey,
+  IsUnion,
+  IsUntyped,
+  Meet,
+  ViewEvidence,
+  Writes,
+} from "../types/literal";
 
 /**
  * Keep a value only when its type names exactly one value. A wide type, a union, an object type or a
@@ -33,15 +41,16 @@ type FindResult<Element, Known extends Element, Query> =
 
 const token: unique symbol = Symbol("DisjointSet");
 
-interface DisjointSetEvidence {
-  readonly "~evidence"?: readonly [unknown, (known: never) => void];
+/** Evidence shared by every set and any view that keeps its evidence. */
+interface DisjointSetView<T, Known extends T> {
+  readonly "~evidence"?: readonly [T, (known: Known) => void];
 }
 
 /** What every possible set accepts. */
-type SetItem<S> = Meet<S extends DisjointSet<infer T, infer _Known> ? [T] : never>;
+type SetItem<S> = Meet<S extends DisjointSetView<infer T, infer _Known> ? [T] : never>;
 
 type SetFind<S, Query> =
-  S extends DisjointSet<infer T, infer Known> ? FindResult<T, Known, Query & T> : never;
+  S extends DisjointSetView<infer T, infer Known> ? FindResult<T, Known, Query & T> : never;
 
 /**
  * A mutable union-find over elements identified by SameValueZero equality, like `Map`.
@@ -119,8 +128,8 @@ export class DisjointSet<in out T, Known extends T = never> implements Iterable<
   }
 
   /** Return the group representative, typed without undefined for a known element. */
-  find<S extends DisjointSetEvidence, const Query extends SetItem<S>>(
-    this: S,
+  find<S extends object, const Query extends SetItem<S>>(
+    this: Checked<ViewEvidence<S>, S>,
     value: Query
   ): SetFind<S, Query>;
   find(value: T): T | undefined {

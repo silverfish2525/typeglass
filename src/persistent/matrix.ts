@@ -4,7 +4,7 @@ import type {
   SingleDimension,
   StaticDimensionDigits,
 } from "../types/index-range";
-import type { UnsignedIntegerLess } from "../types/integer";
+import type { IsPlainNumberLiteral, UnsignedIntegerLess } from "../types/integer";
 import type { Checked, IsUnion, IsUntyped, Settle } from "../types/literal";
 import type {
   AddMatrixData,
@@ -168,13 +168,15 @@ type DefinitelyOutOfBounds<Size extends number, Index extends number> = [
 type InvalidDimension<N extends number> = N extends number
   ? number extends N
     ? false
-    : DefinitelyInvalidIndex<N> extends true
-      ? true
-      : `${N}` extends `${string}e${string}`
+    : IsPlainNumberLiteral<N> extends true
+      ? DefinitelyInvalidIndex<N> extends true
         ? true
-        : [StaticDimensionDigits<N>] extends [never]
-          ? false
-          : UnsignedIntegerLess<"9007199254740991", StaticDimensionDigits<N>>
+        : `${N}` extends `${string}e${string}`
+          ? true
+          : [StaticDimensionDigits<N>] extends [never]
+            ? false
+            : UnsignedIntegerLess<"9007199254740991", StaticDimensionDigits<N>>
+      : false
   : never;
 
 type ValidDimension<N extends number> =
@@ -192,13 +194,13 @@ type ValidIndex<Size extends number, Index extends number> =
           : never;
 
 type KnownIndex<Size extends number, Index extends number> = Index extends number
-  ? number extends Index
-    ? false
-    : [StaticDimensionDigits<Size>] extends [never]
+  ? IsPlainNumberLiteral<Index> extends true
+    ? [StaticDimensionDigits<Size>] extends [never]
       ? false
       : [StaticDimensionDigits<Index>] extends [never]
         ? false
         : UnsignedIntegerLess<StaticDimensionDigits<Index>, StaticDimensionDigits<Size>>
+    : false
   : never;
 
 type AllKnown<Size extends number, Index extends number> = [Index] extends [never]
@@ -431,7 +433,8 @@ export class Matrix<
       return new Matrix(matrixToken, 0, 0, new Float64Array(0));
     }
 
-    const [firstRow] = rows;
+    // oxlint-disable-next-line eslint/prefer-destructuring -- Reading row zero by position avoids the outer array's iterator.
+    const firstRow = rows[0];
 
     if (!isNumberRow(firstRow)) {
       throw new TypeError("Matrix row 0 must be an array.");
@@ -439,7 +442,7 @@ export class Matrix<
 
     const colCount = firstRow.length;
 
-    for (let rowIndex = 1; rowIndex < rowCount; rowIndex += 1) {
+    for (let rowIndex = 0; rowIndex < rowCount; rowIndex += 1) {
       const row = rows[rowIndex];
 
       if (!isNumberRow(row)) {

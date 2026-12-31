@@ -359,7 +359,7 @@ export declare class Bits<out W extends Word = Word> implements Iterable<BitInde
 ## bloom-filter
 
 ```ts
-import { CanonicalDigits, UnsignedIntegerLess } from "./types/integer.js";
+import { CanonicalDigits, IsPlainNumberLiteral, UnsignedIntegerLess } from "./types/integer.js";
 import { Checked, IsUnion, IsUntyped } from "./types/literal.js";
 interface BloomOptions {
   readonly capacity: number;
@@ -372,15 +372,17 @@ type BadCapacity<N extends number> =
       ? false
       : true extends IsUnion<N>
         ? false
-        : `${N}` extends `-${string}` | `${string}.${string}` | `${string}e${string}`
-          ? true
-          : [CanonicalDigits<`${N}`>] extends [never]
+        : IsPlainNumberLiteral<N> extends true
+          ? `${N}` extends `-${string}` | `${string}.${string}` | `${string}e${string}`
             ? true
-            : true extends UnsignedIntegerLess<`${N}`, "1">
+            : [CanonicalDigits<`${N}`>] extends [never]
               ? true
-              : true extends UnsignedIntegerLess<"9007199254740991", `${N}`>
+              : true extends UnsignedIntegerLess<`${N}`, "1">
                 ? true
-                : false;
+                : true extends UnsignedIntegerLess<"9007199254740991", `${N}`>
+                  ? true
+                  : false
+          : false;
 type BadErrorRate<R extends number> =
   IsUntyped<R> extends true
     ? false
@@ -388,11 +390,13 @@ type BadErrorRate<R extends number> =
       ? false
       : true extends IsUnion<R>
         ? false
-        : `${R}` extends `-${string}` | "0"
-          ? true
-          : `${R}` extends `0.${string}` | `${string}e-${string}`
-            ? false
-            : true;
+        : IsPlainNumberLiteral<R> extends true
+          ? `${R}` extends `-${string}` | "0"
+            ? true
+            : `${R}` extends `0.${string}` | `${string}e-${string}`
+              ? false
+              : true
+          : false;
 type CapacityProblem<Options extends BloomOptions> =
   IsUntyped<Options> extends true
     ? never
@@ -624,7 +628,15 @@ export declare class Dictionary<
 ## disjoint-set
 
 ```ts
-import { IsOpenKey, IsUnion, IsUntyped, Meet, Writes } from "./types/literal.js";
+import {
+  Checked,
+  IsOpenKey,
+  IsUnion,
+  IsUntyped,
+  Meet,
+  ViewEvidence,
+  Writes,
+} from "./types/literal.js";
 /**
  * Keep a value only when its type names exactly one value. A wide type, a union, an object type or a
  * branded string can stand for several, so none of them proves that a given value is present.
@@ -653,13 +665,14 @@ type FindResult<Element, Known extends Element, Query> =
       ? Element
       : Element | undefined;
 declare const token: unique symbol;
-interface DisjointSetEvidence {
-  readonly "~evidence"?: readonly [unknown, (known: never) => void];
+/** Evidence shared by every set and any view that keeps its evidence. */
+interface DisjointSetView<T, Known extends T> {
+  readonly "~evidence"?: readonly [T, (known: Known) => void];
 }
 /** What every possible set accepts. */
-type SetItem<S> = Meet<S extends DisjointSet<infer T, infer _Known> ? [T] : never>;
+type SetItem<S> = Meet<S extends DisjointSetView<infer T, infer _Known> ? [T] : never>;
 type SetFind<S, Query> =
-  S extends DisjointSet<infer T, infer Known> ? FindResult<T, Known, Query & T> : never;
+  S extends DisjointSetView<infer T, infer Known> ? FindResult<T, Known, Query & T> : never;
 /**
  * A mutable union-find over elements identified by SameValueZero equality, like `Map`.
  *
@@ -701,8 +714,8 @@ export declare class DisjointSet<in out T, Known extends T = never> implements I
    */
   has(value: T): boolean;
   /** Return the group representative, typed without undefined for a known element. */
-  find<S extends DisjointSetEvidence, const Query extends SetItem<S>>(
-    this: S,
+  find<S extends object, const Query extends SetItem<S>>(
+    this: Checked<ViewEvidence<S>, S>,
     value: Query
   ): SetFind<S, Query>;
   /**
@@ -1269,7 +1282,7 @@ export { type DistanceTable, type ReachabilityOf, type WeightOf, allDistances };
 
 ```ts
 import { Comparator, Direction, NaturalComparator } from "./comparator2.js";
-import { Checked, Meet, Widen } from "./types/literal.js";
+import { Checked, Meet, ViewEvidence, Widen } from "./types/literal.js";
 import { BuiltInOrder, IsKnownDirection, PossibleOrder, Run, Scalar } from "./types/order.js";
 interface Branch<T> {
   readonly value: T;
@@ -1329,39 +1342,52 @@ type FromSorted<T, Items extends readonly unknown[], D extends Direction> =
     : BuiltInOrder<Extract<Items, Run>, D> extends infer Sorted extends readonly T[]
       ? Heap<T, HasItems<Items>, Sorted, D>
       : Heap<T>;
+/** Evidence shared by every heap and any view that keeps its evidence. */
+interface HeapView<
+  T,
+  NonEmpty extends boolean,
+  Values extends readonly T[],
+  Order extends Direction,
+> {
+  readonly "~evidence"?: readonly [T, NonEmpty, Values, Order];
+}
 /** What every possible heap accepts. An argument for one of several heaps must fit them all. */
-type HeapItem<S> = Meet<S extends Heap<infer T, infer _N, infer _V, infer _O> ? [T] : never>;
+type HeapItem<S> = Meet<S extends HeapView<infer T, infer _N, infer _V, infer _O> ? [T] : never>;
 type HeapFilledFlags<S> =
   S extends Heap<infer _T, infer _N, infer _V, infer _O>
     ? [S] extends [Heap<infer _T2, true, infer _V2, infer _O2>]
       ? true
       : false
-    : false;
-type HeapFilled<S, Message extends string> = false extends HeapFilledFlags<S> ? Message : never;
-/** Structural evidence shared by every heap, for overload implementation signatures. */
-interface HeapEvidence {
-  readonly "~evidence"?: readonly [readonly unknown[], Direction];
-}
+    : S extends HeapView<infer _T, infer N, infer _V, infer _O>
+      ? N extends true
+        ? true
+        : false
+      : false;
+type HeapFilled<S, Message extends string> = [ViewEvidence<S>] extends [never]
+  ? false extends HeapFilledFlags<S>
+    ? Message
+    : never
+  : ViewEvidence<S>;
 type HeapPush<S, Value> =
-  S extends Heap<infer T, infer _N, infer V, infer O>
+  S extends HeapView<infer T, infer _N, infer V, infer O>
     ? V extends readonly T[]
       ? Heap<T, true, Pushed<T, V, Value & T, O>, O>
       : never
     : never;
 type HeapPeek<S> =
-  S extends Heap<infer T, infer _N, infer V, infer _O>
+  S extends HeapView<infer T, infer _N, infer V, infer _O>
     ? V extends readonly T[]
       ? Minimum<T, V>
       : never
     : never;
 type HeapPop<S> =
-  S extends Heap<infer T, infer _N, infer V, infer O>
+  S extends HeapView<infer T, infer _N, infer V, infer O>
     ? V extends readonly T[]
       ? Popped<T, V, O>
       : never
     : never;
 type HeapNarrowed<S> =
-  S extends Heap<infer T, infer N, infer V, infer O>
+  S extends HeapView<infer T, infer N, infer V, infer O>
     ? V extends readonly T[]
       ? N extends false
         ? never
@@ -1382,7 +1408,7 @@ export declare class Heap<
   Order extends Direction = Direction,
 > {
   #private;
-  readonly "~evidence"?: readonly [Values, Order];
+  readonly "~evidence"?: readonly [T, NonEmpty, Values, Order];
   constructor(
     key: typeof construct,
     root: Branch<T> | null,
@@ -1420,14 +1446,14 @@ export declare class Heap<
   get nonEmpty(): NonEmpty;
   /** Narrow a dynamically built heap before direct access. */
   isNonEmpty(): this is Heap<T, true, Values, Order>;
-  isNonEmpty<S extends HeapEvidence>(this: S): this is HeapNarrowed<S>;
+  isNonEmpty<S extends object>(this: Checked<ViewEvidence<S>, S>): this is HeapNarrowed<S>;
   /** Insert in O(log n), preserving the original heap. */
-  push<S extends HeapEvidence, const Value extends HeapItem<S>>(
-    this: S,
+  push<S extends object, const Value extends HeapItem<S>>(
+    this: Checked<ViewEvidence<S>, S>,
     value: Value
   ): HeapPush<S, Value>;
   /** Read the minimum in O(1) after establishing non-emptiness. */
-  peek<S extends HeapEvidence>(
+  peek<S extends object>(
     this: Checked<HeapFilled<S, "This heap may be empty. Check isNonEmpty() or use tryPeek().">, S>
   ): HeapPeek<S>;
   /** Read the minimum without requiring a non-empty heap. */
@@ -1437,7 +1463,7 @@ export declare class Heap<
       ? undefined
       : T | undefined;
   /** Remove the minimum in O(log n), sharing untouched subtrees. */
-  pop<S extends HeapEvidence>(
+  pop<S extends object>(
     this: Checked<HeapFilled<S, "This heap may be empty. Check isNonEmpty() or use tryPop().">, S>
   ): HeapPop<S>;
   tryPop(): NonEmpty extends true
@@ -1459,7 +1485,8 @@ import { Widen, Writes } from "./types/literal.js";
  * Keys are unique under SameValueZero equality, like Map. Each key owns one priority in a reusable
  * slot, so updating or removing a key costs O(log n) without stale entries. Sifting moves only
  * slot numbers, not keys or priorities. Every operation calls the comparator before any mutation,
- * so a throw leaves an existing heap unchanged. Iteration order is unspecified.
+ * so a throw leaves an existing heap unchanged. Iteration order is unspecified. A given function
+ * must not change the collection while it runs.
  */
 export declare class IndexedHeap<in out K, in out P> implements Iterable<readonly [K, P]> {
   #private;
@@ -1601,9 +1628,11 @@ type ValidLengths<Entries extends readonly Entry[]> =
 type PlainPoint<Point extends readonly number[]> =
   IsUntyped<Point> extends true
     ? readonly number[]
-    : number extends Point["length"]
+    : true extends IsMutableInput<Point>
       ? readonly number[]
-      : { readonly [Index in keyof Point]: number };
+      : number extends Point["length"]
+        ? readonly number[]
+        : { readonly [Index in keyof Point]: number };
 type PointOf<Entries extends readonly Entry[]> =
   IsUntyped<Entries> extends true
     ? readonly number[]
@@ -1691,7 +1720,8 @@ declare const lazyTreeToken: unique symbol;
  * @typeParam U - Pending update type. Invariant because newer updates compose with older ones.
  * @typeParam N - Item count, literal for fixed readonly tuples and `number` otherwise.
  *
- * If one of the given functions throws, the content is unspecified, so build a new tree.
+ * If one of the given functions throws, the content is unspecified, so build a new tree. A given
+ * function must not change the collection while it runs.
  */
 export declare class LazySegmentTree<in out T, in out U, out N extends number = number> {
   #private;
@@ -2319,7 +2349,7 @@ import {
   SingleDimension,
   StaticDimensionDigits,
 } from "../types/index-range.js";
-import { UnsignedIntegerLess } from "../types/integer.js";
+import { IsPlainNumberLiteral, UnsignedIntegerLess } from "../types/integer.js";
 import { Checked, IsUnion, IsUntyped, Settle } from "../types/literal.js";
 import { AddMatrixData, MatrixCell, MultiplyMatrixData, Transposed } from "../types/matrix-cell.js";
 /**
@@ -2462,13 +2492,15 @@ type DefinitelyOutOfBounds<Size extends number, Index extends number> = [
 type InvalidDimension<N extends number> = N extends number
   ? number extends N
     ? false
-    : DefinitelyInvalidIndex<N> extends true
-      ? true
-      : `${N}` extends `${string}e${string}`
+    : IsPlainNumberLiteral<N> extends true
+      ? DefinitelyInvalidIndex<N> extends true
         ? true
-        : [StaticDimensionDigits<N>] extends [never]
-          ? false
-          : UnsignedIntegerLess<"9007199254740991", StaticDimensionDigits<N>>
+        : `${N}` extends `${string}e${string}`
+          ? true
+          : [StaticDimensionDigits<N>] extends [never]
+            ? false
+            : UnsignedIntegerLess<"9007199254740991", StaticDimensionDigits<N>>
+      : false
   : never;
 type ValidDimension<N extends number> =
   true extends InvalidDimension<N> ? "Matrix dimensions must be nonnegative safe integers" : never;
@@ -2483,13 +2515,13 @@ type ValidIndex<Size extends number, Index extends number> =
           ? "Matrix index is not provably inside its axis. Check hasRow/hasCol or use tryGet()."
           : never;
 type KnownIndex<Size extends number, Index extends number> = Index extends number
-  ? number extends Index
-    ? false
-    : [StaticDimensionDigits<Size>] extends [never]
+  ? IsPlainNumberLiteral<Index> extends true
+    ? [StaticDimensionDigits<Size>] extends [never]
       ? false
       : [StaticDimensionDigits<Index>] extends [never]
         ? false
         : UnsignedIntegerLess<StaticDimensionDigits<Index>, StaticDimensionDigits<Size>>
+    : false
   : never;
 type AllKnown<Size extends number, Index extends number> = [Index] extends [never]
   ? false
@@ -2870,7 +2902,8 @@ import { Writes } from "./types/literal.js";
  *
  * The comparator receives two items and returns a negative number when the left item should
  * come out first, zero when they are equivalent, and a positive number otherwise. The smallest
- * item under that order sits at the root, making `peek` O(1) and `push`/`pop` O(log n).
+ * item under that order sits at the root, making `peek` O(1) and `push`/`pop` O(log n). A given
+ * function must not change the collection while it runs.
  */
 export declare class MutableHeap<in out T> implements Iterable<T> {
   #private;
@@ -2948,7 +2981,8 @@ import { Writes } from "./types/literal.js";
  * always form the shortest representation: touching ranges with values equal by `Object.is` are
  * joined. `get`, `has`, and `entryAt` run in O(log n) time. `set` and `delete` touch `k` stored
  * ranges and run in O((k + 1) log n) time. Iteration is lazy and follows ascending range order.
- * Mutating the map during iteration gives unspecified results.
+ * Mutating the map during iteration gives unspecified results. A given function must not change
+ * the collection while it runs.
  *
  * @typeParam K - Key type. Invariant because keys are both accepted and yielded.
  * @typeParam V - Value type. Invariant because values are both accepted and yielded.
@@ -3072,10 +3106,14 @@ import { Writes } from "./types/literal.js";
  * A mutable sorted multimap that keeps multiple values per key in insertion order.
  *
  * Keys are ordered by the supplied {@link Comparator}, and repeated entries for one key are
- * ordered by an increasing internal id. `add`, `has`, `count`, `getAll`, `first`, `delete`,
- * `deleteAll`, and `keys` run in O(log n) time, or O(log n + k) for `k` entries returned or
- * removed. `clear` and `size` are O(1). Iteration yields readonly `[key, value]` pairs sorted by
- * key and then insertion order. Mutating the map during iteration invalidates the iterator.
+ * ordered by an increasing internal id. The comparator must be deterministic and define a total
+ * order. A given function must not change the collection while it runs. `add`, `has`, `count`, and `first` run in
+ * O(log n) time. `getAll` runs in O(log n + k) time for `k` values, `delete` in O(log n + k) time
+ * for `k` entries for a key, and `deleteAll` in O(log n + k log n) time for `k` removed entries
+ * (an unsuccessful `deleteAll` still takes O(log n) time). `keys` and iteration run in O(n) time
+ * and O(h) space for tree height `h`. `clear` and `size` are O(1). Iteration yields readonly
+ * `[key, value]` pairs sorted by key and then insertion order. Mutating the map during iteration
+ * invalidates the iterator.
  *
  * @typeParam K - Key type. Invariant because keys are both accepted and yielded by the map.
  * @typeParam V - Value type. Invariant because values are both accepted and yielded by the map.
@@ -3205,11 +3243,15 @@ import { Writes } from "./types/literal.js";
  * A mutable sorted multiset that keeps duplicate values in insertion order.
  *
  * Values are ordered by the supplied {@link Comparator}, and equal values are kept once per
- * insertion, ordered by an increasing internal id. `add`, `has`, `count`, `delete`, `deleteAll`,
- * `at`, `rank`, `first`, `last`, `lowerBound`, `upperBound`, `floor`, and `lower` run in O(log n)
- * time. `clear` runs in O(1) time, and `size` is O(1). Iteration is lazy and yields values in
- * ascending comparator order, with equal values in insertion order. Mutating the set during
- * iteration invalidates the iterator.
+ * insertion, ordered by an increasing internal id. The comparator must be deterministic and define
+ * a total order. A given function must not change the collection while it runs. `add`, `has`,
+ * `count`, `delete`, `at`,
+ * `rank`, `first`, `last`, `lowerBound`, `upperBound`, `floor`, and `lower` run in O(log n) time.
+ * `deleteAll` runs in O(log n + k log n) time for `k` removed values (an unsuccessful `deleteAll`
+ * still takes O(log n) time), and `range` runs in O(log n + k) time for `k` yielded values.
+ * `clear` runs in O(1) time, and `size` is O(1). Iteration is lazy and yields values in ascending
+ * comparator order, with equal values in insertion order, in O(n) time and O(h) space for tree
+ * height `h`. Mutating the set during iteration invalidates the iterator.
  *
  * @typeParam T - Member type. Invariant because members are both accepted and yielded by the set.
  */
@@ -3384,7 +3426,8 @@ import { Writes } from "./types/literal.js";
  * Keys are ordered by the supplied {@link Comparator}: the left key comes first when it compares
  * negative, zero means the keys are the same key, and a positive comparison puts the right key
  * first. The comparator must be deterministic and define a total order for the keys stored in the
- * map; inserting keys that compare inconsistently gives unspecified ordering and structure.
+ * map; inserting keys that compare inconsistently gives unspecified ordering and structure. A
+ * given function must not change the collection while it runs.
  *
  * `set`, `delete`, `rank`, and `at` run in O(log n) time. For a built-in comparator, `get` and `has`
  * search the tree until their lookup count exceeds the current size, then use a hash index in O(1)
@@ -3629,7 +3672,7 @@ import { Writes } from "./types/literal.js";
  * value first, zero means the values are the same member, and a positive comparison places the
  * right value first. The comparator must be deterministic and define a total order for the values
  * stored in the set; inserting values that compare inconsistently gives unspecified ordering and
- * structure.
+ * structure. A given function must not change the collection while it runs.
  *
  * Point operations (`add`, `delete`, `rank`, `at`) run in O(log n) time. For a built-in comparator,
  * `has` uses the underlying map's hash index in O(1) time once lookups exceed the set size; the
@@ -4270,7 +4313,7 @@ export declare const maximumMatching: <
 ```ts
 import { Comparator, Direction, NaturalComparator } from "./comparator2.js";
 import { At } from "./internal/sequence.js";
-import { Checked, Meet, Primitive, Rejected, Widen } from "./types/literal.js";
+import { Checked, Meet, Primitive, Rejected, ViewEvidence, Widen } from "./types/literal.js";
 import { DistinctOrder, Scalar } from "./types/order.js";
 import { AddValue, CombinedValues, DeleteValue, HasValue } from "./types/set-algebra.js";
 interface Branch<T> {
@@ -4294,45 +4337,53 @@ type SortedValues<
     ? readonly (Items[number] & T)[]
     : DistinctOrder<Items, T, D>
   : readonly T[];
+/** Evidence shared by every ordered set and any view that keeps its evidence. */
+interface SetView<T, Values extends readonly T[], Order extends Direction> {
+  readonly "~evidence"?: readonly [T, Values, Order];
+}
 /** What every possible set accepts. An argument for one of several sets must fit them all. */
-type SetItem<S> = Meet<S extends OrderedSet<infer T, infer _V, infer _D> ? [T] : never>;
+type SetItem<S> = Meet<S extends SetView<infer T, infer _V, infer _D> ? [T] : never>;
+/** An item of the active set. A result distributes over a union of possible receivers. */
+type SetResult<S> = S extends SetView<infer T, infer _V, infer _D> ? T : never;
 type SetValues<S> =
-  S extends OrderedSet<infer T, infer V, infer _D> ? (V extends readonly T[] ? V : never) : never;
+  S extends SetView<infer T, infer V, infer _D> ? (V extends readonly T[] ? V : never) : never;
 type SetAt<S, I extends number> =
-  S extends OrderedSet<infer T, infer V, infer _D>
+  S extends SetView<infer T, infer V, infer _D>
     ? V extends readonly T[]
       ? At<V, I>
       : never
     : never;
 type SetHas<S, Query> =
-  S extends OrderedSet<infer T, infer V, infer D>
+  S extends SetView<infer T, infer V, infer D>
     ? V extends readonly T[]
       ? HasValue<V, Query, D>
       : never
     : never;
 type SetAdd<S, Value> =
-  S extends OrderedSet<infer T, infer V, infer D>
+  S extends SetView<infer T, infer V, infer D>
     ? V extends readonly T[]
       ? OrderedSet<T, AddValue<T, V, Value & T, D>, D>
       : never
     : never;
 type SetDelete<S, Value> =
-  S extends OrderedSet<infer T, infer V, infer D>
+  S extends SetView<infer T, infer V, infer D>
     ? V extends readonly T[]
       ? OrderedSet<T, DeleteValue<T, V, Value & T, D>, D>
       : never
     : never;
 type SetPairGuard<S, Other> =
-  S extends OrderedSet<infer T, infer _V, infer D>
-    ? Other extends OrderedSet<infer U, infer _W, infer E>
-      ? [T, U] extends [U, T]
-        ? SameOrder<D, E>
-        : Rejected<"Cannot combine ordered sets with different element types">
-      : Rejected<"Expected an OrderedSet">
+  S extends SetView<infer T, infer _V, infer D>
+    ? [ViewEvidence<Other>] extends [never]
+      ? Other extends SetView<infer U, infer _W, infer E>
+        ? [T, U] extends [U, T]
+          ? SameOrder<D, E>
+          : Rejected<"Cannot combine ordered sets with different element types">
+        : Rejected<"Expected an OrderedSet">
+      : ViewEvidence<Other>
     : never;
 type SetCombined<S, Other, Operation extends "union" | "intersection" | "difference"> =
-  S extends OrderedSet<infer T, infer V, infer D>
-    ? Other extends OrderedSet<infer _U, infer W, infer E>
+  S extends SetView<infer T, infer V, infer D>
+    ? Other extends SetView<infer _U, infer W, infer E>
       ? V extends readonly T[]
         ? W extends readonly T[]
           ? OrderedSet<T, CombinedValues<Operation, T, V, W, D & E>, D & E>
@@ -4340,10 +4391,6 @@ type SetCombined<S, Other, Operation extends "union" | "intersection" | "differe
         : never
       : never
     : never;
-/** Structural evidence shared by every ordered set, for overload implementation signatures. */
-interface OrderedSetEvidence {
-  readonly "~evidence"?: readonly [readonly unknown[], Direction];
-}
 declare const construct: unique symbol;
 /**
  * An immutable sorted set with structural sharing and literal-aware numeric inference.
@@ -4382,7 +4429,7 @@ export declare class OrderedSet<
   Order extends Direction = Direction,
 > implements Iterable<T> {
   #private;
-  readonly "~evidence"?: readonly [Values, Order];
+  readonly "~evidence"?: readonly [T, Values, Order];
   constructor(
     key: typeof construct,
     root: Branch<T> | null,
@@ -4467,8 +4514,8 @@ export declare class OrderedSet<
    * @param value - Value to look up.
    * @returns Whether an equal value is stored.
    */
-  has<S extends OrderedSetEvidence, const Query extends SetItem<S>>(
-    this: S,
+  has<S extends object, const Query extends SetItem<S>>(
+    this: Checked<ViewEvidence<S>, S>,
     value: Query
   ): SetHas<S, Query>;
   /**
@@ -4483,8 +4530,8 @@ export declare class OrderedSet<
    * @param index - Zero-based position, or a negative offset from the end.
    * @returns The value at `index`, or `undefined` when the index is fractional or out of range.
    */
-  at<S extends OrderedSetEvidence, const Index extends number>(
-    this: S,
+  at<S extends object, const Index extends number>(
+    this: Checked<ViewEvidence<S>, S>,
     index: Index
   ): SetAt<S, Index>;
   /**
@@ -4495,7 +4542,7 @@ export declare class OrderedSet<
    *
    * @returns The first value, or `undefined` when the set is empty.
    */
-  first<S extends OrderedSetEvidence>(this: S): SetAt<S, 0>;
+  first<S extends object>(this: Checked<ViewEvidence<S>, S>): SetAt<S, 0>;
   /**
    * Read the largest value in the set.
    *
@@ -4504,7 +4551,7 @@ export declare class OrderedSet<
    *
    * @returns The last value, or `undefined` when the set is empty.
    */
-  last<S extends OrderedSetEvidence>(this: S): SetAt<S, -1>;
+  last<S extends object>(this: Checked<ViewEvidence<S>, S>): SetAt<S, -1>;
   /**
    * Find the first value greater than or equal to `value` under the set's comparator.
    *
@@ -4514,7 +4561,10 @@ export declare class OrderedSet<
    * @param value - Lower value bound.
    * @returns The first matching value, or `undefined` when none qualifies.
    */
-  lowerBound<S extends OrderedSetEvidence>(this: S, value: SetItem<S>): SetItem<S> | undefined;
+  lowerBound<S extends object>(
+    this: Checked<ViewEvidence<S>, S>,
+    value: SetItem<S>
+  ): SetResult<S> | undefined;
   /**
    * Find the first value strictly greater than `value` under the set's comparator.
    *
@@ -4524,7 +4574,10 @@ export declare class OrderedSet<
    * @param value - Exclusive lower value bound.
    * @returns The first matching value, or `undefined` when none qualifies.
    */
-  upperBound<S extends OrderedSetEvidence>(this: S, value: SetItem<S>): SetItem<S> | undefined;
+  upperBound<S extends object>(
+    this: Checked<ViewEvidence<S>, S>,
+    value: SetItem<S>
+  ): SetResult<S> | undefined;
   /**
    * Find the last value less than or equal to `value` under the set's comparator.
    *
@@ -4534,7 +4587,10 @@ export declare class OrderedSet<
    * @param value - Inclusive upper value bound.
    * @returns The last matching value, or `undefined` when none qualifies.
    */
-  floor<S extends OrderedSetEvidence>(this: S, value: SetItem<S>): SetItem<S> | undefined;
+  floor<S extends object>(
+    this: Checked<ViewEvidence<S>, S>,
+    value: SetItem<S>
+  ): SetResult<S> | undefined;
   /**
    * Find the last value strictly less than `value` under the set's comparator.
    *
@@ -4544,7 +4600,10 @@ export declare class OrderedSet<
    * @param value - Exclusive upper value bound.
    * @returns The last matching value, or `undefined` when none qualifies.
    */
-  lower<S extends OrderedSetEvidence>(this: S, value: SetItem<S>): SetItem<S> | undefined;
+  lower<S extends object>(
+    this: Checked<ViewEvidence<S>, S>,
+    value: SetItem<S>
+  ): SetResult<S> | undefined;
   /**
    * Insert a value, returning a new set that shares untouched subtrees.
    *
@@ -4558,8 +4617,8 @@ export declare class OrderedSet<
    * @param value - Value to insert.
    * @returns A new set containing `value`.
    */
-  add<S extends OrderedSetEvidence, const Value extends SetItem<S>>(
-    this: S,
+  add<S extends object, const Value extends SetItem<S>>(
+    this: Checked<ViewEvidence<S>, S>,
     value: Value
   ): SetAdd<S, Value>;
   /**
@@ -4574,8 +4633,8 @@ export declare class OrderedSet<
    * @param value - Value to remove.
    * @returns A new set without equal values.
    */
-  delete<S extends OrderedSetEvidence, const Value extends SetItem<S>>(
-    this: S,
+  delete<S extends object, const Value extends SetItem<S>>(
+    this: Checked<ViewEvidence<S>, S>,
     value: Value
   ): SetDelete<S, Value>;
   /**
@@ -4591,8 +4650,8 @@ export declare class OrderedSet<
    * @param other - Set to union with this set.
    * @returns A new set containing values present in either input.
    */
-  union<S extends OrderedSetEvidence, Other extends OrderedSetEvidence>(
-    this: S,
+  union<S extends object, Other extends object>(
+    this: Checked<ViewEvidence<S>, S>,
     other: Other & Checked<SetPairGuard<S, Other>, Other>
   ): SetCombined<S, Other, "union">;
   /**
@@ -4607,8 +4666,8 @@ export declare class OrderedSet<
    * @param other - Set to intersect with this set.
    * @returns A new set containing values present in both inputs.
    */
-  intersection<S extends OrderedSetEvidence, Other extends OrderedSetEvidence>(
-    this: S,
+  intersection<S extends object, Other extends object>(
+    this: Checked<ViewEvidence<S>, S>,
     other: Other & Checked<SetPairGuard<S, Other>, Other>
   ): SetCombined<S, Other, "intersection">;
   /**
@@ -4623,8 +4682,8 @@ export declare class OrderedSet<
    * @param other - Set whose values are removed from this set.
    * @returns A new set containing values in this set but not in `other`.
    */
-  difference<S extends OrderedSetEvidence, Other extends OrderedSetEvidence>(
-    this: S,
+  difference<S extends object, Other extends object>(
+    this: Checked<ViewEvidence<S>, S>,
     other: Other & Checked<SetPairGuard<S, Other>, Other>
   ): SetCombined<S, Other, "difference">;
   /**
@@ -4635,7 +4694,7 @@ export declare class OrderedSet<
    *
    * @returns A frozen readonly sorted array of the values.
    */
-  toArray<S extends OrderedSetEvidence>(this: S): SetValues<S>;
+  toArray<S extends object>(this: Checked<ViewEvidence<S>, S>): SetValues<S>;
   /**
    * Iterate over values in ascending comparator order.
    *
@@ -4665,14 +4724,17 @@ import { KdTree } from "./persistent/kd-tree.js";
 import { Matrix, MatrixMultiply, MultiplyPairGuard } from "./persistent/matrix.js";
 import { WordMatcher } from "./persistent/word-matcher.js";
 import { WorkerLike } from "./threads/parallel-protocol.js";
+import { IsPlainNumberLiteral } from "./types/integer.js";
 import { Checked, IsUntyped } from "./types/literal.js";
 type ValidThreads<Count extends number> =
   IsUntyped<Count> extends true
     ? unknown
     : number extends Count
       ? unknown
-      : `${Count}` extends `-${string}` | `${string}.${string}` | `${string}e-${string}`
-        ? "Pool threads must be a nonnegative integer"
+      : IsPlainNumberLiteral<Count> extends true
+        ? `${Count}` extends `-${string}` | `${string}.${string}` | `${string}e-${string}`
+          ? "Pool threads must be a nonnegative integer"
+          : unknown
         : unknown;
 /** The parts of a standard `AbortSignal` that a job uses. */
 export interface AbortSignalLike {
@@ -5146,7 +5208,8 @@ import { Checked, Widen, Writes } from "./types/literal.js";
 declare const treeToken: unique symbol;
 /**
  * A mutable segment tree for any associative operation, combining left to right.
- * Iterative bottom-up storage uses O(n) space; range updates are not supported.
+ * Iterative bottom-up storage uses O(n) space; range updates are not supported. A given function
+ * must not change the collection while it runs.
  */
 export declare class SegmentTree<in out T, out N extends number = number> implements Iterable<T> {
   #private;
@@ -5561,19 +5624,29 @@ type HasWord<Words extends string, Known extends string, Query extends string> =
   : [Query] extends [Known]
     ? true
     : boolean;
-/** A branded prefix is some string we cannot spell, so it can match every word. */
-type Matches<W extends string, P extends string> = W extends string
-  ? IsOpenKey<W> extends true
-    ? W
-    : W extends `${P}${string}`
+/** The fixed text at the start of a pattern, or empty when a placeholder comes first. */
+type FixedPrefix<P extends string, Out extends string = ""> = P extends `${infer Head}${infer Tail}`
+  ? IsOpenKey<Head> extends true
+    ? Out
+    : FixedPrefix<Tail, `${Out}${Head}`>
+  : Out;
+/** A failed match proves absence only for a closed prefix or text the fixed pattern prefix excludes. */
+type MatchesOne<W extends string, P extends string> = W extends `${P}${string}`
+  ? W
+  : IsOpenKey<P> extends true
+    ? W extends `${FixedPrefix<P>}${string}`
       ? W
-      : P extends `${infer Head}${infer Tail}`
-        ? `${Head}${Tail}` extends P
-          ? never
-          : W
-        : IsOpenKey<P> extends true
-          ? W
-          : never
+      : never
+    : never;
+/** A branded prefix is some string we cannot spell, so it can match every word. */
+type Matches<W extends string, P extends string> = W extends unknown
+  ? P extends unknown
+    ? W extends string
+      ? IsOpenKey<W> extends true
+        ? W
+        : MatchesOne<W, P>
+      : never
+    : never
   : never;
 type IsCertain<S extends string> = true extends IsUnion<S> | IsOpenKey<S> ? false : true;
 type WordGuard<Words extends string, Text extends string> =
@@ -6060,7 +6133,7 @@ export declare class TypedMap<Fields extends object, Keys extends PropertyKey = 
 ## types/bits
 
 ```ts
-import { CanonicalDigits, UnsignedIntegerLess } from "./integer.js";
+import { CanonicalDigits, IsPlainNumberLiteral, UnsignedIntegerLess } from "./integer.js";
 import { IsUnion, IsUntyped } from "./literal.js";
 /** One bit: known `true` or `false`, or `boolean` when it is not known. */
 export type Bit = boolean;
@@ -6156,17 +6229,15 @@ export type XorWords<A extends Word, B extends Word> = ExtractWord<{
 export type NotWords<A extends Word> = ExtractWord<{ readonly [Key in keyof A]: Not<A[Key]> }>;
 type AllowedIndexDigits = `${BitIndex}`;
 type IndexDigits<I extends number> =
-  IsUntyped<I> extends true
-    ? never
-    : number extends I
-      ? never
-      : CanonicalDigits<`${I}`> extends infer Digits extends string
-        ? [Digits] extends [never]
-          ? never
-          : [Digits] extends [AllowedIndexDigits]
-            ? Digits
-            : never
-        : never;
+  IsPlainNumberLiteral<I> extends true
+    ? CanonicalDigits<`${I}`> extends infer Digits extends string
+      ? [Digits] extends [never]
+        ? never
+        : [Digits] extends [AllowedIndexDigits]
+          ? Digits
+          : never
+      : never
+    : never;
 type SetOneBit<W extends Word, I extends BitIndex, V extends Bit> = {
   readonly [Key in keyof W]: Key extends `${I}` ? Normalize<V> : Normalize<W[Key]>;
 };
@@ -6260,8 +6331,11 @@ type HasUnknownBit<W extends LooseWord> = W extends readonly [
     : HasUnknownBit<Rest>
   : false;
 /** The numeric value when every bit is known, otherwise `number`. */
-export type Value<W extends Word> =
-  HasUnknownBit<W> extends true ? number : ToNumber<ReverseText<ValueDigits<W>>>;
+export type Value<W extends Word> = W extends Word
+  ? HasUnknownBit<W> extends true
+    ? number
+    : ToNumber<ReverseText<ValueDigits<W>>>
+  : never;
 type CountBits<W extends LooseWord, Acc extends readonly 0[] = readonly []> = W extends readonly [
   infer Head extends Bit,
   ...infer Rest extends LooseWord,
@@ -6286,8 +6360,11 @@ type CollectMembers<
     >
   : Found;
 /** The set bits in ascending order when every bit is known. */
-export type Members<W extends Word> =
-  HasUnknownBit<W> extends true ? readonly BitIndex[] : CollectMembers<W>;
+export type Members<W extends Word> = W extends Word
+  ? HasUnknownBit<W> extends true
+    ? readonly BitIndex[]
+    : CollectMembers<W>
+  : never;
 interface HalveQuotient {
   readonly "0": "0";
   readonly "1": "0";
@@ -6334,19 +6411,17 @@ type BitsFromDigits<
     ? BitsFromDigits<Quotient, readonly [...Acc, Carry extends 1 ? true : false]>
     : Word;
 type ExactDigits<N extends number> =
-  IsUntyped<N> extends true
-    ? never
-    : number extends N
+  IsPlainNumberLiteral<N> extends true
+    ? true extends IsUnion<N>
       ? never
-      : true extends IsUnion<N>
-        ? never
-        : CanonicalDigits<`${N}`> extends infer Digits extends string
-          ? [Digits] extends [never]
-            ? never
-            : UnsignedIntegerLess<Digits, "4294967296"> extends true
-              ? Digits
-              : never
-          : never;
+      : CanonicalDigits<`${N}`> extends infer Digits extends string
+        ? [Digits] extends [never]
+          ? never
+          : UnsignedIntegerLess<Digits, "4294967296"> extends true
+            ? Digits
+            : never
+        : never
+    : never;
 /**
  * Convert a literal whole number from 0 through 4294967295 into its 32 exact bits. Dynamic,
  * union, branded, untyped, fractional and out-of-range numbers become 32 unknown bits.
@@ -6362,19 +6437,17 @@ type InvalidLiteral<N extends number> =
   IsUntyped<N> extends true
     ? false
     : N extends number
-      ? number extends N
-        ? false
-        : CanonicalDigits<`${N}`> extends infer Digits extends string
-          ? [Digits] extends [never]
-            ? `${N}` extends
-                | `-${string}`
-                | `${string}.${string}`
-                | `${string}e${string}`
-                | `${string}E${string}`
-              ? true
-              : false
-            : UnsignedIntegerLess<"4294967295", Digits>
-          : never
+      ? IsPlainNumberLiteral<N> extends true
+        ? `${N}` extends
+            | `-${string}`
+            | `${string}.${string}`
+            | `${string}e${string}`
+            | `${string}E${string}`
+          ? true
+          : [CanonicalDigits<`${N}`>] extends [never]
+            ? false
+            : UnsignedIntegerLess<"4294967295", CanonicalDigits<`${N}`>>
+        : false
       : never;
 /** Report a literal outside the unsigned 32-bit range; dynamic numbers are checked at runtime. */
 export type ValidFrom<N extends number> =

@@ -2,6 +2,19 @@ import { describe, expect, expectTypeOf, it } from "vite-plus/test";
 
 import { LazySegmentTree } from "../src/mutable/lazy-segment-tree";
 
+type BrandIndex = number & { readonly index: unique symbol };
+
+const isBrandIndex = (value: number): value is BrandIndex =>
+  Number.isInteger(value) && value >= 0 && value <= 3;
+
+const checkedBrandIndex = (value: number): BrandIndex => {
+  if (!isBrandIndex(value)) {
+    throw new RangeError("Invalid index");
+  }
+
+  return value;
+};
+
 const addRules = {
   combine: (left: number, right: number): number => left + right,
   identity: 0,
@@ -418,5 +431,24 @@ describe("lazy segment tree", () => {
     expect(source).toStrictEqual([1, 2, 3]);
     expect(tree.toArray()).toStrictEqual([2, 3, 4]);
     expect(Object.isFrozen(tree.toArray())).toBe(true);
+  });
+
+  it("accepts validated branded bounds", () => {
+    const tree = LazySegmentTree.from([1, 2, 3], addRules);
+    const index = checkedBrandIndex(1);
+    const start = checkedBrandIndex(0);
+    const end = checkedBrandIndex(2);
+
+    expectTypeOf(tree.get(index)).toEqualTypeOf<number>();
+    expectTypeOf(tree.query(start)).toEqualTypeOf<number>();
+    expectTypeOf(tree.query(start, end)).toEqualTypeOf<number>();
+
+    expect(tree.get(index)).toBe(2);
+    expect(tree.query(start, end)).toBe(3);
+    expect(tree.set(index, 4).get(index)).toBe(4);
+    expect(tree.update(start, end, 1).query(start, end)).toBe(7);
+
+    expectTypeOf(tree.set(index, 4)).toEqualTypeOf<typeof tree>();
+    expectTypeOf(tree.update(start, end, 1)).toEqualTypeOf<typeof tree>();
   });
 });

@@ -1,6 +1,5 @@
 import type { AddIntegers } from "../types/decimal";
-import type { UnsignedIntegerLess } from "../types/integer";
-import type { IsOpenKey } from "../types/literal";
+import type { IsPlainNumberLiteral, UnsignedIntegerLess } from "../types/integer";
 
 interface ReverseChain<Value> {
   node?: SequenceNode<Value>;
@@ -204,13 +203,11 @@ type IntegerAt<A extends readonly unknown[], I extends number> = `${I}` extends 
 /** Negative indices count from the end. Fractional indices are always misses. */
 export type At<A extends readonly unknown[], I extends number> = A extends readonly unknown[]
   ? I extends number
-    ? number extends I
-      ? A[number] | undefined
-      : IsOpenKey<`${I}`> extends true
-        ? A[number] | undefined
-        : `${I}` extends `${bigint}`
-          ? IntegerAt<A, I>
-          : undefined
+    ? IsPlainNumberLiteral<I> extends true
+      ? `${I}` extends `${bigint}`
+        ? IntegerAt<A, I>
+        : undefined
+      : A[number] | undefined
     : never
   : never;
 

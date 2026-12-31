@@ -100,8 +100,8 @@ export class LfuCache<
   static from<K, V>(entries: Iterable<readonly [K, V]>, capacity: number): LfuCache<K, V> {
     const cache = new LfuCache<K, V>(capacity);
 
-    for (const [key, value] of entries) {
-      cache.set(key, value);
+    for (const entry of entries) {
+      cache.set(entry[0], entry[1]);
     }
 
     return cache;

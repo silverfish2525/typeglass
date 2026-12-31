@@ -1,8 +1,11 @@
+// oxlint-disable typescript/no-empty-object-type, typescript/ban-types -- Keyless shape tests use the empty object type.
+
 import { describe, expect, expectTypeOf, it } from "vite-plus/test";
 
 import { Graph, TypedMap } from "../src";
 import { read } from "../src/internal/array";
 import { FieldTable } from "../src/internal/field-table";
+import type { FieldKeys } from "../src/types/fields";
 
 type Value = number | string | undefined;
 
@@ -814,9 +817,28 @@ describe("typedMap delete key lists and default key rules", () => {
 });
 
 const sourceValue = <const Input>(value: Input): Input => value;
+
+const f = <const A extends { readonly a: 1; readonly b: 2 }>(x: A, k: "a" | "b") =>
+  TypedMap.of(x).get(k);
+
 const stringKey = (value: string): string => value;
 const templateIdKey = (value: `id${number}`): `id${number}` => value;
 const numberPatternKey = (value: `${number}`): `${number}` => value;
+
+const keylessUnionSource = (flag: boolean): { readonly a: number } | {} => (flag ? { a: 1 } : {});
+
+// oxlint-disable-next-line anti-slop/no-object-parameters, anti-slop/no-unknown-returns -- Tests the keyless object input and its dynamic read.
+const readUnknownValue = (source: object, name: string): unknown => {
+  const map = TypedMap.of(source);
+
+  if (map.hasKey(name)) {
+    expectTypeOf(name).toEqualTypeOf<string>();
+
+    return map.get(name);
+  }
+
+  return undefined;
+};
 
 const unionLeft = sourceValue({ a: 1, x: "x" });
 const unionRight = sourceValue({ a: "a", y: 2 });
@@ -1129,7 +1151,7 @@ describe("typedMap unions, dynamic keys and inherited fields", () => {
   });
 
   it("rejects noncanonical numeric spellings on a numeric index", () => {
-    const actualNumeric = { 1: 1, "01": "text" };
+    const actualNumeric = { 1: 1, "-1": -1, "01": "text" };
     const numericSource: Record<number, number> = actualNumeric;
     const map = TypedMap.of(numericSource);
     const pattern = numberPatternKey("1");
@@ -1149,6 +1171,16 @@ describe("typedMap unions, dynamic keys and inherited fields", () => {
     expect(map.get("1")).toBe(1);
     expect(map.get(pattern)).toBe(1);
     expect(map.has("01")).toBe(true);
+
+    const negative = numberPatternKey("-1");
+
+    expectTypeOf(map.get(negative)).toEqualTypeOf<number | undefined>();
+    expectTypeOf(map.get("-1")).toEqualTypeOf<number | undefined>();
+    expectTypeOf(map.get("-01")).toEqualTypeOf<unknown>();
+
+    expect(map.get(negative)).toBe(-1);
+    expect(map.has("-1")).toBe(true);
+    expect(map.delete(negative).get("-1")).toBeUndefined();
 
     const setBad = map.set("01", 5);
 
@@ -1247,5 +1279,68 @@ describe("typedMap unions, dynamic keys and inherited fields", () => {
       mixedGuardResult(false, "y"),
     ]).toStrictEqual(["x", "x", "y", ""]);
     expect([closedGuardKey(true, "y"), closedGuardKey(false, "y")]).toStrictEqual([undefined, "y"]);
+  });
+
+  it("treats keyless and symbol-only shapes as open and keeps deleted maps closed", () => {
+    const key = stringKey("hidden");
+    const emptyMap = TypedMap.of({});
+    const objectSource: object = { hidden: 1 };
+    const objectMap = TypedMap.of(objectSource);
+    const keylessUnionMap = TypedMap.of(keylessUnionSource(true));
+    const onlySymbol = Symbol("only");
+    const symbolMap = TypedMap.of({ [onlySymbol]: 1 });
+    const deleted = TypedMap.of({ a: 1 }).delete("a");
+
+    expectTypeOf<FieldKeys<{}>>().toEqualTypeOf<PropertyKey>();
+    expectTypeOf<FieldKeys<object>>().toEqualTypeOf<PropertyKey>();
+    expectTypeOf<FieldKeys<{ readonly a: number } | {}>>().toEqualTypeOf<PropertyKey>();
+    expectTypeOf<FieldKeys<{ readonly [onlySymbol]: number }>>().toEqualTypeOf<PropertyKey>();
+
+    expectTypeOf(emptyMap.get(key)).toEqualTypeOf<unknown>();
+    expectTypeOf(emptyMap.has(key)).toEqualTypeOf<boolean>();
+    expectTypeOf(emptyMap.hasKey(key)).toEqualTypeOf<boolean>();
+    expectTypeOf(emptyMap.getMany(key, key)).toEqualTypeOf<readonly [unknown, unknown]>();
+    expectTypeOf(objectMap.get(key)).toEqualTypeOf<unknown>();
+    expectTypeOf(objectMap.has(key)).toEqualTypeOf<boolean>();
+    expectTypeOf(objectMap.hasKey(key)).toEqualTypeOf<boolean>();
+    expectTypeOf(keylessUnionMap.get(key)).toEqualTypeOf<unknown>();
+    expectTypeOf(keylessUnionMap.has(key)).toEqualTypeOf<boolean>();
+    expectTypeOf(keylessUnionMap.hasKey(key)).toEqualTypeOf<boolean>();
+    expectTypeOf(symbolMap.get(key)).toEqualTypeOf<unknown>();
+
+    expect(readUnknownValue({ name: 1 }, "name")).toBe(1);
+    expect(readUnknownValue({ name: 1 }, "missing")).toBeUndefined();
+    expect(emptyMap.get(key)).toBeUndefined();
+    expect(keylessUnionMap.get(key)).toBeUndefined();
+
+    // @ts-expect-error -- a literal key is still a typo on an empty map
+    emptyMap.get("missing");
+    // @ts-expect-error -- a literal key is still a typo on an empty map
+    emptyMap.has("missing");
+    // @ts-expect-error -- a literal key is still a typo on an empty map
+    emptyMap.getMany("missing");
+    // @ts-expect-error -- a literal write needs a declared key
+    emptyMap.set("missing", 1);
+    // @ts-expect-error -- a literal delete needs a declared key
+    emptyMap.delete("missing");
+    // @ts-expect-error -- a dynamic write needs a string index
+    emptyMap.set(key, 1);
+    // @ts-expect-error -- a dynamic delete needs a string index
+    emptyMap.delete(key);
+    // @ts-expect-error -- a literal key is still a typo on a union with a keyless member
+    keylessUnionMap.get("missing");
+    // @ts-expect-error -- a map emptied by delete keeps its closed empty key set
+    deleted.get(key);
+    // @ts-expect-error -- a map emptied by delete keeps its closed empty key set
+    deleted.has(key);
+  });
+});
+
+describe("typedMap generic shape access", () => {
+  it("accepts a union key on a generic closed shape", () => {
+    expectTypeOf(f({ a: 1, b: 2 }, "b")).toEqualTypeOf<1 | 2>();
+
+    expect(f({ a: 1, b: 2 }, "a")).toBe(1);
+    expect(f({ a: 1, b: 2 }, "b")).toBe(2);
   });
 });

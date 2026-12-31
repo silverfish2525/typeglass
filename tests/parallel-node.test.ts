@@ -8,6 +8,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { WordMatcher } from "../src";
 import { createPool } from "../src/threads/parallel";
+import type { AbortSignalLike } from "../src/threads/parallel";
 import { PARALLEL_PROTOCOL, PARALLEL_VERSION } from "../src/threads/parallel-protocol";
 
 const BIG_TEXT = "a".repeat(200_001);
@@ -57,6 +58,71 @@ describe("parallel node workers", () => {
     } finally {
       pool.close();
     }
+  });
+
+  it("fails a job with a throwing signal registration, closes it immediately and runs a later job", async () => {
+    const unhandled: unknown[] = [];
+
+    // oxlint-disable-next-line anti-slop/no-unknown-parameters -- Node reports rejection reasons as unknown values.
+    const record = (reason: unknown): void => {
+      unhandled.push(reason);
+    };
+
+    process.on("unhandledRejection", record);
+
+    const workerUrl = pathToFileURL(Path.resolve(process.cwd(), "dist/parallel-worker.js"));
+
+    const signal: AbortSignalLike = {
+      aborted: false,
+      reason: undefined,
+      addEventListener: () => {
+        throw new Error("attach failed");
+      },
+      removeEventListener: () => undefined,
+    };
+
+    let created = 0;
+
+    const pool = createPool({
+      threads: 1,
+      createWorker: () => {
+        created += 1;
+
+        return new Worker(workerUrl);
+      },
+    });
+
+    try {
+      await expect(pool.findWords(WordMatcher.of("z"), [BIG_TEXT], { signal })).rejects.toThrow(
+        "attach failed"
+      );
+
+      pool.close();
+
+      expect(created).toBe(0);
+
+      const after = createPool({
+        threads: 1,
+        createWorker: () => new Worker(workerUrl),
+      });
+
+      try {
+        await expect(after.findWords(WordMatcher.of("z"), [BIG_TEXT])).resolves.toStrictEqual([
+          Object.freeze([]),
+        ]);
+      } finally {
+        after.close();
+      }
+
+      await new Promise<void>((resolve) => {
+        setImmediate(resolve);
+      });
+    } finally {
+      pool.close();
+      process.off("unhandledRejection", record);
+    }
+
+    expect(unhandled).toStrictEqual([]);
   });
 
   it("removes listeners from a real worker when the pool closes", async () => {

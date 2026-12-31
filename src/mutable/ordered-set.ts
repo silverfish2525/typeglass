@@ -18,7 +18,7 @@ const memberOf = <K>(entry: readonly [K, undefined] | undefined): K | undefined 
  * value first, zero means the values are the same member, and a positive comparison places the
  * right value first. The comparator must be deterministic and define a total order for the values
  * stored in the set; inserting values that compare inconsistently gives unspecified ordering and
- * structure.
+ * structure. A given function must not change the collection while it runs.
  *
  * Point operations (`add`, `delete`, `rank`, `at`) run in O(log n) time. For a built-in comparator,
  * `has` uses the underlying map's hash index in O(1) time once lookups exceed the set size; the

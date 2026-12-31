@@ -1,4 +1,5 @@
 import type { AddIntegers, MultiplyIntegers, NextIndex } from "./decimal";
+import type { IsPlainNumberLiteral } from "./integer";
 import type { IsUnion } from "./literal";
 
 type Rows = readonly (readonly number[])[];
@@ -19,11 +20,11 @@ export type MultiplyMatrixData<Inner extends number, A extends Rows, B extends R
   ? Zeros
   : [Inner] extends [0]
     ? Zeros
-    : number extends Inner
-      ? Rows
-      : true extends IsUnion<Inner>
+    : IsPlainNumberLiteral<Inner> extends true
+      ? true extends IsUnion<Inner>
         ? Rows
-        : Formula<readonly ["multiply", Inner, A, B]>;
+        : Formula<readonly ["multiply", Inner, A, B]>
+      : Rows;
 
 export type Transposed<A extends Rows> = A extends Zeros
   ? Zeros
@@ -117,13 +118,15 @@ export type MatrixCell<
   D extends readonly 0[] = [],
 > =
   A extends Formula<infer Op>
-    ? number extends I | J
-      ? number
-      : D["length"] extends 24
-        ? number
-        : I extends number
-          ? J extends number
-            ? Evaluate<Op, I, J, [...D, 0]>
+    ? IsPlainNumberLiteral<I> extends true
+      ? IsPlainNumberLiteral<J> extends true
+        ? D["length"] extends 24
+          ? number
+          : I extends number
+            ? J extends number
+              ? Evaluate<Op, I, J, [...D, 0]>
+              : never
             : never
-          : never
+        : number
+      : number
     : A[I][J];

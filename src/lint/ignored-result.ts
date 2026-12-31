@@ -60,79 +60,124 @@ const isPersistentClass = (name: string): name is PersistentClassName =>
 
 const packagePattern = /^typeglass(?:\/|$)|\/src\/index$/u;
 
-const variableOf = (context: Context, name: string, node: ESTree.Node) => {
+const definitionOf = (
+  context: Context,
+  name: string,
+  node: ESTree.Node
+): ESTree.Node | undefined => {
   for (let scope = context.sourceCode.getScope(node); ; scope = scope.upper) {
     const variable = scope.set.get(name);
 
     if (variable !== undefined || scope.upper === null) {
-      return variable;
+      return variable?.defs[0]?.node;
     }
   }
 };
 
-/** The persistent class name imported by an identifier, if any. */
-const importedClassName = (
-  context: Context,
-  node: ESTree.Node
-): PersistentClassName | undefined => {
+/** The declared property name of a member access, when its key is fully static. */
+const propertyName = (node: ESTree.MemberExpression): string | undefined => {
+  const { property } = node;
+
+  if (node.computed) {
+    if ("value" in property && typeof property.value === "string") {
+      return property.value;
+    }
+
+    return "quasis" in property && property.expressions.length === 0
+      ? (property.quasis[0]?.value.cooked ?? undefined)
+      : undefined;
+  }
+
+  return property.type === "Identifier" ? property.name : undefined;
+};
+
+const isPackage = (node: ESTree.Node | null): node is ESTree.ImportDeclaration =>
+  node?.type === "ImportDeclaration" && packagePattern.test(node.source.value);
+
+/** The persistent class named directly or through a namespace import, if any. */
+const importedClass = (context: Context, node: ESTree.Node): PersistentClassName | undefined => {
+  if (node.type === "MemberExpression") {
+    const name = propertyName(node);
+
+    if (name === undefined || !isPersistentClass(name) || node.object.type !== "Identifier") {
+      return undefined;
+    }
+
+    const definition = definitionOf(context, node.object.name, node.object);
+
+    return definition?.type === "ImportNamespaceSpecifier" && isPackage(definition.parent)
+      ? name
+      : undefined;
+  }
+
   if (node.type !== "Identifier") {
     return undefined;
   }
 
-  const definition = variableOf(context, node.name, node)?.defs[0]?.node;
+  const definition = definitionOf(context, node.name, node);
 
-  if (definition?.type !== "ImportSpecifier") {
+  if (definition?.type !== "ImportSpecifier" || !isPackage(definition.parent)) {
     return undefined;
   }
 
-  const { imported, parent } = definition;
+  const { imported } = definition;
 
-  return parent.type === "ImportDeclaration" &&
-    packagePattern.test(parent.source.value) &&
-    imported.type === "Identifier" &&
-    isPersistentClass(imported.name)
+  return imported.type === "Identifier" && isPersistentClass(imported.name)
     ? imported.name
     : undefined;
 };
 
-/** The persistent class of an expression that this file can prove immutable. */
-const persistentClassOf = (
+const aliasInitializer = (
   context: Context,
-  node: ESTree.Node
-): PersistentClassName | undefined => {
-  if (node.type === "Identifier") {
-    const imported = importedClassName(context, node);
-
-    if (imported !== undefined) {
-      return imported;
-    }
-
-    const definition = variableOf(context, node.name, node)?.defs[0]?.node;
-
-    return definition?.type === "VariableDeclarator" &&
-      definition.id.type === "Identifier" &&
-      definition.parent.type === "VariableDeclaration" &&
-      definition.parent.kind === "const" &&
-      definition.init?.type === "CallExpression"
-      ? persistentClassOf(context, definition.init)
-      : undefined;
-  }
+  name: string,
+  node: ESTree.Node,
+  seen: Set<ESTree.Node>
+): ESTree.Expression | undefined => {
+  const definition = definitionOf(context, name, node);
 
   if (
-    node.type !== "CallExpression" ||
-    node.callee.type !== "MemberExpression" ||
-    node.callee.property.type !== "Identifier"
+    definition?.type !== "VariableDeclarator" ||
+    definition.id.type !== "Identifier" ||
+    !("kind" in definition.parent) ||
+    definition.parent.kind !== "const" ||
+    definition.init === null ||
+    seen.has(definition)
   ) {
     return undefined;
   }
 
-  const method = node.callee.property.name;
+  seen.add(definition);
 
-  if (factories.has(method)) {
-    return importedClassName(context, node.callee.object);
+  return definition.init;
+};
+
+/** The persistent class of an expression that this file can prove immutable. */
+const classOf = (
+  context: Context,
+  node: ESTree.Node,
+  seen: Set<ESTree.Node> = new Set<ESTree.Node>()
+): PersistentClassName | undefined => {
+  if (node.type === "Identifier") {
+    const init = aliasInitializer(context, node.name, node, seen);
+
+    return init === undefined ? undefined : classOf(context, init, seen);
   }
 
-  const receiver = persistentClassOf(context, node.callee.object);
+  if (node.type !== "CallExpression" || node.callee.type !== "MemberExpression") {
+    return undefined;
+  }
+
+  const method = propertyName(node.callee);
+
+  if (method === undefined) {
+    return undefined;
+  }
+
+  if (factories.has(method)) {
+    return importedClass(context, node.callee.object);
+  }
+
+  const receiver = classOf(context, node.callee.object, seen);
 
   return receiver !== undefined && persistentMethods[receiver].includes(method)
     ? receiver
@@ -142,22 +187,20 @@ const persistentClassOf = (
 export const noIgnoredResult: Rule = {
   create: (context) => ({
     ExpressionStatement({ expression }) {
-      if (
-        expression.type !== "CallExpression" ||
-        expression.callee.type !== "MemberExpression" ||
-        expression.callee.property.type !== "Identifier"
-      ) {
-        return;
-      }
+      if (expression.type === "CallExpression" && expression.callee.type === "MemberExpression") {
+        const method = propertyName(expression.callee);
+        const receiver = classOf(context, expression.callee.object);
 
-      const method = expression.callee.property.name;
-      const receiver = persistentClassOf(context, expression.callee.object);
-
-      if (receiver !== undefined && persistentMethods[receiver].includes(method)) {
-        context.report({
-          message: `This collection never changes. Use the result of ${method}().`,
-          node: expression,
-        });
+        if (
+          method !== undefined &&
+          receiver !== undefined &&
+          persistentMethods[receiver].includes(method)
+        ) {
+          context.report({
+            message: `This collection never changes. Use the result of ${method}().`,
+            node: expression,
+          });
+        }
       }
     },
   }),

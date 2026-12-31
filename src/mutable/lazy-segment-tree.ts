@@ -30,7 +30,8 @@ const check = (value: number, maximum: number): void => {
  * @typeParam U - Pending update type. Invariant because newer updates compose with older ones.
  * @typeParam N - Item count, literal for fixed readonly tuples and `number` otherwise.
  *
- * If one of the given functions throws, the content is unspecified, so build a new tree.
+ * If one of the given functions throws, the content is unspecified, so build a new tree. A given
+ * function must not change the collection while it runs.
  */
 export class LazySegmentTree<in out T, in out U, out N extends number = number> {
   /** Phantom write evidence, never set at runtime. */

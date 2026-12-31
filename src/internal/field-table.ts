@@ -76,7 +76,11 @@ export class FieldTable<Key, Value> {
     const slots = new Map<Key, number>();
     const values: Slot<Value>[] = [];
 
-    for (const [key, value] of entries) {
+    for (const entry of entries) {
+      // oxlint-disable-next-line eslint/prefer-destructuring -- Reading positions must not run an entry's iterator.
+      const key = entry[0];
+      // oxlint-disable-next-line eslint/prefer-destructuring -- Reading positions must not run an entry's iterator.
+      const value = entry[1];
       const existing = slots.get(key);
 
       if (existing === undefined) {

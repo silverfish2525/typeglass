@@ -94,6 +94,30 @@ const cases: readonly FixtureCase[] = [
     singleLine: false,
   },
   {
+    source: "FenwickTree.zeros(3).get(unionIndex);",
+    message: "FenwickTree index must be a nonnegative safe integer below size.",
+    bare: true,
+    singleLine: false,
+  },
+  {
+    source: "FenwickTree.zeros(3).sum(unionFraction);",
+    message: "FenwickTree boundary must be a nonnegative safe integer at most size.",
+    bare: true,
+    singleLine: false,
+  },
+  {
+    source: "BitSet.empty(unionHuge);",
+    message: "BitSet size must be a nonnegative safe integer literal.",
+    bare: true,
+    singleLine: false,
+  },
+  {
+    source: "Bits.from(unionIndex);",
+    message: "Bits.from requires a whole number from 0 to 4294967295",
+    bare: true,
+    singleLine: false,
+  },
+  {
     source: "Stack.empty().peek();",
     message: "This stack may be empty. Check isNonEmpty() or use tryPeek().",
     bare: true,
@@ -152,6 +176,13 @@ const cases: readonly FixtureCase[] = [
     message: "Pool threads must be a nonnegative integer",
     bare: true,
     singleLine: false,
+  },
+  {
+    source: 'shortestPath(pathGraph, "home", "sho");',
+    message:
+      'parameter of type \'VertexArgument<Graph<{ readonly home: readonly ["shop"]; readonly shop: readonly []; }, "home" | "shop">, "sho">\'',
+    bare: true,
+    singleLine: true,
   },
 ];
 

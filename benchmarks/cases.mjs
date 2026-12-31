@@ -397,7 +397,7 @@ export const createCases = (count) => {
           let map = start;
           let index = 0;
           sum(() => {
-            map = map.set(fieldNames[index % 1000], index);
+            map = map.set(fieldNames[index % 1000], index + 1);
             index += 1;
             return 0;
           });
@@ -410,7 +410,7 @@ export const createCases = (count) => {
           let map = start;
           let index = 0;
           sum(() => {
-            map = map.set(fieldNames[index % 1000], index);
+            map = map.set(fieldNames[index % 1000], index + 1);
             index += 1;
             return 0;
           });

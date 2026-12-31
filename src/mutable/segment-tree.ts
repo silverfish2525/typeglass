@@ -13,7 +13,8 @@ const check = (value: number, maximum: number): void => {
 
 /**
  * A mutable segment tree for any associative operation, combining left to right.
- * Iterative bottom-up storage uses O(n) space; range updates are not supported.
+ * Iterative bottom-up storage uses O(n) space; range updates are not supported. A given function
+ * must not change the collection while it runs.
  */
 export class SegmentTree<in out T, out N extends number = number> implements Iterable<T> {
   /** Phantom write evidence, never set at runtime. */

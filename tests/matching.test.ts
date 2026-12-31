@@ -205,6 +205,22 @@ describe("maximumMatching", () => {
     ]);
   });
 
+  it("reads pair slots by position instead of their iterator", () => {
+    const pair: readonly [string, number] = ["goal", 1];
+    const second: readonly [string, number] = ["goal", 2];
+
+    Object.assign(pair, {
+      [Symbol.iterator]() {
+        return [2, 1].values();
+      },
+    });
+
+    const matching = maximumMatching([pair, second]);
+
+    expect(matching).toHaveLength(1);
+    expect([pair, second]).toContain(matching[0]);
+  });
+
   it("handles a long chain without recursion", () => {
     expect(runLongChain()).toStrictEqual([]);
   });

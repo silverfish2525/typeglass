@@ -16,7 +16,11 @@ import {
   compareNumbers,
   compareStrings,
 } from "../src";
-import type { IndexUnion } from "../src/types/index-range";
+import type { At } from "../src/internal/sequence";
+import type { ValidFrom } from "../src/types/bits";
+import type { NextIndex } from "../src/types/decimal";
+import type { IndexUnion, SingleDimension, StaticDimensionDigits } from "../src/types/index-range";
+import type { CanonicalDigits, IsPlainNumberLiteral } from "../src/types/integer";
 import type { Rejected } from "../src/types/literal";
 
 const numberValue = (value: number): number => value;
@@ -30,6 +34,13 @@ const anyIndex: any = 1;
 type BrandedString = string & { readonly brand?: "id" };
 
 type BrandedNumber = number & { readonly brand?: "id" };
+
+type RequiredBrandNumber = number & { readonly index: unique symbol };
+
+declare enum NumericEnum {
+  One = 1,
+  Two = 2,
+}
 
 const brandedString = (value: string): BrandedString => value;
 const brandedNumber = (value: number): BrandedNumber => value;
@@ -1044,3 +1055,24 @@ export const rejected = (): void => {
   checkRejectedMixedWords("x", "x");
   checkRejectedUnionWords("x", true, "x");
 };
+
+describe("nonliteral numeric subtypes", () => {
+  it("treats brands and numeric enums like number instead of literals", () => {
+    expectTypeOf<IsPlainNumberLiteral<0>>().toEqualTypeOf<true>();
+    expectTypeOf<IsPlainNumberLiteral<RequiredBrandNumber>>().toEqualTypeOf<false>();
+    expectTypeOf<IsPlainNumberLiteral<NumericEnum>>().toEqualTypeOf<false>();
+    expectTypeOf<SingleDimension<RequiredBrandNumber>>().toEqualTypeOf<never>();
+    expectTypeOf<SingleDimension<NumericEnum>>().toEqualTypeOf<never>();
+    expectTypeOf<StaticDimensionDigits<RequiredBrandNumber>>().toEqualTypeOf<never>();
+    expectTypeOf<IndexUnion<RequiredBrandNumber>>().toEqualTypeOf<never>();
+    expectTypeOf<At<readonly [1, 2, 3], RequiredBrandNumber>>().toEqualTypeOf<
+      1 | 2 | 3 | undefined
+    >();
+    expectTypeOf<At<readonly [1, 2, 3], NumericEnum>>().toEqualTypeOf<1 | 2 | 3 | undefined>();
+    expectTypeOf<NextIndex<3>>().toEqualTypeOf<4>();
+    expectTypeOf<NextIndex<RequiredBrandNumber>>().toEqualTypeOf<number>();
+    expectTypeOf<NextIndex<NumericEnum>>().toEqualTypeOf<number>();
+    expectTypeOf<CanonicalDigits<`${RequiredBrandNumber}`>>().toEqualTypeOf<never>();
+    expectTypeOf<ValidFrom<RequiredBrandNumber>>().toEqualTypeOf<never>();
+  });
+});

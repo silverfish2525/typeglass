@@ -1,15 +1,18 @@
 import { describe, expect, expectTypeOf, it } from "vite-plus/test";
 
 import {
+  Bits,
   DisjointSet,
   Graph,
   Heap,
+  List,
   Matrix,
   OrderedSet,
   Queue,
   Stack,
   Trie,
   TypedMap,
+  WordMatcher,
   compareNumbers,
   compareStrings,
   shortestPath,
@@ -128,5 +131,372 @@ describe("a value that can be one of several collections", () => {
     expect(() => push(2)).toThrow(TypeError);
     // @ts-expect-error -- The set is lost.
     expect(() => add(2)).toThrow(TypeError);
+  });
+});
+
+interface LeftItem {
+  readonly score: number;
+  readonly left?: "l";
+}
+
+interface RightItem {
+  readonly score: number;
+  readonly right?: "r";
+}
+
+const compareScore = (first: { readonly score: number }, second: { readonly score: number }) =>
+  first.score - second.score;
+
+describe("nearest bounds on a union of ordered sets", () => {
+  it("returns an item of the active set while keeping the query intersection", () => {
+    const left = OrderedSet.empty<1 | 2>(compareNumbers).add(1);
+    const right = OrderedSet.empty<2 | 3>(compareNumbers).add(3);
+    const set = either(left, right);
+
+    expectTypeOf(set.floor(2)).toEqualTypeOf<1 | 2 | 3 | undefined>();
+    expectTypeOf(set.lowerBound(2)).toEqualTypeOf<1 | 2 | 3 | undefined>();
+    expectTypeOf(set.upperBound(2)).toEqualTypeOf<1 | 2 | 3 | undefined>();
+    expectTypeOf(set.lower(2)).toEqualTypeOf<1 | 2 | 3 | undefined>();
+    expectTypeOf(set.has(2)).toEqualTypeOf<boolean>();
+
+    // @ts-expect-error -- 1 is not in every possible set
+    set.has(1);
+    // @ts-expect-error -- 1 is not in every possible set
+    set.floor(1);
+
+    expect([left.floor(2), left.lowerBound(2), left.upperBound(2), left.lower(2)]).toStrictEqual([
+      1,
+      undefined,
+      undefined,
+      1,
+    ]);
+    expect([
+      right.floor(2),
+      right.lowerBound(2),
+      right.upperBound(2),
+      right.lower(2),
+    ]).toStrictEqual([undefined, 3, 3, undefined]);
+    expect([set.floor(2), set.lowerBound(2), set.upperBound(2), set.lower(2)]).toStrictEqual([
+      undefined,
+      3,
+      3,
+      undefined,
+    ]);
+  });
+
+  it("distributes overlapping object members the same way", () => {
+    const left = OrderedSet.empty<LeftItem>(compareScore).add({ score: 1 });
+    const right = OrderedSet.empty<RightItem>(compareScore).add({ score: 3 });
+    const set = either(left, right);
+    const query = { score: 2 };
+
+    expectTypeOf(set.floor(query)).toEqualTypeOf<LeftItem | RightItem | undefined>();
+    expectTypeOf(set.lowerBound(query)).toEqualTypeOf<LeftItem | RightItem | undefined>();
+    expectTypeOf(set.upperBound(query)).toEqualTypeOf<LeftItem | RightItem | undefined>();
+    expectTypeOf(set.lower(query)).toEqualTypeOf<LeftItem | RightItem | undefined>();
+
+    expect([
+      set.floor(query),
+      set.lowerBound(query),
+      set.upperBound(query),
+      set.lower(query),
+    ]).toStrictEqual([undefined, right.toArray()[0], right.toArray()[0], undefined]);
+  });
+});
+
+describe("views of persistent and evidence-backed collections", () => {
+  it("computes heap, ordered set and disjoint set results from view evidence", () => {
+    const heap = Heap.of(2);
+    const heapRead: Readonly<typeof heap> = heap;
+    const heapOmit: Omit<typeof heap, "tryPeek"> = heap;
+
+    const heapInter: typeof heap & { readonly extra: 1 } = Object.assign(heap, {
+      extra: 1 as const,
+    });
+
+    const heapPickOne: Pick<typeof heap, "push"> = heap;
+    const heapPickTwo: Pick<typeof heap, "push" | "peek"> = heap;
+
+    expectTypeOf(heapRead.push(3)).toEqualTypeOf<
+      Heap<number, true, readonly [2, 3], "ascending">
+    >();
+    expectTypeOf(heapRead.peek()).toEqualTypeOf<2>();
+    expectTypeOf(heapRead.pop()).toEqualTypeOf<
+      readonly [2, Heap<number, false, readonly [], "ascending">]
+    >();
+    expectTypeOf(heapRead.tryPeek()).toEqualTypeOf<2>();
+    expectTypeOf(heapRead.isNonEmpty()).toEqualTypeOf<boolean>();
+    expectTypeOf(heapOmit.peek()).toEqualTypeOf<2>();
+    expectTypeOf(heapOmit.push(3).peek()).toEqualTypeOf<2>();
+    expectTypeOf(heapInter.peek()).toEqualTypeOf<2>();
+
+    expect([heapRead.peek(), heapOmit.peek(), heapInter.peek()]).toStrictEqual([2, 2, 2]);
+
+    // @ts-expect-error -- a Pick view does not keep its evidence
+    heapPickOne.push(3);
+    // @ts-expect-error -- a Pick view does not keep its evidence
+    heapPickTwo.peek();
+
+    const set = OrderedSet.empty<1 | 2, "ascending">(compareNumbers).add(1);
+    const setRead: Readonly<typeof set> = set;
+    const setOmit: Omit<typeof set, "size"> = set;
+
+    const setInter: typeof set & { readonly extra: 1 } = Object.assign(set, {
+      extra: 1 as const,
+    });
+
+    const setPickOne: Pick<typeof set, "first"> = set;
+    const setPickTwo: Pick<typeof set, "first" | "add"> = set;
+
+    expectTypeOf(setRead.first()).toEqualTypeOf<1>();
+    expectTypeOf(setRead.last()).toEqualTypeOf<1>();
+    expectTypeOf(setRead.at(0)).toEqualTypeOf<1>();
+    expectTypeOf(setRead.has(1)).toEqualTypeOf<true>();
+    expectTypeOf(setRead.toArray()).toEqualTypeOf<readonly [1]>();
+    expectTypeOf(setRead.floor(1)).toEqualTypeOf<1 | 2 | undefined>();
+    expectTypeOf(setRead.lowerBound(1)).toEqualTypeOf<1 | 2 | undefined>();
+    expectTypeOf(setRead.upperBound(1)).toEqualTypeOf<1 | 2 | undefined>();
+    expectTypeOf(setRead.lower(1)).toEqualTypeOf<1 | 2 | undefined>();
+    expectTypeOf(setRead.add(2).toArray()).toEqualTypeOf<readonly [1, 2]>();
+    expectTypeOf(setRead.delete(1).toArray()).toEqualTypeOf<readonly []>();
+    expectTypeOf(
+      setRead.union(OrderedSet.empty<1 | 2, "ascending">(compareNumbers).add(2)).toArray()
+    ).toEqualTypeOf<readonly [1, 2]>();
+    expectTypeOf(setOmit.first()).toEqualTypeOf<1>();
+    expectTypeOf(setInter.first()).toEqualTypeOf<1>();
+
+    expect([setRead.first(), setOmit.first(), setInter.first()]).toStrictEqual([1, 1, 1]);
+
+    // @ts-expect-error -- a Pick view does not keep its evidence
+    setPickOne.first();
+    // @ts-expect-error -- a Pick view does not keep its evidence
+    setPickTwo.first();
+
+    const group = DisjointSet.of(1);
+    const groupRead: Readonly<typeof group> = group;
+    const groupOmit: Omit<typeof group, "size"> = group;
+
+    const groupInter: typeof group & { readonly extra: 1 } = Object.assign(group, {
+      extra: 1 as const,
+    });
+
+    const groupPickOne: Pick<typeof group, "find"> = group;
+    const groupPickTwo: Pick<typeof group, "find" | "add"> = group;
+    const mutableGroups = DisjointSet.from<number>([1]);
+    const mutableRead: Readonly<typeof mutableGroups> = mutableGroups;
+
+    expectTypeOf(groupRead.find(1)).toEqualTypeOf<1>();
+    expectTypeOf(groupOmit.find(1)).toEqualTypeOf<1>();
+    expectTypeOf(groupInter.find(1)).toEqualTypeOf<1>();
+    expectTypeOf(mutableRead.find(1)).toEqualTypeOf<number | undefined>();
+
+    mutableRead.add(2);
+
+    expect([groupRead.find(1), groupOmit.find(1), groupInter.find(1)]).toStrictEqual([1, 1, 1]);
+    expect([mutableRead.size, mutableRead.find(2)]).toStrictEqual([2, 2]);
+
+    // @ts-expect-error -- a Pick view does not keep its evidence
+    groupPickOne.find(1);
+    // @ts-expect-error -- a Pick view does not keep its evidence
+    groupPickTwo.find(1);
+  });
+
+  it("keeps ordinary intersections and refuses views that drop private class identity", () => {
+    const stack = Stack.of(1);
+    const stackRead: Readonly<typeof stack> = stack;
+    const stackPickOne: Pick<typeof stack, "peek"> = stack;
+    const stackPickTwo: Pick<typeof stack, "peek" | "tryPeek"> = stack;
+    const stackOmit: Omit<typeof stack, "pop"> = stack;
+
+    const stackInter: typeof stack & { readonly extra: 1 } = Object.assign(stack, {
+      extra: 1 as const,
+    });
+
+    expectTypeOf(stackRead.size).toEqualTypeOf<1>();
+    expectTypeOf(stackInter.peek()).toEqualTypeOf<1>();
+
+    // @ts-expect-error -- a Readonly view drops the private class identity
+    stackRead.peek();
+    // @ts-expect-error -- a Pick view of one method drops the private class identity
+    stackPickOne.peek();
+    // @ts-expect-error -- a Pick view of two methods drops the private class identity
+    stackPickTwo.peek();
+    // @ts-expect-error -- an Omit view drops the private class identity
+    stackOmit.peek();
+
+    const list = List.of(1);
+    const listRead: Readonly<typeof list> = list;
+    const listPickOne: Pick<typeof list, "at"> = list;
+    const listPickTwo: Pick<typeof list, "at" | "tryPop"> = list;
+    const listOmit: Omit<typeof list, "pop"> = list;
+
+    const listInter: typeof list & { readonly extra: 1 } = Object.assign(list, {
+      extra: 1 as const,
+    });
+
+    expectTypeOf(listRead.size).toEqualTypeOf<1>();
+    expectTypeOf(listInter.at(0)).toEqualTypeOf<1>();
+
+    // @ts-expect-error -- a Readonly view drops the private class identity
+    listRead.at(0);
+    // @ts-expect-error -- a Pick view of one method drops the private class identity
+    listPickOne.at(0);
+    // @ts-expect-error -- a Pick view of two methods drops the private class identity
+    listPickTwo.at(0);
+    // @ts-expect-error -- an Omit view drops the private class identity
+    listOmit.at(0);
+
+    const queue = Queue.of(1);
+    const queueRead: Readonly<typeof queue> = queue;
+    const queuePickOne: Pick<typeof queue, "peek"> = queue;
+    const queuePickTwo: Pick<typeof queue, "peek" | "tryPeek"> = queue;
+    const queueOmit: Omit<typeof queue, "dequeue"> = queue;
+
+    const queueInter: typeof queue & { readonly extra: 1 } = Object.assign(queue, {
+      extra: 1 as const,
+    });
+
+    expectTypeOf(queueRead.size).toEqualTypeOf<1>();
+    expectTypeOf(queueInter.peek()).toEqualTypeOf<1>();
+
+    // @ts-expect-error -- a Readonly view drops the private class identity
+    queueRead.peek();
+    // @ts-expect-error -- a Pick view of one method drops the private class identity
+    queuePickOne.peek();
+    // @ts-expect-error -- a Pick view of two methods drops the private class identity
+    queuePickTwo.peek();
+    // @ts-expect-error -- an Omit view drops the private class identity
+    queueOmit.peek();
+
+    const matrix = Matrix.of([[1]]);
+    const matrixRead: Readonly<typeof matrix> = matrix;
+    const matrixPickOne: Pick<typeof matrix, "get"> = matrix;
+    const matrixPickTwo: Pick<typeof matrix, "get" | "tryGet"> = matrix;
+    const matrixOmit: Omit<typeof matrix, "multiply"> = matrix;
+
+    const matrixInter: typeof matrix & { readonly extra: 1 } = Object.assign(matrix, {
+      extra: 1 as const,
+    });
+
+    expectTypeOf(matrixRead.rows).toEqualTypeOf<1>();
+    expectTypeOf(matrixRead.cols).toEqualTypeOf<1>();
+    expectTypeOf(matrixInter.get(0, 0)).toEqualTypeOf<number>();
+
+    // @ts-expect-error -- a Readonly view drops the private class identity
+    matrixRead.get(0, 0);
+    // @ts-expect-error -- a Pick view of one method drops the private class identity
+    matrixPickOne.get(0, 0);
+    // @ts-expect-error -- a Pick view of two methods drops the private class identity
+    matrixPickTwo.get(0, 0);
+    // @ts-expect-error -- an Omit view drops the private class identity
+    matrixOmit.get(0, 0);
+
+    const graph = Graph.from({ a: ["b"], b: [] } as const);
+    const graphRead: Readonly<typeof graph> = graph;
+    const graphPickOne: Pick<typeof graph, "vertices"> = graph;
+    const graphPickTwo: Pick<typeof graph, "vertices" | "canReach"> = graph;
+    const graphOmit: Omit<typeof graph, "neighbors"> = graph;
+
+    const graphInter: typeof graph & { readonly extra: 1 } = Object.assign(graph, {
+      extra: 1 as const,
+    });
+
+    expectTypeOf(graphInter.canReach("a", "b")).toEqualTypeOf<true>();
+    expectTypeOf(graphInter.neighbors("a")).toEqualTypeOf<readonly ["b"]>();
+
+    // @ts-expect-error -- a Readonly view drops the private class identity
+    graphRead.canReach("a", "b");
+    // @ts-expect-error -- a Pick view of one method drops the private class identity
+    graphPickOne.vertices();
+    // @ts-expect-error -- a Pick view of two methods drops the private class identity
+    graphPickTwo.canReach("a", "b");
+    // @ts-expect-error -- an Omit view drops the private class identity
+    graphOmit.canReach("a", "b");
+
+    const trie = Trie.of("a");
+    const trieRead: Readonly<typeof trie> = trie;
+    const triePickOne: Pick<typeof trie, "has"> = trie;
+    const triePickTwo: Pick<typeof trie, "has" | "prefix"> = trie;
+    const trieOmit: Omit<typeof trie, "hasWord"> = trie;
+
+    const trieInter: typeof trie & { readonly extra: 1 } = Object.assign(trie, {
+      extra: 1 as const,
+    });
+
+    expectTypeOf(trieInter.has("a")).toEqualTypeOf<true>();
+    expectTypeOf(trieInter.prefix("a")).toEqualTypeOf<readonly ["a"]>();
+
+    // @ts-expect-error -- a Readonly view drops the private class identity
+    trieRead.has("a");
+    // @ts-expect-error -- a Pick view of one method drops the private class identity
+    triePickOne.has("a");
+    // @ts-expect-error -- a Pick view of two methods drops the private class identity
+    triePickTwo.has("a");
+    // @ts-expect-error -- an Omit view drops the private class identity
+    trieOmit.has("a");
+
+    const map = TypedMap.of({ a: 1 });
+    const mapRead: Readonly<typeof map> = map;
+    const mapPickOne: Pick<typeof map, "get"> = map;
+    const mapPickTwo: Pick<typeof map, "get" | "has"> = map;
+    const mapOmit: Omit<typeof map, "delete"> = map;
+
+    const mapInter: typeof map & { readonly extra: 1 } = Object.assign(map, {
+      extra: 1 as const,
+    });
+
+    expectTypeOf(mapInter.get("a")).toEqualTypeOf<1>();
+
+    // @ts-expect-error -- a Readonly view drops the private class identity
+    mapRead.get("a");
+    // @ts-expect-error -- a Pick view of one method drops the private class identity
+    mapPickOne.get("a");
+    // @ts-expect-error -- a Pick view of two methods drops the private class identity
+    mapPickTwo.get("a");
+    // @ts-expect-error -- an Omit view drops the private class identity
+    mapOmit.get("a");
+
+    const bits = Bits.of(1);
+    const bitsRead: Readonly<typeof bits> = bits;
+    const bitsPickOne: Pick<typeof bits, "has"> = bits;
+    const bitsPickTwo: Pick<typeof bits, "has" | "with"> = bits;
+    const bitsOmit: Omit<typeof bits, "toArray"> = bits;
+
+    const bitsInter: typeof bits & { readonly extra: 1 } = Object.assign(bits, {
+      extra: 1 as const,
+    });
+
+    expectTypeOf(bitsRead.value).toEqualTypeOf<2>();
+    expectTypeOf(bitsInter.has(1)).toEqualTypeOf<true>();
+
+    // @ts-expect-error -- a Readonly view drops the private class identity
+    bitsRead.has(1);
+    // @ts-expect-error -- a Pick view of one method drops the private class identity
+    bitsPickOne.has(1);
+    // @ts-expect-error -- a Pick view of two methods drops the private class identity
+    bitsPickTwo.has(1);
+    // @ts-expect-error -- an Omit view drops the private class identity
+    bitsOmit.has(1);
+
+    const matcher = WordMatcher.of("a");
+    const matcherRead: Readonly<typeof matcher> = matcher;
+    const matcherPickOne: Pick<typeof matcher, "has"> = matcher;
+    const matcherPickTwo: Pick<typeof matcher, "has" | "replace"> = matcher;
+    const matcherOmit: Omit<typeof matcher, "first"> = matcher;
+
+    const matcherInter: typeof matcher & { readonly extra: 1 } = Object.assign(matcher, {
+      extra: 1 as const,
+    });
+
+    expectTypeOf(matcherInter.has("a")).toEqualTypeOf<true>();
+
+    // @ts-expect-error -- a Readonly view drops the private class identity
+    matcherRead.has("a");
+    // @ts-expect-error -- a Pick view of one method drops the private class identity
+    matcherPickOne.has("a");
+    // @ts-expect-error -- a Pick view of two methods drops the private class identity
+    matcherPickTwo.has("a");
+    // @ts-expect-error -- an Omit view drops the private class identity
+    matcherOmit.has("a");
   });
 });

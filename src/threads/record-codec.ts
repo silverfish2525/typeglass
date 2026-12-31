@@ -355,22 +355,21 @@ export function recordCodec(schema: object): RecordCodec<DynamicRecord> {
   const secondHash = hash(canonical, 2_538_058_380, 1_000_033);
   const stride = fields.length;
 
+  const sharesPrototypeName = fields.some((field) => field.name in Object.prototype);
+
   const pack = (records: readonly DynamicRecord[]): Float64Array<ArrayBuffer> => {
-    const sharesPrototypeName = fields.some((field) => field.name in Object.prototype);
+    const rows = [...records];
 
-    checkRecordFields(records, fields, sharesPrototypeName);
+    checkRecordFields(rows, fields, sharesPrototypeName);
 
-    const data = new Float64Array(HEADER + records.length * stride);
+    const data = new Float64Array(HEADER + rows.length * stride);
 
-    data[0] = MAGIC;
-    data[1] = records.length;
-    data[2] = firstHash;
-    data[3] = secondHash;
+    data.set([MAGIC, rows.length, firstHash, secondHash]);
 
     let offset = HEADER;
 
     for (const field of fields) {
-      field.write(records, field, data, offset, stride);
+      field.write(rows, field, data, offset, stride);
       offset += 1;
     }
 

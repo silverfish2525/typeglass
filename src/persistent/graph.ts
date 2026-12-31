@@ -1,3 +1,4 @@
+import { toItems } from "../internal/array";
 import { ReachIndex } from "../internal/reach-index";
 import { plainKeys } from "../internal/record";
 import type {
@@ -272,7 +273,7 @@ export class Graph<const A extends Adjacency, Keys extends PropertyKey = FieldKe
       }
 
       vertices.set(vertex, {
-        targets: Object.freeze([...targets]),
+        targets: Object.freeze(toItems(targets)),
         next: [],
         mark: 0,
         scans: 0,

@@ -355,6 +355,43 @@ const countingSignal = (): {
   };
 };
 
+const throwingRemovalSignal = (): {
+  readonly signal: AbortSignalLike;
+  readonly listeners: () => number;
+  readonly abort: (reason: unknown) => void;
+} => {
+  const active = new Set<() => void>();
+  let aborted = false;
+  let reason: unknown = undefined;
+
+  return {
+    signal: {
+      get aborted() {
+        return aborted;
+      },
+      get reason() {
+        return reason;
+      },
+      addEventListener: (_type, listener) => {
+        active.add(listener);
+      },
+      removeEventListener: (_type, listener) => {
+        active.delete(listener);
+        throw new Error("remove failed");
+      },
+    },
+    listeners: () => active.size,
+    abort: (nextReason) => {
+      aborted = true;
+      reason = nextReason;
+
+      for (const listener of active) {
+        listener();
+      }
+    },
+  };
+};
+
 const collectUnhandled = async (action: () => Promise<void>): Promise<readonly unknown[]> => {
   const unhandled: unknown[] = [];
 
@@ -420,6 +457,22 @@ const settleAll = async <Value>(
   } finally {
     clearTimeout(timer);
   }
+};
+
+const settledRejection = (result: PromiseSettledResult<unknown> | undefined): unknown => {
+  if (result?.status !== "rejected") {
+    throw new Error("Expected a rejected job");
+  }
+
+  return result.reason;
+};
+
+const settledValue = <Value>(result: PromiseSettledResult<Value> | undefined): Value => {
+  if (result?.status !== "fulfilled") {
+    throw new Error("Expected a fulfilled job");
+  }
+
+  return result.value;
 };
 
 describe("parallel pool", () => {
@@ -1092,6 +1145,383 @@ describe("parallel pool", () => {
     }
 
     expect(longLived.listeners()).toBe(0);
+  });
+
+  it("settles two jobs when abort listener removal throws during abort and stays usable", async () => {
+    const unhandled = await collectUnhandled(async () => {
+      const aborting = throwingRemovalSignal();
+      const pool = track(inProcessPool(1));
+
+      const aborted = pool.multiply(
+        Matrix.from([
+          [1, 2],
+          [3, 4],
+        ]),
+        Matrix.from([[5], [6]]),
+        { signal: aborting.signal }
+      );
+
+      const other = pool.multiply(Matrix.from([[2]]), Matrix.from([[3]]));
+
+      expect(() => {
+        aborting.abort("stop");
+      }).not.toThrow();
+
+      const results = await settleAll([
+        (async () => {
+          await aborted;
+
+          return 0;
+        })(),
+        (async () => {
+          const product = await other;
+
+          return product.get(0, 0);
+        })(),
+      ]);
+
+      expect(results[0]?.status).toBe("rejected");
+      expect(settledRejection(results[0])).toBe("stop");
+      expect(results[1]?.status).toBe("fulfilled");
+      expect(settledValue(results[1])).toBe(6);
+      expect(aborting.listeners()).toBe(0);
+
+      const afterAbort = await pool.multiply(Matrix.from([[4]]), Matrix.from([[5]]));
+
+      expect(afterAbort.get(0, 0)).toBe(20);
+    });
+
+    expect(unhandled).toStrictEqual([]);
+  });
+
+  it("settles two jobs when abort listener removal throws on success and stays usable", async () => {
+    const unhandled = await collectUnhandled(async () => {
+      const finishing = throwingRemovalSignal();
+      const pool = track(inProcessPool(1));
+
+      const results = await settleAll([
+        (async () => {
+          const product = await pool.multiply(Matrix.from([[2]]), Matrix.from([[3]]), {
+            signal: finishing.signal,
+          });
+
+          return product.get(0, 0);
+        })(),
+        (async () => {
+          const product = await pool.multiply(Matrix.from([[4]]), Matrix.from([[5]]));
+
+          return product.get(0, 0);
+        })(),
+      ]);
+
+      expect(results[0]?.status).toBe("fulfilled");
+      expect(results[1]?.status).toBe("fulfilled");
+      expect(settledValue(results[0])).toBe(6);
+      expect(settledValue(results[1])).toBe(20);
+      expect(finishing.listeners()).toBe(0);
+
+      const afterSuccess = await pool.multiply(Matrix.from([[3]]), Matrix.from([[7]]));
+
+      expect(afterSuccess.get(0, 0)).toBe(21);
+    });
+
+    expect(unhandled).toStrictEqual([]);
+  });
+
+  it("settles two jobs and stops the worker when abort listener removal throws on close", async () => {
+    const unhandled = await collectUnhandled(async () => {
+      const closing = throwingRemovalSignal();
+      let stopped = 0;
+
+      const pool = track(
+        createPool({
+          threads: 1,
+          createWorker: () => {
+            const base = fakeWorker();
+
+            return {
+              ...base,
+              terminate: () => {
+                stopped += 1;
+                void base.terminate?.();
+              },
+            };
+          },
+        })
+      );
+
+      const first = (async () => {
+        await pool.findWords(WordMatcher.of("a"), ["ba"], { signal: closing.signal });
+
+        return "first";
+      })();
+
+      const second = (async () => {
+        await pool.findWords(WordMatcher.of("b"), ["ab"]);
+
+        return "second";
+      })();
+
+      expect(() => {
+        pool.close();
+      }).not.toThrow();
+
+      const results = await settleAll([first, second]);
+
+      for (const result of results) {
+        expect(result.status).toBe("rejected");
+        expect(String(settledRejection(result))).toMatch(/closed/u);
+      }
+
+      expect(closing.listeners()).toBe(0);
+      expect(stopped).toBe(1);
+
+      const after = track(inProcessPool(1));
+      const afterClose = await after.multiply(Matrix.from([[3]]), Matrix.from([[4]]));
+
+      expect(afterClose.get(0, 0)).toBe(12);
+    });
+
+    expect(unhandled).toStrictEqual([]);
+  });
+
+  it("fails through the returned promise when abort registration throws before storing", async () => {
+    const unhandled = await collectUnhandled(async () => {
+      let created = 0;
+
+      const pool = track(
+        createPool({
+          threads: 1,
+          createWorker: () => {
+            created += 1;
+
+            return fakeWorker();
+          },
+        })
+      );
+
+      const signal: AbortSignalLike = {
+        aborted: false,
+        reason: undefined,
+        addEventListener: () => {
+          throw new Error("attach failed");
+        },
+        removeEventListener: () => undefined,
+      };
+
+      await expect(pool.findWords(WordMatcher.of("a"), ["ba"], { signal })).rejects.toThrow(
+        "attach failed"
+      );
+      expect(created).toBe(0);
+
+      pool.close();
+
+      const after = track(inProcessPool(1));
+      const afterRegistration = await after.multiply(Matrix.from([[3]]), Matrix.from([[4]]));
+
+      expect(afterRegistration.get(0, 0)).toBe(12);
+    });
+
+    expect(unhandled).toStrictEqual([]);
+  });
+
+  it("ignores a stored abort listener after registration throws and keeps the pool usable", async () => {
+    const unhandled = await collectUnhandled(async () => {
+      let stored: (() => void) | undefined = undefined;
+      let aborted = false;
+      let reason: unknown = undefined;
+      let created = 0;
+
+      const signal: AbortSignalLike = {
+        get aborted() {
+          return aborted;
+        },
+        get reason() {
+          return reason;
+        },
+        addEventListener: (_type, listener) => {
+          stored = listener;
+          throw new Error("stored then failed");
+        },
+        removeEventListener: () => undefined,
+      };
+
+      const pool = track(
+        createPool({
+          threads: 1,
+          createWorker: () => {
+            created += 1;
+
+            return createInProcessWorker();
+          },
+        })
+      );
+
+      await expect(pool.findWords(WordMatcher.of("a"), ["ba"], { signal })).rejects.toThrow(
+        "stored then failed"
+      );
+      expect(stored).toBeTypeOf("function");
+      expect(created).toBe(0);
+
+      aborted = true;
+      reason = { late: true };
+
+      expect(() => {
+        stored?.();
+      }).not.toThrow();
+
+      const result = await pool.findWords(WordMatcher.of("a"), ["ba"]);
+
+      expect(result[0]).toStrictEqual([...WordMatcher.of("a").matches("ba")]);
+      expect(created).toBe(1);
+
+      pool.close();
+    });
+
+    expect(unhandled).toStrictEqual([]);
+  });
+
+  it("queues no tasks when abort registration aborts synchronously and keeps the pool usable", async () => {
+    const unhandled = await collectUnhandled(async () => {
+      const reason = { during: "attach" };
+      let aborted = false;
+      let currentReason: unknown = undefined;
+      let removed = 0;
+      let created = 0;
+
+      const signal: AbortSignalLike = {
+        get aborted() {
+          return aborted;
+        },
+        get reason() {
+          return currentReason;
+        },
+        addEventListener: (_type, listener) => {
+          aborted = true;
+          currentReason = reason;
+          listener();
+        },
+        removeEventListener: () => {
+          removed += 1;
+        },
+      };
+
+      const pool = track(
+        createPool({
+          threads: 1,
+          createWorker: () => {
+            created += 1;
+
+            return createInProcessWorker();
+          },
+        })
+      );
+
+      await expect(pool.findWords(WordMatcher.of("a"), ["ba"], { signal })).rejects.toBe(reason);
+      expect(created).toBe(0);
+      expect(removed).toBe(1);
+
+      const result = await pool.findWords(WordMatcher.of("a"), ["ba"]);
+
+      expect(result[0]).toStrictEqual([...WordMatcher.of("a").matches("ba")]);
+      expect(created).toBe(1);
+
+      pool.close();
+    });
+
+    expect(unhandled).toStrictEqual([]);
+  });
+
+  it("fails a job without an unhandled rejection when aborted throws after registration", async () => {
+    const unhandled = await collectUnhandled(async () => {
+      let stored: (() => void) | undefined = undefined;
+      let created = 0;
+
+      const signal: AbortSignalLike = {
+        get aborted() {
+          if (stored !== undefined) {
+            throw new Error("aborted getter failed");
+          }
+
+          return false;
+        },
+        reason: "late abort",
+        addEventListener: (_type, listener) => {
+          stored = listener;
+        },
+        removeEventListener: () => undefined,
+      };
+
+      const pool = track(
+        createPool({
+          threads: 1,
+          createWorker: () => {
+            created += 1;
+
+            return fakeWorker();
+          },
+        })
+      );
+
+      await expect(pool.findWords(WordMatcher.of("a"), ["ba"], { signal })).rejects.toThrow(
+        "aborted getter failed"
+      );
+      expect(created).toBe(0);
+
+      const callStored = (): void => {
+        stored?.();
+      };
+
+      expect(callStored).not.toThrow();
+
+      pool.close();
+    });
+
+    expect(unhandled).toStrictEqual([]);
+  });
+
+  it("does not queue failed registration tasks on a pool that stays open", async () => {
+    const postedJobs = new Set<number>();
+
+    const pool = track(
+      createPool({
+        threads: 1,
+        createWorker: () => {
+          const base = createInProcessWorker();
+
+          return {
+            ...base,
+            postMessage: (message, transfer) => {
+              const frame = parseFrame(message);
+
+              if (frame.part >= 0) {
+                postedJobs.add(frame.job);
+              }
+
+              base.postMessage(message, transfer);
+            },
+          };
+        },
+      })
+    );
+
+    const signal: AbortSignalLike = {
+      aborted: false,
+      reason: undefined,
+      addEventListener: () => {
+        throw new Error("attach failed");
+      },
+      removeEventListener: () => undefined,
+    };
+
+    await expect(pool.findWords(WordMatcher.of("a"), ["ba"], { signal })).rejects.toThrow(
+      "attach failed"
+    );
+
+    const result = await pool.findWords(WordMatcher.of("a"), ["ba"]);
+
+    expect(result[0]).toStrictEqual([...WordMatcher.of("a").matches("ba")]);
+    expect(postedJobs.size).toBe(1);
   });
 
   it("ignores aborts after settlement and keeps the pool usable after close or abort", async () => {
@@ -2045,6 +2475,68 @@ describe("parallel protocol and validation", () => {
     const defaultPool = track(createPool());
 
     expect(defaultPool).toBeDefined();
+  });
+
+  it("fails the job and pool when unref throws at the first or last part, warm or cold", async () => {
+    const responses = (part: Frame): FakeOutcome => ({
+      message: makeFrame(part.kind, part.job, part.part, {
+        ints: [new Int32Array([0]), new Int32Array([])],
+        floats: [],
+        texts: [],
+      }),
+    });
+
+    for (const warm of [false, true]) {
+      for (const partNumber of [1, 2] as const) {
+        const unhandled = await collectUnhandled(async () => {
+          let unrefCalls = 0;
+          let throwAt = Number.POSITIVE_INFINITY;
+          let stopped = 0;
+
+          const pool = track(
+            createPool({
+              threads: 1,
+              createWorker: () => {
+                const base = fakeWorker({ respond: responses });
+
+                return {
+                  ...base,
+                  unref: () => {
+                    unrefCalls += 1;
+
+                    if (unrefCalls === throwAt) {
+                      throw new Error("unref failed");
+                    }
+                  },
+                  terminate: () => {
+                    stopped += 1;
+                    void base.terminate?.();
+                  },
+                };
+              },
+            })
+          );
+
+          const texts = ["aa", "bb"];
+
+          if (warm) {
+            await pool.findWords(WordMatcher.of("x"), texts);
+            unrefCalls = 0;
+          }
+
+          throwAt = partNumber;
+          const results = await settleAll([pool.findWords(WordMatcher.of("x"), texts)]);
+
+          expect(results[0]?.status).toBe("rejected");
+          expect(String(settledRejection(results[0]))).toMatch(/unref failed/u);
+          expect(stopped).toBe(1);
+          await expect(pool.findWords(WordMatcher.of("x"), texts)).rejects.toThrow(/unref failed/u);
+          expect(unrefCalls).toBeGreaterThanOrEqual(partNumber);
+        });
+
+        expect(unhandled).toStrictEqual([]);
+      }
+    }
   });
 
   it("tracks refs, idle garbage and multi-part failure cleanup", async () => {

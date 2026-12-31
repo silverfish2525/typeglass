@@ -1,4 +1,4 @@
-import type { CanonicalDigits, UnsignedIntegerLess } from "./integer";
+import type { CanonicalDigits, IsPlainNumberLiteral, UnsignedIntegerLess } from "./integer";
 import type { IsUnion, IsUntyped } from "./literal";
 
 /** One bit: known `true` or `false`, or `boolean` when it is not known. */
@@ -115,17 +115,15 @@ export type NotWords<A extends Word> = ExtractWord<{
 type AllowedIndexDigits = `${BitIndex}`;
 
 type IndexDigits<I extends number> =
-  IsUntyped<I> extends true
-    ? never
-    : number extends I
-      ? never
-      : CanonicalDigits<`${I}`> extends infer Digits extends string
-        ? [Digits] extends [never]
-          ? never
-          : [Digits] extends [AllowedIndexDigits]
-            ? Digits
-            : never
-        : never;
+  IsPlainNumberLiteral<I> extends true
+    ? CanonicalDigits<`${I}`> extends infer Digits extends string
+      ? [Digits] extends [never]
+        ? never
+        : [Digits] extends [AllowedIndexDigits]
+          ? Digits
+          : never
+      : never
+    : never;
 
 type SetOneBit<W extends Word, I extends BitIndex, V extends Bit> = {
   readonly [Key in keyof W]: Key extends `${I}` ? Normalize<V> : Normalize<W[Key]>;
@@ -238,8 +236,11 @@ type HasUnknownBit<W extends LooseWord> = W extends readonly [
   : false;
 
 /** The numeric value when every bit is known, otherwise `number`. */
-export type Value<W extends Word> =
-  HasUnknownBit<W> extends true ? number : ToNumber<ReverseText<ValueDigits<W>>>;
+export type Value<W extends Word> = W extends Word
+  ? HasUnknownBit<W> extends true
+    ? number
+    : ToNumber<ReverseText<ValueDigits<W>>>
+  : never;
 
 type CountBits<W extends LooseWord, Acc extends readonly 0[] = readonly []> = W extends readonly [
   infer Head extends Bit,
@@ -268,8 +269,11 @@ type CollectMembers<
   : Found;
 
 /** The set bits in ascending order when every bit is known. */
-export type Members<W extends Word> =
-  HasUnknownBit<W> extends true ? readonly BitIndex[] : CollectMembers<W>;
+export type Members<W extends Word> = W extends Word
+  ? HasUnknownBit<W> extends true
+    ? readonly BitIndex[]
+    : CollectMembers<W>
+  : never;
 
 interface HalveQuotient {
   readonly "0": "0";
@@ -323,19 +327,17 @@ type BitsFromDigits<
     : Word;
 
 type ExactDigits<N extends number> =
-  IsUntyped<N> extends true
-    ? never
-    : number extends N
+  IsPlainNumberLiteral<N> extends true
+    ? true extends IsUnion<N>
       ? never
-      : true extends IsUnion<N>
-        ? never
-        : CanonicalDigits<`${N}`> extends infer Digits extends string
-          ? [Digits] extends [never]
-            ? never
-            : UnsignedIntegerLess<Digits, "4294967296"> extends true
-              ? Digits
-              : never
-          : never;
+      : CanonicalDigits<`${N}`> extends infer Digits extends string
+        ? [Digits] extends [never]
+          ? never
+          : UnsignedIntegerLess<Digits, "4294967296"> extends true
+            ? Digits
+            : never
+        : never
+    : never;
 
 /**
  * Convert a literal whole number from 0 through 4294967295 into its 32 exact bits. Dynamic,
@@ -354,19 +356,17 @@ type InvalidLiteral<N extends number> =
   IsUntyped<N> extends true
     ? false
     : N extends number
-      ? number extends N
-        ? false
-        : CanonicalDigits<`${N}`> extends infer Digits extends string
-          ? [Digits] extends [never]
-            ? `${N}` extends
-                | `-${string}`
-                | `${string}.${string}`
-                | `${string}e${string}`
-                | `${string}E${string}`
-              ? true
-              : false
-            : UnsignedIntegerLess<"4294967295", Digits>
-          : never
+      ? IsPlainNumberLiteral<N> extends true
+        ? `${N}` extends
+            | `-${string}`
+            | `${string}.${string}`
+            | `${string}e${string}`
+            | `${string}E${string}`
+          ? true
+          : [CanonicalDigits<`${N}`>] extends [never]
+            ? false
+            : UnsignedIntegerLess<"4294967295", CanonicalDigits<`${N}`>>
+        : false
       : never;
 
 /** Report a literal outside the unsigned 32-bit range; dynamic numbers are checked at runtime. */
