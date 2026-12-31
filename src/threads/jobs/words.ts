@@ -1,6 +1,6 @@
 import { read } from "../../internal/array";
 import { WordMatcher, readWords } from "../../persistent/word-matcher";
-import { at, check, countMatches, splitRanges } from "../parallel-protocol";
+import { at, check, checkViews, countMatches, sizeAt, splitRanges } from "../parallel-protocol";
 import type { FrameData, Split } from "../parallel-protocol";
 
 export const limit = { value: 200_000 };
@@ -8,6 +8,11 @@ export const limit = { value: 200_000 };
 interface WordsInput {
   readonly matcher: WordMatcher;
   readonly texts: readonly string[];
+}
+
+interface WordsSnapshot {
+  readonly words: readonly string[];
+  readonly textLengths: readonly number[];
 }
 
 interface WordMatch {
@@ -22,20 +27,25 @@ let cached: {
   readonly index: ReadonlyMap<string, number>;
 } | null = null;
 
-export const split = (input: WordsInput, parts: number): Split => {
-  const words = readWords(input.matcher);
+export const split = (input: WordsInput, parts: number): Split<WordsSnapshot> => {
+  const words = [...readWords(input.matcher)];
+  const textLengths = input.texts.map((text) => text.length);
 
   return {
     shared: { ints: [], floats: [], texts: words },
-    parts: splitRanges(input.texts.length, parts).map(([start, count]) => ({
+    parts: splitRanges(textLengths.length, parts).map(([start, count]) => ({
       ints: [new Int32Array([start])],
       floats: [],
       texts: input.texts.slice(start, start + count),
     })),
+    snapshot: { words, textLengths },
   };
 };
 
 export const run = (shared: FrameData, part: FrameData): FrameData => {
+  checkViews(shared, "Parallel words shared data", 0, 0);
+  checkViews(part, "Parallel words part", 1, 0);
+
   if (cached === null || cached.shared !== shared) {
     const matcher = WordMatcher.from(shared.texts);
     const index = new Map<string, number>();
@@ -47,7 +57,10 @@ export const run = (shared: FrameData, part: FrameData): FrameData => {
     cached = { shared, matcher, index };
   }
 
-  const start = at(read(part.ints, 0), 0);
+  const meta = read(part.ints, 0);
+
+  check(meta.length === 1, "Parallel words part dimensions are invalid");
+  const start = sizeAt(meta, 0, "Parallel words part start is invalid");
   const counts = new Int32Array(part.texts.length);
   const triples: number[] = [];
 
@@ -66,13 +79,12 @@ export const run = (shared: FrameData, part: FrameData): FrameData => {
 };
 
 export const join = (
-  input: WordsInput,
+  snapshot: WordsSnapshot,
   replies: readonly FrameData[]
 ): readonly (readonly WordMatch[])[] => {
-  const words = readWords(input.matcher);
-  const { texts } = input;
+  const { words, textLengths } = snapshot;
   const result: (readonly WordMatch[])[] = [];
-  const ranges = splitRanges(texts.length, replies.length);
+  const ranges = splitRanges(textLengths.length, replies.length);
 
   for (const [partIndex, reply] of replies.entries()) {
     check(
@@ -89,7 +101,7 @@ export const join = (
 
     for (let local = 0; local < count; local += 1) {
       const textIndex = start + local;
-      const text = read(texts, textIndex);
+      const textLength = read(textLengths, textIndex);
       const list: WordMatch[] = [];
 
       for (let matchIndex = 0; matchIndex < at(counts, local); matchIndex += 1) {
@@ -101,7 +113,7 @@ export const join = (
         const word = words[wordNumber];
         check(word !== undefined, "Parallel word match word is outside the matcher");
         check(
-          position >= 0 && position + word.length <= text.length,
+          position >= 0 && position + word.length <= textLength,
           "Parallel word match position is invalid"
         );
         list.push({ word, start: position, end: position + word.length });

@@ -1,4 +1,6 @@
 import type { Comparator } from "../comparator";
+import { requireRealOrder } from "../comparator";
+import type { Writes } from "../types/literal";
 import { MutableOrderedSet } from "./ordered-set";
 
 interface Entry<T> {
@@ -44,6 +46,7 @@ export class MutableMultiSet<in out T> implements Iterable<T> {
    * @remarks Time O(m log m), Space O(m) for `m` initial values.
    */
   constructor(compare: Comparator<T>, values?: Iterable<T>) {
+    requireRealOrder(compare);
     this.#compare = compare;
     this.#entries = new MutableOrderedSet<Entry<T>>(entryComparator(compare));
 
@@ -83,6 +86,7 @@ export class MutableMultiSet<in out T> implements Iterable<T> {
    * @returns This multiset, for chaining.
    * @remarks Time O(log n), Space O(1).
    */
+  add(this: Writes<T>, value: T): this;
   add(value: T): this {
     this.#entries.add(probe(value, this.#nextId));
     this.#nextId += 1;

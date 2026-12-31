@@ -21,20 +21,22 @@ export type RecordOf<Schema> =
       ? { readonly [Key in keyof Schema]: KindValue<Schema[Key]> }
       : Readonly<Record<string, number | boolean | string>>;
 
-type ValidKindItems<List> = List extends readonly [infer Head, ...infer Rest]
-  ? Head extends string
-    ? Rest extends readonly unknown[]
-      ? Head extends Rest[number]
-        ? Rejected<"A field kind list repeats a string">
-        : ValidKindItems<Rest>
-      : never
-    : Rejected<"A field kind list must contain strings">
-  : never;
+type KindItemProblem<
+  List extends readonly string[],
+  Seen extends string = never,
+  Count extends readonly unknown[] = [],
+> = Count["length"] extends 256
+  ? never
+  : List extends readonly [infer Head extends string, ...infer Rest extends readonly string[]]
+    ? Head extends Seen
+      ? Rejected<"A field kind list repeats a string">
+      : KindItemProblem<Rest, Seen | Head, readonly [...Count, unknown]>
+    : never;
 
 type ValidKindList<List> = List extends readonly []
   ? Rejected<"A field kind list must not be empty">
   : List extends readonly string[]
-    ? ValidKindItems<List>
+    ? KindItemProblem<List>
     : Rejected<"A field kind list must contain strings">;
 
 type SchemaConst = Rejected<"Declare the schema with `as const`, or write it in the call">;
@@ -77,7 +79,9 @@ type ValidSchema<Schema> =
           : {
               readonly [Key in keyof Schema]: Key extends "__proto__"
                 ? Rejected<"The field name __proto__ is not allowed">
-                : ValidKind<Schema[Key]>;
+                : Key extends symbol
+                  ? Rejected<"Symbol field names are not allowed">
+                  : ValidKind<Schema[Key]>;
             }[keyof Schema]
         : Rejected<"Schema must be a plain object">;
 
@@ -102,7 +106,9 @@ type FieldReader = (
 interface Field {
   readonly name: string;
   readonly type: string;
+  readonly expected: string;
   readonly values: readonly string[];
+  readonly positions: ReadonlyMap<string, number>;
   readonly write: FieldWriter;
   readonly read: FieldReader;
 }
@@ -119,6 +125,18 @@ const MAGIC = 1_413_956_401;
 const fail = (record: number, field: string, expected: string): TypeError =>
   new TypeError(`Record ${record}: "${field}" must be ${expected}`);
 
+const expectedFor = (kind: string): string => {
+  if (kind === "number") {
+    return "a number";
+  }
+
+  if (kind === "integer") {
+    return "an integer";
+  }
+
+  return "a boolean";
+};
+
 const hash = (text: string, seed: number, prime: number): number => {
   let result = seed;
 
@@ -129,49 +147,79 @@ const hash = (text: string, seed: number, prime: number): number => {
   return result;
 };
 
-const writeNumber: FieldWriter = (records, { name }, data, offset, stride) => {
+/**
+ * Refuse inherited fields. A plain record can only have own fields, so one look at its prototype
+ * replaces a check of every field, unless a schema field is also a name on `Object.prototype`.
+ */
+const checkRecordFields = (
+  records: readonly DynamicRecord[],
+  fields: readonly Field[],
+  sharesPrototypeName: boolean
+): void => {
+  for (let index = 0; index < records.length; index += 1) {
+    const record = records[index];
+
+    if (!record || typeof record !== "object") {
+      throw new TypeError(`Record ${index} must be an object`);
+    }
+
+    const prototype: unknown = Object.getPrototypeOf(record);
+
+    if (!sharesPrototypeName && (prototype === null || prototype === Object.prototype)) {
+      continue;
+    }
+
+    for (const field of fields) {
+      if (!Object.hasOwn(record, field.name)) {
+        throw fail(index, field.name, field.expected);
+      }
+    }
+  }
+};
+
+const writeNumber: FieldWriter = (records, { name, expected }, data, offset, stride) => {
   for (let cell = offset, index = 0; index < records.length; cell += stride, index += 1) {
     const value = readAt(records, index)[name];
 
     if (typeof value !== "number") {
-      throw fail(index, name, "a number");
+      throw fail(index, name, expected);
     }
 
     data[cell] = value;
   }
 };
 
-const writeInteger: FieldWriter = (records, { name }, data, offset, stride) => {
+const writeInteger: FieldWriter = (records, { name, expected }, data, offset, stride) => {
   for (let cell = offset, index = 0; index < records.length; cell += stride, index += 1) {
     const value = readAt(records, index)[name];
 
     if (typeof value !== "number" || !Number.isSafeInteger(value)) {
-      throw fail(index, name, "an integer");
+      throw fail(index, name, expected);
     }
 
     data[cell] = value;
   }
 };
 
-const writeBoolean: FieldWriter = (records, { name }, data, offset, stride) => {
+const writeBoolean: FieldWriter = (records, { name, expected }, data, offset, stride) => {
   for (let cell = offset, index = 0; index < records.length; cell += stride, index += 1) {
     const value = readAt(records, index)[name];
 
     if (typeof value !== "boolean") {
-      throw fail(index, name, "a boolean");
+      throw fail(index, name, expected);
     }
 
     data[cell] = value ? 1 : 0;
   }
 };
 
-const writeList: FieldWriter = (records, { name, values }, data, offset, stride) => {
+const writeList: FieldWriter = (records, { name, expected, positions }, data, offset, stride) => {
   for (let cell = offset, index = 0; index < records.length; cell += stride, index += 1) {
     const value = readAt(records, index)[name];
-    const position = typeof value === "string" ? values.indexOf(value) : -1;
+    const position = typeof value === "string" ? positions.get(value) : undefined;
 
-    if (position < 0) {
-      throw fail(index, name, "a listed string");
+    if (position === undefined) {
+      throw fail(index, name, expected);
     }
 
     data[cell] = position;
@@ -234,6 +282,10 @@ export function recordCodec<const Schema extends object>(
 export function recordCodec(schema: object): RecordCodec<DynamicRecord> {
   const names = plainKeys(schema, "recordCodec");
 
+  if (Object.getOwnPropertySymbols(schema).length > 0) {
+    throw new TypeError("Symbol field names are not allowed");
+  }
+
   if (names.length === 0) {
     throw new TypeError("Schema must have at least one field");
   }
@@ -258,23 +310,41 @@ export function recordCodec(schema: object): RecordCodec<DynamicRecord> {
         read = readBoolean;
       }
 
-      fields.push({ name, type: kind, values: [], write, read });
+      fields.push({
+        name,
+        type: kind,
+        expected: expectedFor(kind),
+        values: [],
+        positions: new Map(),
+        write,
+        read,
+      });
     } else if (isList(kind) && kind.length > 0) {
-      const values: string[] = [];
+      const positions = new Map<string, number>();
 
       for (const item of kind) {
         if (typeof item !== "string") {
           throw new TypeError(`Kind list for "${name}" needs strings`);
         }
 
-        if (values.includes(item)) {
+        if (positions.has(item)) {
           throw new TypeError(`Kind list for "${name}" repeats a string`);
         }
 
-        values.push(item);
+        positions.set(item, positions.size);
       }
 
-      fields.push({ name, type: "list", values, write: writeList, read: readList });
+      const values = [...positions.keys()];
+
+      fields.push({
+        name,
+        type: "list",
+        expected: "a listed string",
+        values,
+        positions,
+        write: writeList,
+        read: readList,
+      });
     } else {
       throw new TypeError(`Unknown kind for "${name}"`);
     }
@@ -286,13 +356,9 @@ export function recordCodec(schema: object): RecordCodec<DynamicRecord> {
   const stride = fields.length;
 
   const pack = (records: readonly DynamicRecord[]): Float64Array<ArrayBuffer> => {
-    for (let index = 0; index < records.length; index += 1) {
-      const record = records[index];
+    const sharesPrototypeName = fields.some((field) => field.name in Object.prototype);
 
-      if (!record || typeof record !== "object") {
-        throw new TypeError(`Record ${index} must be an object`);
-      }
-    }
+    checkRecordFields(records, fields, sharesPrototypeName);
 
     const data = new Float64Array(HEADER + records.length * stride);
 

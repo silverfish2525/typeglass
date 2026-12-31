@@ -120,6 +120,110 @@ const wrongAnswers = (tree: FenwickTree, values: readonly number[]): readonly st
   return wrong;
 };
 
+const allSumsSafe = (items: readonly number[]): boolean => {
+  for (const item of items) {
+    if (!Number.isSafeInteger(item)) {
+      return false;
+    }
+  }
+
+  for (let start = 0; start < items.length; start += 1) {
+    let total = 0;
+
+    for (let end = start; end < items.length; end += 1) {
+      total += items[end] ?? 0;
+
+      if (!Number.isSafeInteger(total)) {
+        return false;
+      }
+    }
+  }
+
+  return true;
+};
+
+const checkHighTree = (
+  tree: FenwickTree,
+  values: readonly number[],
+  label: string,
+  failures: string[]
+): void => {
+  const size = values.length;
+
+  for (let position = 0; position < size; position += 1) {
+    if (!Object.is(tree.get(position), values[position])) {
+      failures.push(`${label} slot ${position}`);
+    }
+
+    if (!Object.is(tree.prefix(position + 1), naiveSum(values, 0, position + 1))) {
+      failures.push(`${label} prefix ${position + 1}`);
+    }
+  }
+
+  if (!Object.is(tree.sum(), naiveSum(values, 0, size))) {
+    failures.push(`${label} total`);
+  }
+
+  for (let start = 0; start <= size; start += 1) {
+    for (let end = start; end <= size; end += 1) {
+      if (!Object.is(tree.sum(start, end), naiveSum(values, start, end))) {
+        failures.push(`${label} range ${start}..${end}`);
+      }
+    }
+  }
+};
+
+const safeHighSetFailures = (): string[] => {
+  const failures: string[] = [];
+  const maximum = Number.MAX_SAFE_INTEGER;
+  const base = maximum - 2000;
+
+  for (let trial = 0; trial < 40; trial += 1) {
+    const random = createRandom(9182 + trial);
+    const size = 1 + randomInt(random, 6);
+    const values: number[] = [];
+
+    for (let index = 0; index < size; index += 1) {
+      values.push(
+        index % 2 === 0
+          ? base - randomInt(random, 100)
+          : -(base - randomInt(random, 100)) + randomInt(random, 101) - 50
+      );
+    }
+
+    if (!allSumsSafe(values)) {
+      failures.push(`trial ${trial}: initial sums are not safe`);
+    }
+
+    const tree = FenwickTree.from(values);
+
+    for (let step = 0; step < 20; step += 1) {
+      const index = randomInt(random, size);
+
+      const choices = [
+        base - randomInt(random, 500),
+        -(base - randomInt(random, 500)),
+        randomInt(random, 101) - 50,
+      ];
+
+      const value = choices[randomInt(random, choices.length)] ?? 0;
+      const candidate = [...values];
+
+      candidate[index] = value;
+
+      if (!allSumsSafe(candidate)) {
+        continue;
+      }
+
+      values[index] = value;
+      tree.set(index, value);
+      checkHighTree(tree, values, `trial ${trial} step ${step}`, failures);
+    }
+  }
+
+  return failures;
+};
+
 describe("fenwick tree", () => {
   it("keeps literal sizes for readonly tuples and widens mutable or dynamic inputs", () => {
     const empty = FenwickTree.zeros(0);
@@ -331,6 +435,17 @@ describe("fenwick tree", () => {
         }
       }
     }
+  });
+
+  it("keeps set exact when the difference of safe integers is not representable", () => {
+    expect(FenwickTree.from([-Number.MAX_SAFE_INTEGER]).set(0, 2).get(0)).toBe(2);
+    expect(FenwickTree.from([-Number.MAX_SAFE_INTEGER]).set(0, 2).sum()).toBe(2);
+    expect(FenwickTree.from([Number.MAX_SAFE_INTEGER]).set(0, -2).get(0)).toBe(-2);
+    expect(FenwickTree.from([Number.MAX_SAFE_INTEGER]).set(0, -2).sum()).toBe(-2);
+  });
+
+  it("matches a plain array for random sets near the safe integer limit", () => {
+    expect(safeHighSetFailures()).toStrictEqual([]);
   });
 
   it("allows negative deltas and preserves exact safe integers", () => {

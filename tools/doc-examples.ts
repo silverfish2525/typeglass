@@ -1,6 +1,8 @@
 /** Write every TypeScript example of the documentation to a file, so that the compiler checks it. */
 import * as FileSystem from "node:fs";
 
+import { configDiagnostics, formatCompilerDiagnostic } from "./compiler";
+
 const output = ".vp/doc-examples";
 
 const writeExamples = (): void => {
@@ -39,3 +41,13 @@ const writeExamples = (): void => {
 };
 
 writeExamples();
+
+const diagnostics = configDiagnostics(`${output}/tsconfig.json`);
+
+for (const diagnostic of diagnostics) {
+  process.stderr.write(`${formatCompilerDiagnostic(diagnostic)}\n`);
+}
+
+if (diagnostics.length > 0) {
+  process.exitCode = 1;
+}

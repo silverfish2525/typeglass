@@ -2,7 +2,7 @@ import { computeGraphRows, makeTable, snapshotGraph } from "../../algorithms/all
 import type { DistanceTable } from "../../algorithms/all-distances";
 import { read } from "../../internal/array";
 import type { AnyGraph } from "../../persistent/graph";
-import { at, check, splitRanges } from "../parallel-protocol";
+import { at, check, checkViews, sizeAt, splitRanges } from "../parallel-protocol";
 import type { FrameData, Split } from "../parallel-protocol";
 
 export const limit = { value: 5_000_000 };
@@ -12,7 +12,12 @@ interface GraphInput {
   readonly weight?: ((from: string, to: string) => number) | undefined;
 }
 
-export const split = (input: GraphInput, parts: number): Split => {
+interface GraphSnapshot {
+  readonly names: readonly string[];
+}
+
+export const split = (input: GraphInput, parts: number): Split<GraphSnapshot> => {
+  const names = input.graph.vertices();
   const { offsets, targets, weights } = snapshotGraph(input.graph, input.weight);
   const count = offsets.length - 1;
 
@@ -23,25 +28,56 @@ export const split = (input: GraphInput, parts: number): Split => {
       floats: [],
       texts: [],
     })),
+    snapshot: { names },
   };
 };
 
 export const run = (shared: FrameData, part: FrameData): FrameData => {
-  const meta = read(part.ints, 0);
-
-  const rows = computeGraphRows(
-    read(shared.ints, 0),
-    read(shared.ints, 1),
-    shared.floats.length === 0 ? null : read(shared.floats, 0),
-    at(meta, 0),
-    at(meta, 1)
+  check(
+    shared.ints.length === 2 &&
+      (shared.floats.length === 0 || shared.floats.length === 1) &&
+      shared.texts.length === 0,
+    "Parallel graph shared data has the wrong number of views"
   );
+  checkViews(part, "Parallel graph part", 1, 0, 0);
+  const offsets = read(shared.ints, 0);
+  const targets = read(shared.ints, 1);
+  const vertices = offsets.length - 1;
+
+  check(
+    vertices >= 0 && at(offsets, vertices) === targets.length,
+    "Parallel graph offsets are invalid"
+  );
+  let previous = 0;
+
+  for (let index = 0; index <= vertices; index += 1) {
+    const value = at(offsets, index);
+
+    check(value >= previous && value <= targets.length, "Parallel graph offsets are invalid");
+    previous = value;
+  }
+
+  const weights = shared.floats.length === 0 ? null : read(shared.floats, 0);
+
+  if (weights !== null) {
+    check(weights.length === targets.length, "Parallel graph weights do not match targets");
+  }
+
+  const meta = read(part.ints, 0);
+  const invalid = "Parallel graph part dimensions are invalid";
+
+  check(meta.length === 2, invalid);
+  const start = sizeAt(meta, 0, invalid);
+  const partCount = sizeAt(meta, 1, invalid);
+
+  check(start + partCount <= vertices, "Parallel graph part range is invalid");
+  const rows = computeGraphRows(offsets, targets, weights, start, partCount);
 
   return { ints: [], floats: [rows], texts: [] };
 };
 
-export const join = (input: GraphInput, replies: readonly FrameData[]): DistanceTable => {
-  const names = input.graph.vertices();
+export const join = (snapshot: GraphSnapshot, replies: readonly FrameData[]): DistanceTable => {
+  const { names } = snapshot;
   const count = names.length;
   const rows = new Float64Array(count * count);
   const ranges = splitRanges(count, replies.length);

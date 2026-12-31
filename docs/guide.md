@@ -59,7 +59,7 @@ const back = queue.at(-1); // false
 const [front, tail] = queue.dequeue(); // "first" and Queue<readonly [42, false]>
 ```
 
-Use `of` for positional values and `from` for an iterable. Readonly tuples preserve their positions. A mutable input array keeps its element type and widens its length. Reversal tracks up to 9,999 fixed positions, then widens to the element union. Direct reads and removals require a provably nonempty sequence. When the length is unknown, use `tryPeek`, `tryPop`, or `tryDequeue`. A successful removal returns the removed value and the remaining collection, leaving the original intact.
+Use `of` for positional values and `from` for an iterable. Readonly tuples preserve their positions. A mutable input array or tuple keeps its element type and widens its length. Reversal tracks up to 9,999 fixed positions, then widens to the element union. Direct reads and removals require a provably nonempty sequence. When the length is unknown, use `tryPeek`, `tryPop`, or `tryDequeue`. A successful removal returns the removed value and the remaining collection, leaving the original intact.
 
 ## Mutable stacks, deques and sorted maps
 
@@ -177,11 +177,35 @@ const present = words.has("apple"); // true
 const matches = words.prefix("app"); // readonly ["apple", "application"]
 ```
 
-Use a plain record with enumerable fields for TypedMap. Up to 120 fields, an update copies the record. A larger map builds a shared table on its first update, so that later ones copy only a small part. Trie membership distinguishes guaranteed words from the possible values of a dynamic input. `Trie.hasWord(text)` narrows a dynamic string to the stored word union on a closed word set, and returns a plain boolean for an open word set or a literal or union argument. Trie is a sorted prefix index whose `prefix` returns an ascending exact tuple for ASCII literals.
+Use a plain record with enumerable fields for TypedMap. Write the record in the call to keep [every key exact](#objects-from-a-variable). A number as a key becomes a string, as in every JavaScript object, so `TypedMap.of({ 42: "x" }).get("42")` works. A plain `__proto__: 5` in an object creates no field, so its type includes `undefined`. Up to 120 fields, an update copies the record. A larger map builds a shared table on its first update, so that later ones copy only a small part. Trie membership distinguishes guaranteed words from the possible values of a dynamic input. `Trie.hasWord(text)` narrows a dynamic string to the stored word union on a closed word set, and returns a plain boolean for an open word set or a literal or union argument. Trie is a sorted prefix index whose `prefix` returns an ascending exact tuple for ASCII literals.
+
+## Objects from a variable
+
+TypeScript lets an object hold more fields than its type says. So typeglass claims to know every key only when it sees the object itself, or when it is declared `as const`:
+
+```ts
+import { Graph, TypedMap } from "typeglass";
+
+const inline = TypedMap.of({ name: "Ada", age: 36 });
+const age = inline.get("age"); // 36
+
+const user = { name: "Ada", age: 36 };
+const fromVariable = TypedMap.of(user);
+const name = fromVariable.get("name"); // string
+
+declare const field: string;
+const known = inline.hasKey(field) ? inline.get(field) : undefined; // "Ada" | 36 | undefined
+const unsure = fromVariable.hasKey(field) ? fromVariable.get(field) : undefined; // unknown
+
+const pages = { home: ["shop"], shop: [] } as const;
+const vertices = Graph.from(pages).vertices(); // readonly ("home" | "shop")[]
+```
+
+A misspelled name such as `fromVariable.get("nme")` is an error in both cases.
 
 ## Text
 
-`Rope` stores long text as a balanced AVL tree of small leaves, so edits copy only a path and old versions stay unchanged. `SuffixArray` answers substring counts, offsets and the longest repeated substring for one fixed text. `WordMatcher` finds many words at once with Aho-Corasick; `has` returns an exact literal answer for a literal text up to 64 code units when every word is a closed literal.
+`Rope` stores long text as a balanced AVL tree of small leaves, so edits copy only a path and old versions stay unchanged. `SuffixArray` answers substring counts, offsets and the longest repeated substring for one fixed text. `WordMatcher` finds many words at once with Aho-Corasick; `has` returns an exact literal answer for a literal text up to 64 code units when every word comes from a fixed readonly tuple or `of` call of closed literals. A mutable array or tuple keeps membership open because it can change after the call.
 
 ```ts
 import { Rope, SuffixArray, WordMatcher } from "typeglass";
@@ -215,11 +239,11 @@ const indirect = path.canReach("A", "C"); // true
 const unreachable = path.canReach("C", "A"); // false
 ```
 
-Graph snapshots the adjacency lists and validates all destinations. A dynamic list keeps its element type but loses its exact length. Membership checks fall back to boolean when the answer cannot be proved within the compiler's recursion budget.
+Graph snapshots the adjacency lists and validates all destinations. A dynamic list keeps its element type but loses its exact length. Write the lists in the call to keep [every vertex exact](#objects-from-a-variable). A number as a vertex name becomes a string. Membership checks fall back to boolean when the answer cannot be proved within the compiler's recursion budget.
 
 ## Graph algorithms
 
-`typeglass/graph-algorithms` provides standalone algorithms over a `Graph`, so code that only needs the graph does not load them. `topologicalSort` returns vertices in dependency order, `findCycle` returns one cycle in edge order, `shortestPath` returns a path and distance, `distancesFrom` lists reachable distances in increasing order, and `stronglyConnectedComponents` returns components in topological order. Without a weight, paths use unit edge costs. With a weight function, edges may cost zero or `Infinity`, and a negative or NaN weight throws `RangeError`.
+`typeglass/graph-algorithms` provides standalone algorithms over a `Graph`, so code that only needs the graph does not load them. `topologicalSort` returns vertices in dependency order, `findCycle` returns one cycle in edge order, `shortestPath` returns a path and distance, `distancesFrom` lists reachable distances in increasing order, and `stronglyConnectedComponents` returns components in topological order. Without a weight, paths use unit edge costs. With a weight function, edges may cost zero or `Infinity`, and a negative or NaN weight on a visited edge throws `RangeError`.
 
 ```ts
 import { Graph } from "typeglass";
@@ -256,7 +280,7 @@ const edges = [
   { from: "a", to: "c", weight: 2 },
   { from: "b", to: "c", weight: 3 },
 ];
-const forest = minimumSpanningForest(edges); // frozen edges
+const forest = minimumSpanningForest(edges); // a frozen list of your edges
 const distances = shortestDistances(edges, "a"); // ReadonlyMap or undefined
 const flow = maximumFlow(
   [
@@ -268,11 +292,11 @@ const flow = maximumFlow(
 ); // 2
 ```
 
-`MutableTrie` stores words in place, follows UTF-16 code unit order while iterating, and skips a word deleted before the lazy iterator reaches it. `typeglass/network` works on edge lists with any `Map` key as a vertex. `minimumSpanningForest` returns frozen input edges; `shortestDistances` returns `undefined` for a reachable negative cycle; `maximumFlow` adds parallel edges and returns `Infinity` for an infinite path.
+`MutableTrie` stores words in place, follows UTF-16 code unit order while iterating, and skips a word deleted before the lazy iterator reaches it. `typeglass/network` works on edge lists with any `Map` key as a vertex. `minimumSpanningForest` returns a frozen list of your own edge objects, which stay unfrozen; `shortestDistances` returns `undefined` for a reachable negative cycle, treats a weight of `Infinity` as no edge, and throws `RangeError` for `NaN` or `-Infinity` weights; `maximumFlow` adds parallel edges and returns `Infinity` for an infinite path.
 
 ## Spatial search, Bloom filters and matching
 
-`typeglass/kd-tree` answers nearest and range queries over fixed points, and the result loses `undefined` when the entries are a nonempty literal tuple. `typeglass/bloom-filter` is a mutable probabilistic set whose members are never missed. `typeglass/search` runs A* on a graph described by callbacks, so it can be infinite, and `typeglass/network` adds `maximumMatching`.
+`typeglass/kd-tree` answers nearest and range queries over fixed points, and the result loses `undefined` when the entries are a nonempty readonly literal tuple; a mutable array or tuple keeps `undefined` because it can already be empty. The search uses a copy of the coordinates, and a hit returns your own point object. So do not change a point afterwards: the search would not notice, but the hit would show it. `typeglass/bloom-filter` is a mutable probabilistic set whose members are never missed. `typeglass/search` runs A* on a graph described by callbacks, so it can be infinite, and `typeglass/network` adds `maximumMatching`.
 
 ```ts
 import { BloomFilter, KdTree } from "typeglass";
@@ -294,7 +318,7 @@ const matching = maximumMatching([
   ["a", 1],
   ["a", 2],
   ["b", 1],
-]); // frozen input pairs, in left order
+]); // a frozen list of your pairs, in left order
 
 const path = findPath({
   start: 1,
@@ -302,6 +326,8 @@ const path = findPath({
   neighbors: (state) => [[state + 1, 1]],
 }); // { path, cost } or undefined
 ```
+
+`findPath` is A* when an `estimate` is given. The estimate must never be higher than the real remaining cost, or the path may not be the shortest. Negative or NaN estimates and visited edge costs throw `RangeError`.
 
 ## Ordered sets
 
@@ -317,7 +343,7 @@ const big = OrderedSet.of(3n, 1n, 2n, 1n);
 const bigValues = big.toArray(); // readonly [1n, 2n, 3n]
 ```
 
-Bigint literals use `compareBigInts` the same way, including `reverseOrder(compareBigInts)`, and keep exact sorted tuples up to 256 digits. Set operations require the same order on both operands: one comparator function, or built-in orders with the same direction. Fixed decimals and printable ASCII strings give exact sorted tuples within the type computation limits. Dynamic inputs and custom orders keep their element type.
+Bigint literals use `compareBigInts` the same way, including `reverseOrder(compareBigInts)`, and keep exact sorted tuples up to 256 digits; branded bigints and numbers widen. Set operations require the same order on both operands: one comparator function, or built-in orders with the same direction. Fixed decimals and printable ASCII strings give exact sorted tuples within the type computation limits. Dynamic inputs and custom orders keep their element type.
 
 Ordered collections also find nearest keys in O(log n): `lowerBound`, `upperBound`, `floor`, `lower`, `first`, and `last`. `MutableMultiSet` keeps duplicates in insertion order, and `MutableMultiMap` keeps several values per key in insertion order.
 
@@ -358,7 +384,7 @@ const mutable = MutableHeap.from([3, 1], compareNumbers);
 mutable.push(2);
 ```
 
-For up to 1,024 fixed inputs, `Heap.of` computes the removal order of plain decimal numbers, bigint literals or printable ASCII strings of up to 64 characters. `compareNumbers`, `compareBigInts`, `compareStrings` and their `reverseOrder` record their direction, so `Heap.from([3, 1], reverseOrder(compareNumbers)).peek()` is `3`, and `OrderedSet` follows the same rule. Combining sets whose recorded orders differ is a compile error. A fixed tuple passed to `Heap.from` with a custom comparator keeps the count and the union of possible values. Since the comparator can impose any order, the type system leaves the minimum open. A mutable array can change length, so `Heap.from` uses a dynamic count for it.
+For up to 1,024 fixed inputs, `Heap.of` computes the removal order of plain decimal numbers, bigint literals or printable ASCII strings of up to 64 characters. Exponents, branded values and noncanonical spellings widen the answer. `compareNumbers`, `compareBigInts`, `compareStrings` and their `reverseOrder` record their direction, so `Heap.from([3, 1], reverseOrder(compareNumbers)).peek()` is `3`, and `OrderedSet` follows the same rule. Copying the properties of a built-in comparator to your own function, with `Object.assign` or a spread, throws `TypeError`, because the type would claim the wrong order. Combining sets whose recorded orders differ is a compile error. A fixed tuple passed to `Heap.from` with a custom comparator keeps the count and the union of possible values. Since the comparator can impose any order, the type system leaves the minimum open. A mutable array or tuple can change length, so `Heap.from` uses a dynamic count for it.
 
 The persistent heap tracks whether a direct read is safe. Use `isNonEmpty()` to narrow an unknown state. `Heap.of` accepts homogeneous numbers, bigints or strings. For other values supply a total order to `Heap.from`. Ordered keys must retain their ordering while stored. Comparators should be pure and must never mutate the structure.
 
@@ -390,7 +416,7 @@ A bit that depends on a run-time value is `boolean`. Use `Bits.isIndex(value)` b
 
 ## Checking dynamic input
 
-`Graph.hasVertex`, `TypedMap.hasKey`, `Matrix.hasRow`, `Matrix.hasCol`, `Trie.hasWord`, `FenwickTree.hasIndex`, and `SegmentTree.hasIndex` narrow a dynamic key or index when the key set is closed or the literal dimension is at most 256. An open dictionary or a literal argument returns a plain boolean. Use the narrowed value for direct access.
+`Graph.hasVertex`, `TypedMap.hasKey`, `Matrix.hasRow`, `Matrix.hasCol`, `Trie.hasWord`, `FenwickTree.hasIndex`, and `SegmentTree.hasIndex` narrow a dynamic key or index when the key set is closed or the literal dimension is at most 256. An open dictionary or a literal argument returns a plain boolean. Use the narrowed value for direct access. On an open map or graph, a non-literal string is accepted directly. The map result is `unknown`, because a hidden field can have any type; known literal keys stay exact and unknown literals stay errors.
 
 ```ts
 import { Graph, TypedMap } from "typeglass";
@@ -568,7 +594,7 @@ lint: {
 },
 ```
 
-It reports only a collection that the same file creates, so it never confuses one with an array. Write `void stack.push(1)` to ignore a result on purpose.
+It reports calls on every persistent collection created in the same file, including calls whose result is a pair with a new collection. Write `void stack.push(1)` to ignore a result on purpose. It knows a collection only from a `const` that the same file creates. It misses one that comes from a function, a parameter, a field, an array, `import * as` or `const [, rest] = stack.pop()`.
 
 ## Literal inference
 

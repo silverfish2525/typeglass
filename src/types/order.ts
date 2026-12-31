@@ -1,10 +1,28 @@
 import type { Direction } from "../comparator";
-import type { CanonicalDigits, UnsignedIntegerLess } from "./integer";
+import type { Digit, UnsignedIntegerLess } from "./integer";
 import type { IsOpenKey, IsUnion } from "./literal";
 
 type Whole<S extends string> = S extends `${infer Digits}.${string}` ? Digits : S;
 
 type Fraction<S extends string> = S extends `${string}.${infer Digits}` ? Digits : "";
+
+/** Validate a digit run, capped at 256 digits. */
+type BoundedDigits<S extends string, Count extends 0[] = []> = S extends ""
+  ? true
+  : Count["length"] extends 256
+    ? false
+    : S extends `${infer _Digit extends Digit}${infer Rest}`
+      ? BoundedDigits<Rest, [...Count, 0]>
+      : false;
+
+/** After an optional minus sign, one nonempty run of decimal digits. */
+type IsSignedDigits<S extends string> = S extends `-${infer Digits}`
+  ? Digits extends ""
+    ? false
+    : BoundedDigits<Digits>
+  : S extends ""
+    ? false
+    : BoundedDigits<S>;
 
 /** Digits after the point compare like words, because the shorter spelling has no trailing zero. */
 type UnsignedBefore<A extends string, B extends string> = `${A}${B}` extends `${string}.${string}`
@@ -25,33 +43,26 @@ type NumberBefore<
     : UnsignedBefore<`${A}`, `${B}`>;
 
 type IsUnsignedDecimal<S extends string> = S extends `${infer Digits}.${infer Rest}`
-  ? [CanonicalDigits<Digits>, CanonicalDigits<Rest>] extends [Digits, Rest]
-    ? true
-    : false
+  ? Digits extends ""
+    ? false
+    : Rest extends ""
+      ? false
+      : BoundedDigits<Digits> extends true
+        ? BoundedDigits<Rest>
+        : false
   : false;
 
-/** Exponents and Infinity have no plain spelling, so they stay unordered. */
-type IsPlainNumber<N extends number> = `${N}` extends `${bigint}`
-  ? true
-  : `${N}` extends `-${infer Digits}`
-    ? IsUnsignedDecimal<Digits>
-    : IsUnsignedDecimal<`${N}`>;
-
-/** Cap bigint digit work so a very long literal falls back instead of overflowing inference. */
-type WithinDigitLimit<S extends string, Chunks extends 0[] = []> = S extends ""
-  ? true
-  : Chunks["length"] extends 32
-    ? false
-    : S extends `${string}${string}${string}${string}${string}${string}${string}${string}${infer Rest}`
-      ? WithinDigitLimit<Rest, [...Chunks, 0]>
-      : true;
-
-/** The wide bigint type is not a literal, and very long literals fall back. */
-type IsPlainBigInt<N extends bigint> = bigint extends N
+/** Exponents, brands, template patterns and Infinity have no plain spelling, so they stay unordered. */
+type IsPlainNumber<N extends number> = number extends N
   ? false
-  : `${N}` extends `-${infer Digits}`
-    ? WithinDigitLimit<Digits>
-    : WithinDigitLimit<`${N}`>;
+  : `${N}` extends `${bigint}`
+    ? IsSignedDigits<`${N}`>
+    : `${N}` extends `-${infer Digits}`
+      ? IsUnsignedDecimal<Digits>
+      : IsUnsignedDecimal<`${N}`>;
+
+/** The wide bigint type is not a literal, and brands or long literals fall back. */
+type IsPlainBigInt<N extends bigint> = bigint extends N ? false : IsSignedDigits<`${N}`>;
 
 export type OrderLimit = 1024;
 

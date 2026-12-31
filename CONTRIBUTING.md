@@ -14,6 +14,8 @@ Run `vp run test:soundness` after changing an inferred type. It runs thousands o
 
 Run `vp run test:browsers` after changing something that depends on the environment, such as threads. It runs the tests in Chromium, Firefox and WebKit, and is not part of `vp run ci`. Run `vp run test:parallel` to check the thread pool with real threads.
 
+Run `vp run package:extension` to build the editor extension and check its package. `vp run test:editor` downloads VS Code once, then opens it and tests the real hovers. It is not part of `vp run ci`.
+
 See [const generics](docs/const-generics.md) for when a type parameter is `const`.
 
 Run `vp run ci` for everything that a pull request must pass. [AGENTS.md](AGENTS.md) has the design rules.
@@ -22,4 +24,4 @@ Run `vp run ci` for everything that a pull request must pass. [AGENTS.md](AGENTS
 
 1. In a pull request, set the new version in package.json and in `PARALLEL_VERSION` in src/threads/parallel-protocol.ts, and add a `## v1.2.3` section to CHANGELOG.md. `vp run ci` fails when the two versions differ.
 2. After the merge, tag that commit on main and push the tag: `git tag v1.2.3 && git push origin v1.2.3`.
-3. The publish workflow tests and stages the package. A maintainer approves it on npm, and the workflow then creates the GitHub release.
+3. The publish workflow refuses a commit that is not on main or did not pass every check there, so wait for the checks of main first. It then tests and stages the package. A maintainer approves it on npm, and the workflow then creates the GitHub release.

@@ -2,7 +2,8 @@ import stringWidth from "string-width";
 
 export interface GraphVertex {
   readonly name: string;
-  readonly targets: readonly string[];
+  readonly targets: readonly string[] | null;
+  readonly moreTargets?: number;
 }
 
 export type Contents =
@@ -40,11 +41,17 @@ interface OrderedSetModel {
   readonly contents: Contents;
 }
 
-interface TypedMapModel {
-  readonly kind: "typed-map";
-  readonly entries: readonly { readonly name: string; readonly value: string }[];
-  readonly more: number;
-}
+type TypedMapModel =
+  | {
+      readonly kind: "typed-map";
+      readonly entries: readonly { readonly name: string; readonly value: string }[];
+      readonly more: number;
+    }
+  | {
+      readonly kind: "typed-map";
+      readonly keyType: "string" | "number";
+      readonly itemType: string;
+    };
 
 interface TrieModel {
   readonly kind: "trie";
@@ -91,6 +98,7 @@ export type StructureModel =
   | TrieModel
   | BitsModel;
 
+const drawingWidth = 70;
 const graphemeSegmenter = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 
 export const escapeText = (text: string): string => text.replaceAll("```", "\\`\\`\\`");
@@ -125,7 +133,29 @@ const centerText = (text: string, width: number): string => {
   return `${" ".repeat(left)}${text}${" ".repeat(remaining - left)}`;
 };
 
-const formatItem = (text: string): string => escapeText(truncateText(text, 16));
+const formatLabel = (text: string, width: number): string => escapeText(truncateText(text, width));
+
+const fitLabels = (
+  texts: readonly string[],
+  measure: (labels: readonly string[]) => number
+): readonly string[] => {
+  const widest = Math.max(0, ...texts.map((text) => stringWidth(text)));
+  let low = 0;
+  let high = widest;
+
+  while (low < high) {
+    const limit = Math.ceil((low + high) / 2);
+    const labels = texts.map((text) => formatLabel(text, limit));
+
+    if (measure(labels) <= drawingWidth) {
+      low = limit;
+    } else {
+      high = limit - 1;
+    }
+  }
+
+  return texts.map((text) => formatLabel(text, low));
+};
 
 const pushMore = (lines: string[], more: number, indent: string): void => {
   if (more > 0) {
@@ -239,12 +269,27 @@ const gridBoxLines = (
 
 const emptyBoxLines = (baseIndent: string): string[] => gridBoxLines([""], baseIndent, false);
 
+const stackBoxIndent = 5;
+const stackTopSuffix = " ← top";
+const stackControl = "push ↓  ↑ pop";
+
 const drawStack = (model: StackModel): string => {
   const lines: string[] = [];
   const name = model.label ?? "Stack";
   const { contents } = model;
   const hasItems = "items" in contents;
-  const items = hasItems ? contents.items.map(formatItem) : [];
+
+  const items = hasItems
+    ? fitLabels(contents.items, (labels) => {
+        const innerWidth =
+          labels.length === 0 ? 9 : Math.max(...labels.map((text) => stringWidth(text))) + 2;
+
+        const boxLine = stackBoxIndent + 1 + innerWidth + 1;
+
+        return labels.length === 0 ? boxLine : boxLine + stringWidth(stackTopSuffix);
+      })
+    : [];
+
   const more = hasItems ? contents.more : 0;
 
   lines.push(
@@ -254,48 +299,56 @@ const drawStack = (model: StackModel): string => {
   const innerWidth =
     items.length === 0 ? 9 : Math.max(...items.map((text) => stringWidth(text))) + 2;
 
-  const boxIndent = 5;
-  const control = "push ↓  ↑ pop";
   const boxWidth = innerWidth + 2;
-  const controlWidth = stringWidth(control);
+  const controlWidth = stringWidth(stackControl);
 
   const controlIndent =
     boxWidth >= controlWidth
-      ? boxIndent + Math.floor((boxWidth - controlWidth) / 2)
-      : Math.max(0, boxIndent + boxWidth - controlWidth);
+      ? stackBoxIndent + Math.floor((boxWidth - controlWidth) / 2)
+      : Math.max(0, stackBoxIndent + boxWidth - controlWidth);
 
-  lines.push(`${" ".repeat(controlIndent)}${control}`);
+  lines.push(`${" ".repeat(controlIndent)}${stackControl}`);
 
   if (items.length === 0) {
-    lines.push(`${" ".repeat(boxIndent)}│${" ".repeat(innerWidth)}│`);
+    lines.push(`${" ".repeat(stackBoxIndent)}│${" ".repeat(innerWidth)}│`);
   } else {
     for (const [index, text] of items.toReversed().entries()) {
-      const suffix = index === 0 ? " ← top" : "";
-      lines.push(`${" ".repeat(boxIndent)}│${centerText(text, innerWidth)}│${suffix}`);
+      const suffix = index === 0 ? stackTopSuffix : "";
+      lines.push(`${" ".repeat(stackBoxIndent)}│${centerText(text, innerWidth)}│${suffix}`);
     }
   }
 
-  lines.push(`${" ".repeat(boxIndent)}└${"─".repeat(innerWidth)}┘`);
-  pushMore(lines, more, " ".repeat(boxIndent));
+  lines.push(`${" ".repeat(stackBoxIndent)}└${"─".repeat(innerWidth)}┘`);
+  pushMore(lines, more, " ".repeat(stackBoxIndent));
 
   return lines.join("\n");
 };
+
+const queuePrefix = "  out ←  ";
+const queueSuffix = "   ← in";
 
 const drawQueue = (model: QueueModel): string => {
   const lines: string[] = [];
   const name = model.label ?? "Queue";
   const { contents } = model;
   const hasItems = "items" in contents;
-  const items = hasItems ? contents.items.map(formatItem) : [];
+
+  const items = hasItems
+    ? fitLabels(contents.items, (labels) => {
+        const row = renderBoxRow(labels, "open");
+
+        return stringWidth(queuePrefix) + 1 + stringWidth(row.middle) + stringWidth(queueSuffix);
+      })
+    : [];
+
   const more = hasItems ? contents.more : 0;
   const row = renderBoxRow(items, "open");
-  const prefix = "  out ←  ";
-  const indent = " ".repeat(prefix.length);
+  const indent = " ".repeat(queuePrefix.length);
 
   lines.push(
     hasItems ? `${name}:` : `${name}, holds ${escapeText(contents.itemType)}:`,
     `${indent}${row.top}`,
-    `${prefix} ${row.middle}   ← in`,
+    `${queuePrefix} ${row.middle}${queueSuffix}`,
     `${indent}${row.bottom}`
   );
   pushMore(lines, more, indent);
@@ -389,13 +442,29 @@ const renderHeapConnectors = (
     .trimEnd();
 };
 
+const heapBaseIndent = "      ";
+
+const heapWidth = (labels: readonly string[]): number => {
+  const { positions, maxLevel } = layoutHeap(labels);
+  let width = 0;
+
+  for (let level = 0; level <= maxLevel; level += 1) {
+    width = Math.max(
+      width,
+      heapBaseIndent.length + stringWidth(renderHeapLevel(labels, positions, level))
+    );
+  }
+
+  return width;
+};
+
 const drawHeap = (model: HeapModel): string => {
   const title = model.order === "smallest" ? "Heap, smallest first" : "Heap, largest first";
   const lines: string[] = [`${title}:`];
   const { contents } = model;
   const items = "items" in contents ? contents : { items: [], more: 0 };
-  const labels = items.items.map(formatItem);
-  const baseIndent = "      ";
+  const labels = items.items.length === 0 ? [] : fitLabels(items.items, heapWidth);
+  const baseIndent = heapBaseIndent;
 
   if (labels.length === 0) {
     pushMore(lines, items.more, baseIndent);
@@ -443,7 +512,12 @@ const drawList = (model: ListModel): string => {
     return lines.join("\n");
   }
 
-  lines.push(...gridBoxLines(contents.items.map(formatItem), baseIndent, true));
+  const labels = fitLabels(
+    contents.items,
+    (items) => stringWidth(baseIndent) + renderBoxRow(items, "grid").width
+  );
+
+  lines.push(...gridBoxLines(labels, baseIndent, true));
   pushMore(lines, contents.more, baseIndent);
 
   return lines.join("\n");
@@ -470,21 +544,42 @@ const drawOrderedSet = (model: OrderedSetModel): string => {
     return lines.join("\n");
   }
 
-  lines.push(...gridBoxLines(contents.items.map(formatItem), baseIndent, false));
+  const labels = fitLabels(
+    contents.items,
+    (items) => stringWidth(baseIndent) + renderBoxRow(items, "grid").width
+  );
+
+  lines.push(...gridBoxLines(labels, baseIndent, false));
   pushMore(lines, contents.more, baseIndent);
 
   return lines.join("\n");
 };
 
 const drawTypedMap = (model: TypedMapModel): string => {
+  if ("itemType" in model) {
+    return `TypedMap, holds ${escapeText(model.itemType)} under ${model.keyType} keys:`;
+  }
+
   const { entries, more } = model;
 
   if (entries.length === 0) {
     return "TypedMap, empty:";
   }
 
-  const names = entries.map((entry) => escapeText(truncateText(entry.name, 16)));
-  const values = entries.map((entry) => escapeText(truncateText(entry.value, 16)));
+  const rawNames = entries.map((entry) => entry.name);
+  const rawValues = entries.map((entry) => entry.value);
+
+  const labels = fitLabels([...rawNames, ...rawValues], (items) => {
+    const names = items.slice(0, rawNames.length);
+    const values = items.slice(rawNames.length);
+    const nameWidth = Math.max(...names.map((name) => stringWidth(name)));
+    const valueWidth = Math.max(...values.map((value) => stringWidth(value)));
+
+    return 2 + nameWidth + 3 + valueWidth;
+  });
+
+  const names = labels.slice(0, rawNames.length);
+  const values = labels.slice(rawNames.length);
   const nameWidth = Math.max(...names.map((name) => stringWidth(name)));
   const lines = ["TypedMap:"];
 
@@ -550,35 +645,41 @@ const buildTrie = (words: readonly string[]): TrieNode => {
   return compress(root);
 };
 
-const trieLabel = (node: TrieNode): string =>
-  `${escapeText(node.segment)}${node.wordEnd ? "·" : ""}`;
+const trieLabel = (node: TrieNode, linePrefix: string): string => {
+  const end = node.wordEnd ? "·" : "";
+  const width = Math.max(0, drawingWidth - stringWidth(linePrefix) - stringWidth(end));
+
+  return `${escapeText(truncateText(node.segment, width))}${end}`;
+};
 
 const drawTrie = (model: TrieModel): string => {
   const title = "Trie (· marks the end of a word):";
   const lines = [title];
 
   if (model.mayAlsoHold !== undefined) {
-    lines.push(`  may also hold ${escapeText(model.mayAlsoHold)}`);
+    const prefix = "  may also hold ";
+    const width = Math.max(0, drawingWidth - stringWidth(prefix));
+    lines.push(`${prefix}${escapeText(truncateText(model.mayAlsoHold, width))}`);
   }
 
   if (model.words.length === 0) {
     return lines.join("\n");
   }
 
-  const words = model.words.map((word) => truncateText(word, 16));
-  const root = buildTrie(words);
+  const root = buildTrie(model.words);
   const baseIndent = "  ";
 
   const renderChildren = (nodes: readonly TrieNode[], prefix: string): void => {
     for (const [index, node] of nodes.entries()) {
       const last = index === nodes.length - 1;
-      lines.push(`${baseIndent}${prefix}${last ? "└─ " : "├─ "}${trieLabel(node)}`);
+      const linePrefix = `${baseIndent}${prefix}${last ? "└─ " : "├─ "}`;
+      lines.push(`${linePrefix}${trieLabel(node, linePrefix)}`);
       renderChildren(node.children, `${prefix}${last ? "   " : "│  "}`);
     }
   };
 
   if (root.segment.length > 0) {
-    lines.push(`${baseIndent}${trieLabel(root)}`);
+    lines.push(`${baseIndent}${trieLabel(root, baseIndent)}`);
   }
 
   renderChildren(root.children, "");
@@ -623,7 +724,7 @@ const longestSimplePath = (vertices: readonly GraphVertex[]): readonly string[] 
   for (const vertex of vertices) {
     targets.set(
       vertex.name,
-      vertex.targets.filter((target) => known.has(target))
+      (vertex.targets ?? []).filter((target) => known.has(target))
     );
   }
 
@@ -659,21 +760,74 @@ const longestSimplePath = (vertices: readonly GraphVertex[]): readonly string[] 
   return best;
 };
 
-const formatVertexName = (name: string): string => escapeText(truncateText(name, 16));
-
 const drawGraphList = (vertices: readonly GraphVertex[], more: number): string => {
   const lines = ["Graph:"];
 
   for (const vertex of vertices) {
-    const name = formatVertexName(vertex.name);
-    const targets = vertex.targets.map(formatVertexName).join(", ");
+    if (vertex.targets === null) {
+      const [name] = fitLabels(
+        [vertex.name],
+        (labels) => stringWidth("  ") + stringWidth(labels[0] ?? "") + stringWidth(" → ?")
+      );
 
-    lines.push(targets.length === 0 ? `  ${name}` : `  ${name} → ${targets}`);
+      lines.push(`  ${name} → ?`);
+      continue;
+    }
+
+    if (vertex.targets.length === 0) {
+      const [name] = fitLabels(
+        [vertex.name],
+        (labels) => stringWidth("  ") + stringWidth(labels[0] ?? "")
+      );
+
+      lines.push(`  ${name}`);
+      continue;
+    }
+
+    const labels = fitLabels([vertex.name, ...vertex.targets], (items) => {
+      const [name, ...targets] = items;
+      const extra = (vertex.moreTargets ?? 0) > 0 ? ", …" : "";
+
+      return (
+        stringWidth("  ") +
+        stringWidth(name ?? "") +
+        stringWidth(" → ") +
+        stringWidth(targets.join(", ")) +
+        stringWidth(extra)
+      );
+    });
+
+    const [name, ...targets] = labels;
+    const extra = (vertex.moreTargets ?? 0) > 0 ? ", …" : "";
+
+    lines.push(`  ${name ?? ""} → ${targets.join(", ")}${extra}`);
   }
 
   pushMore(lines, more, "  ");
 
   return lines.join("\n");
+};
+
+const fitsGraphPicture = (vertices: readonly GraphVertex[], more: number): boolean => {
+  if (more > 0 || vertices.length > 6) {
+    return false;
+  }
+
+  let edgeCount = 0;
+
+  for (const vertex of vertices) {
+    if (vertex.targets === null || (vertex.moreTargets ?? 0) > 0) {
+      return false;
+    }
+
+    edgeCount += vertex.targets.length;
+
+    if (edgeCount > 8) {
+      return false;
+    }
+  }
+
+  return true;
 };
 
 const drawGraph = (model: GraphModel): string => {
@@ -683,13 +837,21 @@ const drawGraph = (model: GraphModel): string => {
 
   const { vertices, more } = model;
 
-  const edges = vertices.flatMap((vertex) =>
-    vertex.targets.map((target) => ({ from: vertex.name, to: target }))
-  );
+  if (!fitsGraphPicture(vertices, more)) {
+    return drawGraphList(vertices, more);
+  }
+
+  const edges: { readonly from: string; readonly to: string }[] = [];
+
+  for (const vertex of vertices) {
+    for (const target of vertex.targets ?? []) {
+      edges.push({ from: vertex.name, to: target });
+    }
+  }
 
   const path = longestSimplePath(vertices);
 
-  if (more > 0 || vertices.length > 6 || edges.length > 8 || path.length < 3) {
+  if (path.length < 3) {
     return drawGraphList(vertices, more);
   }
 
@@ -716,30 +878,36 @@ const drawGraph = (model: GraphModel): string => {
     }
   }
 
-  const row = renderBoxRow(path.map(formatVertexName), "separate", connectors);
+  const labels = fitLabels(
+    path,
+    (pathLabels) => 2 + renderBoxRow(pathLabels, "separate", connectors).width
+  );
 
-  if (2 + row.width > 70) {
-    return drawGraphList(vertices, more);
-  }
-
+  const row = renderBoxRow(labels, "separate", connectors);
   const lines = ["Graph:", `  ${row.top}`, `  ${row.middle}`, `  ${row.bottom}`];
   const remaining = edges.filter((edge) => !represented.has(edgeKey(edge.from, edge.to)));
 
   if (remaining.length > 0) {
-    const text = remaining
-      .map((edge) => `${formatVertexName(edge.from)} → ${formatVertexName(edge.to)}`)
-      .join(", ");
+    const edgeLabels = fitLabels(
+      remaining.map((edge) => `${edge.from} → ${edge.to}`),
+      (items) => stringWidth("  also: ") + stringWidth(items.join(", "))
+    );
 
-    lines.push(`  also: ${text}`);
+    lines.push(`  also: ${edgeLabels.join(", ")}`);
   }
 
   const connected = new Set(edges.flatMap((edge) => [edge.from, edge.to]));
 
-  const unconnected = vertices.flatMap((vertex) =>
-    connected.has(vertex.name) ? [] : [formatVertexName(vertex.name)]
+  const unconnectedNames = vertices.flatMap((vertex) =>
+    connected.has(vertex.name) ? [] : [vertex.name]
   );
 
-  if (unconnected.length > 0) {
+  if (unconnectedNames.length > 0) {
+    const unconnected = fitLabels(
+      unconnectedNames,
+      (items) => stringWidth("  unconnected: ") + stringWidth(items.join(", "))
+    );
+
     lines.push(`  unconnected: ${unconnected.join(", ")}`);
   }
 

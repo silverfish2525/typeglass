@@ -1,5 +1,5 @@
 import { read } from "../internal/array";
-import type { Rejected } from "../types/literal";
+import type { Rejected, Writes } from "../types/literal";
 
 interface TreapNode<T> {
   value: T;
@@ -290,6 +290,7 @@ export class MutableSequence<
    * @returns This sequence, for chaining.
    * @remarks Expected time O(log n). Throws RangeError for a wrong position.
    */
+  set(this: Writes<T>, index: number, value: T): this;
   set(index: number, value: T): this {
     requireIndex(index, this.size, false);
     const node = this.#nodeAt(index);
@@ -308,6 +309,7 @@ export class MutableSequence<
    * @returns This sequence, for chaining.
    * @remarks Expected time O(log n).
    */
+  push(this: Writes<T>, value: T): this;
   push(value: T): this {
     return this.insert(this.size, value);
   }
@@ -319,6 +321,7 @@ export class MutableSequence<
    * @returns This sequence, for chaining.
    * @remarks Expected time O(log n + values.length). Throws RangeError for a wrong position.
    */
+  insert(this: Writes<T>, index: number, ...values: T[]): this;
   insert(index: number, ...values: T[]): this {
     requireIndex(index, this.size, true);
 
@@ -455,6 +458,7 @@ export class MutableSequence<
    * @returns This sequence, for chaining.
    * @remarks Expected time O(log n). Appending the same sequence throws TypeError.
    */
+  append(this: Writes<T>, other: MutableSequence<T>): this;
   append(other: MutableSequence<T>): this {
     if (other === this) {
       throw new TypeError("Cannot append a sequence to itself");

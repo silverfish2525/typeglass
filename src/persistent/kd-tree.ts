@@ -1,6 +1,6 @@
 import { read } from "../internal/array";
 import { MutableHeap } from "../mutable/heap";
-import type { Checked, IsUnion, IsUntyped, Widen } from "../types/literal";
+import type { Checked, IsMutableInput, IsUnion, IsUntyped, Widen } from "../types/literal";
 
 type Entry = readonly [readonly number[], unknown];
 
@@ -8,9 +8,11 @@ type PointLength<Point> =
   IsUntyped<Point> extends true
     ? number
     : Point extends readonly number[]
-      ? number extends Point["length"]
+      ? true extends IsMutableInput<Point>
         ? number
-        : Point["length"]
+        : number extends Point["length"]
+          ? number
+          : Point["length"]
       : never;
 
 type LengthsOf<Entries extends readonly Entry[]> =
@@ -55,13 +57,15 @@ type ValueOf<Entries extends readonly Entry[]> =
 type HasEntries<Entries extends readonly Entry[]> =
   IsUntyped<Entries> extends true
     ? boolean
-    : number extends Entries["length"]
+    : true extends IsMutableInput<Entries>
       ? boolean
-      : true extends IsUnion<Entries>
+      : number extends Entries["length"]
         ? boolean
-        : Entries extends readonly []
-          ? false
-          : true;
+        : true extends IsUnion<Entries>
+          ? boolean
+          : Entries extends readonly []
+            ? false
+            : true;
 
 interface Hit {
   readonly index: number;
@@ -74,6 +78,7 @@ const treeToken: unique symbol = Symbol("KdTree");
 export interface KdTreeData {
   readonly points: readonly (readonly number[])[];
   readonly values: readonly unknown[];
+  readonly coords: readonly (readonly number[])[];
   readonly width: number;
 }
 
@@ -83,6 +88,9 @@ export let readKdTree: (tree: KdTree<readonly number[], unknown>) => KdTreeData;
 
 const compareHits = (left: Hit, right: Hit): number =>
   left.distance - right.distance || left.index - right.index;
+
+const LOWER_DISTANCE = 1e-150;
+const UPPER_DISTANCE = 1e154;
 
 const swap = (items: number[], left: number, right: number): void => {
   const value = read(items, left);
@@ -183,6 +191,7 @@ export class KdTree<
     readKdTree = (tree: KdTree<readonly number[], unknown>): KdTreeData => ({
       points: tree.#points,
       values: tree.#values,
+      coords: tree.#coords,
       width: tree.#width,
     });
   }
@@ -226,6 +235,11 @@ export class KdTree<
     this.#order = order;
     this.#width = width;
   }
+  /**
+   * Build a tree from point-value pairs. Searches use a copy of each point's coordinates, so later
+   * changes to the input points do not affect them. A hit still returns your original point object
+   * and value from `entries`.
+   */
   static from<const Entries extends readonly Entry[]>(
     entries: Checked<ValidLengths<Entries>, Entries>
   ): KdTree<PointOf<Entries>, ValueOf<Entries>, HasEntries<Entries>>;
@@ -376,10 +390,40 @@ export class KdTree<
 
     for (let axis = 0; axis < this.#width; axis += 1) {
       const difference = read(coordinates, axis) - read(point, axis);
+
       total += difference * difference;
     }
 
     return Math.sqrt(total);
+  }
+  #scaledDistance(point: readonly number[], coordinates: readonly number[]): number {
+    let scale = 0;
+
+    for (let axis = 0; axis < this.#width; axis += 1) {
+      const absolute = Math.abs(read(coordinates, axis) - read(point, axis));
+
+      if (absolute > scale) {
+        scale = absolute;
+      }
+    }
+
+    if (scale === 0) {
+      return 0;
+    }
+
+    if (!Number.isFinite(scale)) {
+      return Number.POSITIVE_INFINITY;
+    }
+
+    let total = 0;
+
+    for (let axis = 0; axis < this.#width; axis += 1) {
+      const scaled = (read(coordinates, axis) - read(point, axis)) / scale;
+
+      total += scaled * scaled;
+    }
+
+    return scale * Math.sqrt(total);
   }
   /** The hits within the radius, nearest first. With more than `count`, the farthest ones go. */
   #collect(point: readonly number[], count: number, radius: number): readonly Hit[] {
@@ -392,7 +436,11 @@ export class KdTree<
 
       const middle = Math.floor((start + end) / 2);
       const index = read(this.#order, middle);
-      const distance = this.#distance(point, index);
+      let distance = this.#distance(point, index);
+
+      if (distance < LOWER_DISTANCE || distance > UPPER_DISTANCE) {
+        distance = this.#scaledDistance(point, read(this.#coords, index));
+      }
 
       if (distance <= radius) {
         farthest.push({ distance, index });

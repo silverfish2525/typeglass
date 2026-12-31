@@ -6,8 +6,10 @@ import { readModel } from "./read";
 
 export const drawingAt = async (
   snapshot: Snapshot,
-  { textDocument: document, position }: LspMiddlewareContext<"textDocument/hover">["params"]
+  { textDocument: document, position }: LspMiddlewareContext<"textDocument/hover">["params"],
+  signal: AbortSignal
 ): Promise<string | undefined> => {
+  signal.throwIfAborted();
   const project = await snapshot.getDefaultProjectForFile(document);
   const file = await project?.program.getSourceFile(document);
 
@@ -22,7 +24,8 @@ export const drawingAt = async (
   }
 
   const type = await project.checker.getTypeAtPosition(document, offset);
-  const model = type === undefined ? null : await readModel(type, project.checker);
+
+  const model = type === undefined ? null : await readModel(type, project.checker, signal);
 
   return model === null ? undefined : draw(model);
 };

@@ -744,11 +744,11 @@ export const rejected = (): void => {
   // @ts-expect-error -- a view cannot hide graph vertices
   accept<Graph<{ readonly a: readonly string[] }>>(graph);
 
-  // @ts-expect-error -- a view cannot hide map fields
-  accept<TypedMap<{ a: number }>>(map);
+  // @ts-expect-error -- a closed view cannot hide map fields
+  accept<TypedMap<{ readonly a: number }>>(map);
 
-  // @ts-expect-error -- forgetting b before widening optional b is rejected
-  accept<TypedMap<{ a: 1 }>>(source);
+  // @ts-expect-error -- forgetting b before widening a closed optional map is rejected
+  accept<TypedMap<{ readonly a: 1 }>>(source);
 
   checkDynamicStackRejection();
   checkDynamicQueueRejection();

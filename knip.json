@@ -1,7 +1,7 @@
 {
   "$schema": "https://unpkg.com/knip@6/schema.json",
   "ignore": ["tests/fixtures/**"],
-  "ignoreDependencies": ["@arethetypeswrong/core", "publint"],
+  "ignoreDependencies": ["@arethetypeswrong/core", "publint", "rollup-plugin-license"],
   "rules": {
     "cycles": "error"
   },
@@ -11,7 +11,12 @@
       "entry": ["tests/typescript-versions/consumer.ts"]
     },
     "extension": {
-      "entry": ["tests/**/*.test.ts", "sample/demo.ts"],
+      "entry": [
+        "tests/**/*.test.ts",
+        "tests/package-check.ts",
+        "tests/editor/*.ts",
+        "sample/demo.ts"
+      ],
       "project": ["src/**/*.ts!", "tests/**/*.ts", "sample/**/*.ts"],
       "ignoreExportsUsedInFile": true,
       "ignoreIssues": {

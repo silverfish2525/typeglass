@@ -5,6 +5,16 @@ export interface Rejected<Message extends string> {
   readonly [rejected]: Message;
 }
 
+interface WriteEvidence<in out T> {
+  readonly "~writes"?: (item: T) => T;
+}
+
+/**
+ * The receiver of a method that stores T. Comparing receivers is invariant, so a wider view such as
+ * Pick or Readonly is rejected; method parameters alone are compared loosely.
+ */
+export type Writes<T> = object & WriteEvidence<T>;
+
 /** A finite string key requires a property. A string index or template pattern can be empty. */
 export type IsOpenKey<K extends string> = K extends string
   ? // oxlint-disable-next-line typescript/no-generated-empty-object-type -- The empty record checks whether K requires an own property.
@@ -62,11 +72,20 @@ export type Meet<Boxes> = (
 type CertainWord<W extends string> =
   true extends IsUnion<W> ? never : IsOpenKey<W> extends true ? never : W;
 
+/** A mutable array or tuple can change length after its type was written. */
+export type IsMutableInput<Items extends readonly unknown[]> = Items extends unknown[]
+  ? true
+  : false;
+
 export type Guaranteed<Input extends readonly string[]> =
-  true extends IsUnion<Input>
+  IsUntyped<Input> extends true
     ? never
-    : { [I in keyof Input]: CertainWord<Input[I]> }[Exclude<
-        keyof Input,
-        keyof (readonly string[])
-      > &
-        `${number}`];
+    : true extends IsMutableInput<Input>
+      ? never
+      : true extends IsUnion<Input>
+        ? never
+        : { [I in keyof Input]: CertainWord<Input[I]> }[Exclude<
+            keyof Input,
+            keyof (readonly string[])
+          > &
+            `${number}`];

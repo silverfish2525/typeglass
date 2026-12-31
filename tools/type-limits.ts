@@ -12,10 +12,13 @@ const ordered = series(1024, (i) => String((i * 73) % 1024));
 const digits = series(8192, () => "9");
 const factors = series(512, (i) => String(i + 1));
 
+const labels = series(1005, (i) => `"label-${i}"`);
 const products = ".multiply(identity)".repeat(24);
 
 const source = `
 import { Graph, Heap, Matrix, OrderedSet, Stack } from "../../dist/index.js";
+import { recordCodec } from "../../dist/record-codec.js";
+import type { RecordOf } from "../../dist/record-codec.js";
 type Same<A,B> = [A] extends [B] ? [B] extends [A] ? true : false : false;
 type Assert<T extends true> = T;
 
@@ -42,6 +45,10 @@ const identity = Matrix.of([[1,0],[0,1]]);
 const chain = identity${products};
 const exact = chain.get(0,0);
 const widened = chain.multiply(identity).get(0,0);
+const largeSchema = { kind: [${labels}] } as const;
+const largeCodec = recordCodec(largeSchema);
+const largeRow: RecordOf<typeof largeSchema> = { kind: "label-1004" };
+const largeUnpacked = largeCodec.unpack(largeCodec.pack([largeRow]));
 
 type Limits = [
  Assert<Same<typeof reachable,true>>,
@@ -56,7 +63,9 @@ type Limits = [
  Assert<Same<typeof maximum,1022>>,
  Assert<Same<typeof intersection,readonly [1,2]>>,
  Assert<Same<typeof dot,${8192 * 81}>>,
- Assert<Same<typeof squares,${(512 * 513 * 1025) / 6}>>
+ Assert<Same<typeof squares,${(512 * 513 * 1025) / 6}>>,
+ Assert<Same<typeof largeRow.kind,(typeof largeSchema)["kind"][number]>>,
+ Assert<Same<typeof largeUnpacked,RecordOf<typeof largeSchema>[]>>
 ];
 declare const checks: Limits;
 void checks;

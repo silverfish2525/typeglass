@@ -1,5 +1,5 @@
 import type { CanonicalDigits, UnsignedIntegerLess } from "./integer";
-import type { IsUnion, IsUntyped } from "./literal";
+import type { IsMutableInput, IsUnion, IsUntyped } from "./literal";
 
 /** A number literal that cannot be a nonnegative safe integer. */
 type BadNumberLiteral<Value extends number> =
@@ -37,7 +37,7 @@ export type ValidSize<Name extends string, N extends number> =
 export type SizeOf<Items extends readonly unknown[]> =
   IsUntyped<Items> extends true
     ? number
-    : Items extends unknown[]
+    : true extends IsMutableInput<Items>
       ? number
       : number extends Items["length"]
         ? number

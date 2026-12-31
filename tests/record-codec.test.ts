@@ -28,6 +28,7 @@ const unconstSchema = {
 declare const openKind: string;
 
 const mutableWords = ["add", "remove"];
+const symbolKey = Symbol("symbol field");
 
 const rejectSchemas = (): void => {
   // @ts-expect-error -- A kind typed string is open and loses the fixed words.
@@ -36,6 +37,8 @@ const rejectSchemas = (): void => {
   recordCodec({ kind: mutableWords });
   // @ts-expect-error -- A schema variable without as const has open kinds.
   recordCodec(unconstSchema);
+  // @ts-expect-error -- Symbol field names are not allowed.
+  recordCodec({ a: "integer", [symbolKey]: "boolean" });
 };
 
 interface Row {
@@ -450,6 +453,10 @@ describe("record codec", () => {
     expect(() => recordCodec({ ["__proto__"]: "number" })).toThrow(TypeError);
     // @ts-expect-error -- A schema is a plain object, not an array.
     expect(() => recordCodec([])).toThrow(TypeError);
+    // @ts-expect-error -- Symbol field names are not allowed.
+    expect(() => recordCodec({ a: "integer", [symbolKey]: "boolean" })).toThrow(
+      "Symbol field names are not allowed"
+    );
 
     const kind = ["add", "remove"] as const;
     const mutable = { kind, id: "integer" as const };
@@ -464,6 +471,64 @@ describe("record codec", () => {
     expect(copied.unpack(packed)).toStrictEqual([{ kind: "add", id: 1 }]);
     expect(() => copied.pack([{ kind: "add", id: 1.5 }])).toThrow(
       'Record 0: "id" must be an integer'
+    );
+  });
+
+  it("reads own fields only and accepts null-prototype records", () => {
+    const own = recordCodec({ x: "integer" });
+
+    const inherited = { __proto__: { x: 7 } };
+
+    expect(messageOf(() => loose(own).pack([inherited]))).toBe('Record 0: "x" must be an integer');
+
+    const row: Row = { kind: "add", id: 1, amount: 2.5, done: false };
+    const nullPrototype: Row = { ...row };
+    Reflect.setPrototypeOf(nullPrototype, null);
+
+    expect(codec.unpack(codec.pack([nullPrototype]))).toStrictEqual([row]);
+
+    class OwnFields {
+      public readonly kind = "add" as const;
+      public readonly id = 1;
+      public readonly amount = 2.5;
+      public readonly done = false;
+    }
+
+    expect(codec.unpack(codec.pack([new OwnFields()]))).toStrictEqual([row]);
+
+    class PrototypeField {
+      public readonly id = 1;
+      public readonly amount = 2.5;
+      public readonly done = false;
+
+      // oxlint-disable-next-line typescript/class-literal-property-style, class-methods-use-this -- A prototype getter must be refused by the codec.
+      public get kind(): "add" {
+        return "add";
+      }
+    }
+
+    expect(messageOf(() => loose(codec).pack([new PrototypeField()]))).toBe(
+      'Record 0: "kind" must be a listed string'
+    );
+
+    const text = recordCodec({ toString: "integer" });
+
+    expect(text.unpack(text.pack([{ toString: 5 }]))).toStrictEqual([{ toString: 5 }]);
+    expect(messageOf(() => loose(text).pack([{}]))).toBe('Record 0: "toString" must be an integer');
+  });
+
+  it("handles a 1005-label schema at run time and checks its duplicates", () => {
+    const labels: readonly string[] = Array.from({ length: 1005 }, (_, index) => `label-${index}`);
+    const large = recordCodec({ kind: labels });
+    const largeRow = { kind: "label-1004" };
+    const packed = large.pack([largeRow]);
+
+    expect(large.unpack(packed)).toStrictEqual([largeRow]);
+
+    const repeated: readonly string[] = [...labels, "label-0"];
+
+    expect(messageOf(() => recordCodec({ kind: repeated }))).toBe(
+      'Kind list for "kind" repeats a string'
     );
   });
 

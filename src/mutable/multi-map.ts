@@ -1,5 +1,7 @@
 import type { Comparator } from "../comparator";
+import { requireRealOrder } from "../comparator";
 import { read } from "../internal/array";
+import type { Writes } from "../types/literal";
 import { MutableOrderedMap } from "./ordered-map";
 
 interface KeyEntry<K> {
@@ -45,6 +47,7 @@ export class MutableMultiMap<in out K, in out V> implements Iterable<readonly [K
    * @remarks Time O(m log m), Space O(m) for `m` initial entries.
    */
   constructor(compare: Comparator<K>, entries?: Iterable<readonly [K, V]>) {
+    requireRealOrder(compare);
     this.#compare = compare;
     this.#map = new MutableOrderedMap<KeyEntry<K>, V>(keyComparator(compare));
 
@@ -89,6 +92,7 @@ export class MutableMultiMap<in out K, in out V> implements Iterable<readonly [K
    * @returns This multimap, for chaining.
    * @remarks Time O(log n), Space O(1).
    */
+  add(this: Writes<[K, V]>, key: K, value: V): this;
   add(key: K, value: V): this {
     this.#map.set(probe(key, this.#nextId), value);
     this.#nextId += 1;

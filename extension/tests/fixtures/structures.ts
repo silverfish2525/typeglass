@@ -16,6 +16,7 @@ import {
   compareNumbers,
   reverseOrder,
 } from "../../../src/index";
+import { Stack as OtherStack } from "./other/src/persistent/stack";
 
 export const stack = Stack.of(1, 2, "three");
 
@@ -32,6 +33,25 @@ export const pathGraph = Graph.from({ home: ["shop"], shop: ["pay"], pay: [] });
 export const cycleGraph = Graph.from({ home: ["shop"], shop: ["pay"], pay: ["home"] });
 
 export const oneVertexGraph = Graph.from({ pay: [] });
+
+const destinations: "b"[] = ["b"];
+
+export const dynamicGraph = Graph.from({ a: destinations, b: [] });
+
+export const crowdedGraph = Graph.from({
+  a: ["b", "c", "d", "e", "f", "g", "h", "i", "j"],
+  b: [],
+  c: [],
+  d: [],
+  e: [],
+  f: [],
+  g: [],
+  h: [],
+  i: [],
+  j: [],
+});
+
+export const otherStack = new OtherStack(1);
 
 export const matrix = Matrix.of([
   [4, 5],
@@ -153,11 +173,19 @@ export const dynamicSet = OrderedSet.from(numbers, compareNumbers);
 
 export const typedMap = TypedMap.of({ name: "Ada", age: 36 });
 
+const record: Record<string, number> = { n: 42 };
+
+export const recordMap = TypedMap.of(record);
+
 export const trie = Trie.of("car", "cart", "cat", "dog");
 
 export const triePossible = Trie.of(unionWord, "dog");
 
 export const trieMixed = Trie.of("car", words[0] ?? "");
+
+export const longTrie = Trie.of("customer-000000001", "customer-000000002");
+
+export const trieMany = Trie.of("a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l");
 
 export const bits = Bits.of(0, 3, 31);
 
@@ -195,3 +223,30 @@ export const bigintDescendingHeap = Heap.from([1n, 2n, 3n], reverseOrder(compare
 export const bigintTypedMap = TypedMap.of({ count: 1n, age: 3n });
 
 export declare const mutableArrayStack: Stack<number[]>;
+
+const unit = Matrix.of([[1]]);
+
+export const addOne = unit.add(unit);
+export const addTwo = addOne.add(addOne);
+export const addThree = addTwo.add(addTwo);
+export const addFour = addThree.add(addThree);
+export const addFive = addFour.add(addFour);
+export const addSix = addFive.add(addFive);
+export const addSeven = addSix.add(addSix);
+export const addEight = addSeven.add(addSeven);
+export const addNine = addEight.add(addEight);
+export const addTen = addNine.add(addNine);
+export const addEleven = addTen.add(addTen);
+
+export const stackOfLists = Stack.of(List.of(1, 2, 3), List.of("a"));
+
+export const nestedCollections = Stack.of(
+  List.of(1, 2, 3),
+  Matrix.of([
+    [1, 2, 3],
+    [4, 5, 6],
+  ]),
+  TypedMap.of({ name: "Ada" })
+);
+
+export const deepCollections = Stack.of(List.of(List.of(List.of(List.of(1)))));

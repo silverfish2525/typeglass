@@ -68,13 +68,7 @@ export class Dictionary<
     K = Rejected<"Write the key type: Dictionary.empty<string, number>()">,
     V = Rejected<"Write the value type: Dictionary.empty<string, number>()">,
   >(entries: Iterable<readonly [K, V]>): Dictionary<K, V> {
-    const pairs: (readonly [K, V])[] = [];
-
-    for (const entry of entries) {
-      pairs.push(entry);
-    }
-
-    return new Dictionary<K, V>(dictionaryToken, FieldTable.from<K, V>(pairs));
+    return new Dictionary<K, V>(dictionaryToken, FieldTable.from<K, V>(entries));
   }
 
   /**
@@ -122,11 +116,9 @@ export class Dictionary<
    * from an older branch.
    */
   set(key: K, value: V): Dictionary<K, V> {
-    if (this.#table.has(key) && Object.is(this.#table.get(key), value)) {
-      return this;
-    }
+    const next = this.#table.set(key, value);
 
-    return new Dictionary<K, V>(dictionaryToken, this.#table.set(key, value));
+    return next === this.#table ? this : new Dictionary<K, V>(dictionaryToken, next);
   }
 
   /**
@@ -220,13 +212,7 @@ export class Dictionary<
    * dictionary.
    */
   toMap(): Map<K, V> {
-    const map = new Map<K, V>();
-
-    for (const [key, value] of this.#table.entries()) {
-      map.set(key, value);
-    }
-
-    return map;
+    return new Map(this.#table.entries());
   }
 
   static #mergeEntries<Key, Value>(

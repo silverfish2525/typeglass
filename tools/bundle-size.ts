@@ -1,11 +1,16 @@
 /**
- * Bundle each public export from dist with Rolldown, then compare the minified and gzipped size
- * with its budget. Stack, MutableStack, Trie and TypedMap also pin the modules they may pull in,
- * so an accidental import keeps the tree-shaking guarantee honest.
+ * Bundle every public export and export-map subpath from dist with Vite+'s public build API,
+ * then compare the minified and gzipped size with its budget. Stack, MutableStack, Trie and
+ * TypedMap also pin the modules they may pull in, so an accidental import keeps the
+ * tree-shaking guarantee honest.
  */
-import { spawnSync } from "node:child_process";
 import * as FileSystem from "node:fs";
 import Path from "node:path";
+import { pathToFileURL } from "node:url";
+
+import { bundleVirtual } from "./bundler";
+import { packageExports } from "./package-exports";
+import budget from "./size-budget.json" with { type: "json" };
 
 interface Measurement {
   readonly name: string;
@@ -14,246 +19,92 @@ interface Measurement {
   readonly modules: readonly string[];
 }
 
-interface WorkerResult {
-  readonly measurements: readonly Measurement[];
-  readonly strictCode: string;
-}
-
-interface Budget {
-  readonly budgets: Readonly<Record<string, number>>;
-  readonly allowedModules: Readonly<Record<string, readonly string[]>>;
-}
-
 const root = process.cwd();
-const dist = Path.join(root, "dist");
+
 const pinnedModules = new Set(["MutableStack", "Stack", "Trie", "TypedMap"]);
 
-const subpathModules = [
-  "record-codec",
-  "network",
-  "search",
-  "parallel",
-  "parallel-worker",
-  "inspect",
+const budgetByKey = new Map<string, number>(Object.entries(budget.budgets));
+
+const allowedByKey = new Map<string, readonly string[]>(Object.entries(budget.allowedModules));
+
+const packageEntries = packageExports();
+
+const rootExport = packageEntries.find((entry) => entry.key === ".");
+
+if (rootExport === undefined) {
+  throw new Error("package.json has no root export");
+}
+
+const indexPath = Path.resolve(root, rootExport.target);
+
+if (!FileSystem.existsSync(indexPath)) {
+  throw new Error(`Missing built entry ${rootExport.target}`);
+}
+
+const rootNamespace: unknown = await import(pathToFileURL(indexPath).href);
+
+if (typeof rootNamespace !== "object" || rootNamespace === null) {
+  throw new Error("The built package root is not a module object");
+}
+
+const names = Object.keys(rootNamespace).toSorted();
+
+const subpaths = packageEntries.filter((entry) => entry.key !== ".");
+
+if (names.length === 0) {
+  throw new Error("No public exports found in the built package root");
+}
+
+const measure = async (name: string, source: string): Promise<Measurement> => {
+  const result = await bundleVirtual(source, { root });
+
+  return {
+    gzipBytes: result.gzipBytes,
+    minBytes: result.minBytes,
+    modules: result.modules,
+    name,
+  };
+};
+
+const strictBare = await bundleVirtual(`import ${JSON.stringify(indexPath)};`, {
+  root,
+  strict: true,
+});
+
+const exportJobs = names.map(
+  async (name) =>
+    await measure(
+      name,
+      `import { ${name} } from ${JSON.stringify(indexPath)}; globalThis.bundleTarget = ${name};`
+    )
+);
+
+const subpathJobs = subpaths.map(async (entry) => {
+  const file = Path.resolve(root, entry.target);
+
+  const namespace: unknown = await import(pathToFileURL(file).href);
+
+  if (typeof namespace !== "object" || namespace === null) {
+    throw new Error(`Export ${entry.key} is not a module object`);
+  }
+
+  const defaultExport = "default" in namespace ? " export { default } from" : "";
+
+  const source = `export * from ${JSON.stringify(file)};${defaultExport ? `${defaultExport} ${JSON.stringify(file)};` : ""}`;
+
+  return await measure(entry.name, source);
+});
+
+const otherJobs = [
+  measure("everything", `export * from ${JSON.stringify(indexPath)};`),
+  measure("bare import", `import ${JSON.stringify(indexPath)};`),
 ];
 
-const workerSource = `
-import fs from "node:fs";
-import path from "node:path";
-import { gzipSync } from "node:zlib";
-const input = JSON.parse(fs.readFileSync(0, "utf8"));
-const root = process.cwd();
-const virtualId = "virtual:entry";
-let rolldown;
-for (const packageName of fs.readdirSync(path.join(root, "node_modules/.pnpm"))) {
-  if (!packageName.startsWith("rolldown@") && !packageName.startsWith("@voidzero-dev+vite-plus-core@")) continue;
-  for (const entry of [
-    "node_modules/rolldown/dist/index.mjs",
-    "node_modules/@voidzero-dev/vite-plus-core/dist/rolldown/index.mjs",
-  ]) {
-    try {
-      const loaded = await import(path.join(root, "node_modules/.pnpm", packageName, entry));
-      if (typeof loaded.rolldown === "function") {
-        rolldown = loaded.rolldown;
-        break;
-      }
-    } catch {}
-  }
-  if (rolldown !== undefined) break;
-}
-if (rolldown === undefined) throw new Error("Could not find Rolldown shipped by Vite+ in node_modules/.pnpm");
-const bundle = async (code, strict) => {
-  const plugin = {
-    name: "virtual-entry",
-    resolveId: (name) => (name === virtualId ? name : null),
-    load: (name) => (name === virtualId ? code : null),
-  };
-  const options = strict
-    ? { input: virtualId, logLevel: "silent", treeshake: { moduleSideEffects: true }, plugins: [plugin] }
-    : { input: virtualId, logLevel: "silent", plugins: [plugin] };
-  const build = await rolldown(options);
-  const generated = await build.generate({ format: "es", minify: true });
-  const [chunk] = generated.output;
-  if (chunk === undefined) throw new Error("Rolldown produced no output chunk");
-  const modules = Object.entries(chunk.modules)
-    .filter(([id, info]) => id !== virtualId && info.renderedLength > 0)
-    .map(([id]) => path.basename(id, path.extname(id)))
-    .toSorted();
-  return { code: chunk.code, modules };
-};
-const measure = async (name, code) => {
-  const result = await bundle(code, false);
-  return {
-    name,
-    minBytes: result.code.length,
-    gzipBytes: result.code.length === 0 ? 0 : gzipSync(result.code, { level: 9 }).length,
-    modules: result.modules,
-  };
-};
-const index = JSON.stringify(input.indexPath);
-const exportJobs = input.names.map((name) =>
-  measure(name, "import { " + name + " } from " + index + "; globalThis.bundleTarget = " + name + ";")
-);
-const moduleJobs = input.modules.map((name) => {
-  const file = JSON.stringify(path.join(path.dirname(input.indexPath), name + ".js"));
-  return measure(name, "export * from " + file + ";");
-});
-const [exportsMeasured, modulesMeasured, everything, bare, strictBare] = await Promise.all([
-  Promise.all(exportJobs),
-  Promise.all(moduleJobs),
-  measure("everything", "export * from " + index + ";"),
-  measure("bare import", "import " + index + ";"),
-  bundle("import " + index + ";", true),
-]);
-process.stdout.write(JSON.stringify({
-  measurements: [...exportsMeasured, ...modulesMeasured, everything, bare],
-  strictCode: strictBare.code,
-}));
-`;
+const measured = await Promise.all([...exportJobs, ...subpathJobs, ...otherJobs]);
 
-const isStringArray = (value: unknown): value is readonly string[] => {
-  if (!Array.isArray(value)) {
-    return false;
-  }
+const measurements: Measurement[] = [...measured];
 
-  for (const item of value) {
-    if (typeof item !== "string") {
-      return false;
-    }
-  }
-
-  return true;
-};
-
-const isNumberRecord = (value: unknown): value is Readonly<Record<string, number>> => {
-  if (typeof value !== "object" || value === null) {
-    return false;
-  }
-
-  for (const entry of Object.values(value)) {
-    if (typeof entry !== "number") {
-      return false;
-    }
-  }
-
-  return true;
-};
-
-const isStringRecord = (value: unknown): value is Readonly<Record<string, readonly string[]>> => {
-  if (typeof value !== "object" || value === null) {
-    return false;
-  }
-
-  for (const entry of Object.values(value)) {
-    if (!isStringArray(entry)) {
-      return false;
-    }
-  }
-
-  return true;
-};
-
-const isBudget = (value: unknown): value is Budget =>
-  typeof value === "object" &&
-  value !== null &&
-  "budgets" in value &&
-  isNumberRecord(value.budgets) &&
-  "allowedModules" in value &&
-  isStringRecord(value.allowedModules);
-
-const isMeasurement = (value: unknown): value is Measurement => {
-  if (typeof value !== "object" || value === null) {
-    return false;
-  }
-
-  return (
-    "name" in value &&
-    typeof value.name === "string" &&
-    "minBytes" in value &&
-    typeof value.minBytes === "number" &&
-    "gzipBytes" in value &&
-    typeof value.gzipBytes === "number" &&
-    "modules" in value &&
-    isStringArray(value.modules)
-  );
-};
-
-const isWorkerResult = (value: unknown): value is WorkerResult => {
-  if (typeof value !== "object" || value === null) {
-    return false;
-  }
-
-  return (
-    "measurements" in value &&
-    Array.isArray(value.measurements) &&
-    value.measurements.every(isMeasurement) &&
-    "strictCode" in value &&
-    typeof value.strictCode === "string"
-  );
-};
-
-const parseBudget = (source: string): Budget => {
-  const parsed: unknown = JSON.parse(source);
-
-  if (!isBudget(parsed)) {
-    throw new TypeError("tools/size-budget.json has an invalid shape");
-  }
-
-  return parsed;
-};
-
-const parseWorkerResult = (source: string): WorkerResult => {
-  const parsed: unknown = JSON.parse(source);
-
-  if (!isWorkerResult(parsed)) {
-    throw new TypeError("The Rolldown bundle worker returned an invalid result");
-  }
-
-  return parsed;
-};
-
-const publicExports = (): readonly string[] => {
-  const source = FileSystem.readFileSync(Path.join(dist, "index.js"), "utf-8");
-  const match = /export\s*\{(?<names>[^}]*)\}/u.exec(source);
-  const raw = match?.groups?.["names"];
-
-  if (raw === undefined) {
-    throw new Error("No public exports found in dist/index.js");
-  }
-
-  const names = raw
-    .split(",")
-    .map((name) => name.trim())
-    .filter((name) => name.length > 0);
-
-  if (names.length === 0) {
-    throw new Error("No public exports found in dist/index.js");
-  }
-
-  return names.toSorted();
-};
-
-const measureAll = (
-  indexPath: string,
-  names: readonly string[],
-  modules: readonly string[]
-): WorkerResult => {
-  const run = spawnSync(process.execPath, ["--input-type=module", "-e", workerSource], {
-    cwd: root,
-    encoding: "utf-8",
-    input: JSON.stringify({ indexPath, names, modules }),
-  });
-
-  if (run.error !== undefined) {
-    throw run.error;
-  }
-
-  if (run.status !== 0) {
-    throw new Error(`Rolldown bundle worker failed: ${run.stderr}`);
-  }
-
-  return parseWorkerResult(run.stdout);
-};
+const failures: string[] = [];
 
 const line = (name: string, min: string, gzip: string, limit: string, modules: string): void => {
   process.stdout.write(
@@ -261,21 +112,13 @@ const line = (name: string, min: string, gzip: string, limit: string, modules: s
   );
 };
 
-const budget = parseBudget(
-  FileSystem.readFileSync(Path.join(root, "tools/size-budget.json"), "utf-8")
-);
-
-const indexPath = Path.join(dist, "index.js");
-const names = publicExports();
-const result = measureAll(indexPath, names, subpathModules);
-const failures: string[] = [];
-
 line("export", "min", "gzip", "budget", "modules");
 
-for (const item of result.measurements) {
+for (const item of measurements) {
   const key = item.name === "bare import" ? "bareImport" : item.name;
-  const limit = budget.budgets[key];
+  const limit = budgetByKey.get(key);
   const modules = item.modules.join(",");
+
   line(
     item.name,
     String(item.minBytes),
@@ -292,7 +135,7 @@ for (const item of result.measurements) {
     );
   }
 
-  const allowed = budget.allowedModules[key];
+  const allowed = allowedByKey.get(key);
 
   if (pinnedModules.has(key) && allowed === undefined) {
     failures.push(`${item.name}: missing allowedModules entry`);
@@ -305,15 +148,31 @@ for (const item of result.measurements) {
   }
 }
 
-const bare = result.measurements.find((item) => item.name === "bare import");
+for (const pinned of pinnedModules) {
+  if (!names.includes(pinned)) {
+    failures.push(`pinned export ${pinned} is missing from the built package root`);
+  }
+}
+
+const measuredKeys = new Set(
+  measurements.map((item) => (item.name === "bare import" ? "bareImport" : item.name))
+);
+
+for (const key of allowedByKey.keys()) {
+  if (!measuredKeys.has(key)) {
+    failures.push(`allowedModules pins an unknown export ${key}`);
+  }
+}
+
+const bare = measurements.find((item) => item.name === "bare import");
 
 if (bare?.gzipBytes !== 0) {
   failures.push("bare import must be 0 bytes");
 }
 
-if (result.strictCode.length > 0) {
+if (strictBare.code.length > 0) {
   failures.push(
-    `bare import keeps code with treeshake.moduleSideEffects=true: ${JSON.stringify(result.strictCode)}`
+    `bare import keeps code with treeshake.moduleSideEffects=true: ${JSON.stringify(strictBare.code)}`
   );
 }
 

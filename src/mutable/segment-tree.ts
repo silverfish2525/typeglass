@@ -1,7 +1,7 @@
 import { read } from "../internal/array";
 import type { SizeOf, ValidBoundary, ValidRange, ValidSlot } from "../types/bounds";
 import type { IndexGuard, IndexUnion } from "../types/index-range";
-import type { Checked, Widen } from "../types/literal";
+import type { Checked, Widen, Writes } from "../types/literal";
 
 const treeToken: unique symbol = Symbol("SegmentTree");
 
@@ -143,6 +143,7 @@ export class SegmentTree<in out T, out N extends number = number> implements Ite
    * @remarks The tree stays consistent if combine throws because new nodes are computed first.
    */
   set<const Index extends number>(
+    this: Writes<T>,
     index: Checked<ValidSlot<"SegmentTree", N, Index>, Index>,
     value: T
   ): this;

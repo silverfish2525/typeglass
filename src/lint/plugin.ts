@@ -1,14 +1,18 @@
+import type { Plugin } from "vite-plus/lint/plugins";
+
 import { noIgnoredResult } from "./ignored-result";
 
-interface LintPlugin {
+const plugin = {
+  meta: { name: "typeglass" },
+  rules: { "no-ignored-result": noIgnoredResult },
+} satisfies Plugin;
+
+interface PublishedPlugin {
   readonly meta: { readonly name: string };
   readonly rules: { readonly "no-ignored-result": object };
 }
 
-/** A Vite+ lint plugin. Load it with `jsPlugins: ["typeglass/lint-plugin"]`. */
-const plugin: LintPlugin = {
-  meta: { name: "typeglass" },
-  rules: { "no-ignored-result": noIgnoredResult },
-};
+const published: PublishedPlugin = plugin;
 
-export default plugin;
+/** A Vite+ lint plugin. Load it with `jsPlugins: ["typeglass/lint-plugin"]`. */
+export default published;

@@ -45,3 +45,7 @@ export const mutableStack = new MutableStack<number>();
 export const mutableQueue = MutableQueue.from([1, 2]);
 
 export const mutableHeap = new MutableHeap<number>((left, right) => left - right);
+
+export const plain = 42;
+
+export const nested = Stack.of(List.of(1, 2, 3), List.of(4));

@@ -20,12 +20,13 @@ import type {
 import {
   PARALLEL_PROTOCOL,
   PARALLEL_VERSION,
+  at,
   describeError,
   listen,
   makeFrame,
   parseFrame,
 } from "../src/threads/parallel-protocol";
-import type { EventPort, Frame } from "../src/threads/parallel-protocol";
+import type { EventPort, Frame, Listener } from "../src/threads/parallel-protocol";
 import { attachWorker, workerPort } from "../src/threads/parallel-worker-core";
 
 const DEFAULTS = {
@@ -50,7 +51,7 @@ const createInProcessWorker = (mode: "on" | "listener" = "listener"): WorkerLike
           channel.port1.addEventListener("message", (event) => {
             listener(event.data);
           });
-        } else {
+        } else if (type === "error") {
           channel.port1.addEventListener("error", (event) => {
             listener(event);
           });
@@ -58,6 +59,7 @@ const createInProcessWorker = (mode: "on" | "listener" = "listener"): WorkerLike
 
         channel.port1.start();
       },
+      off: () => undefined,
       terminate: () => {
         channel.port1.close();
         channel.port2.close();
@@ -74,7 +76,7 @@ const createInProcessWorker = (mode: "on" | "listener" = "listener"): WorkerLike
         channel.port1.addEventListener("message", (event) => {
           listener(event);
         });
-      } else {
+      } else if (type === "error") {
         channel.port1.addEventListener("error", (event) => {
           listener(event);
         });
@@ -82,6 +84,7 @@ const createInProcessWorker = (mode: "on" | "listener" = "listener"): WorkerLike
 
       channel.port1.start();
     },
+    removeEventListener: () => undefined,
     terminate: () => {
       channel.port1.close();
       channel.port2.close();
@@ -186,20 +189,38 @@ const fakeWorker = (
     readonly onMessage?: () => void;
   } = {}
 ): WorkerLike => {
-  let emit: ((data: unknown) => void) | null = null;
-  let emitError: ((error: unknown) => void) | null = null;
+  const listeners = new Map<string, Listener[]>();
   const pending: unknown[] = [];
 
+  const addListener = (type: string, listener: Listener): void => {
+    const list = listeners.get(type) ?? [];
+
+    list.push(listener);
+    listeners.set(type, list);
+  };
+
+  const emit = (type: string, value: unknown): void => {
+    const current = listeners.get(type) ?? [];
+
+    for (const listener of current) {
+      listener(value);
+    }
+  };
+
   const deliver = (data: unknown): void => {
-    if (emit === null) {
+    const current = listeners.get("message");
+
+    if (current === undefined || current.length === 0) {
       pending.push(data);
     } else {
-      emit(data);
+      emit("message", data);
     }
   };
 
   const hello = options.hello === undefined ? makeFrame("hello", 0, 0) : options.hello;
-  queueMicrotask(() => deliver(hello));
+  queueMicrotask(() => {
+    deliver(hello);
+  });
 
   return {
     postMessage: (message) => {
@@ -214,21 +235,34 @@ const fakeWorker = (
 
       if (outcome?.message !== undefined) {
         const reply = outcome.message;
-        queueMicrotask(() => deliver(reply));
+        queueMicrotask(() => {
+          deliver(reply);
+        });
       } else if (outcome?.error !== undefined) {
         const { error } = outcome;
-        queueMicrotask(() => emitError?.(error));
+        queueMicrotask(() => {
+          emit("error", error);
+        });
       }
     },
     on: (type, listener) => {
-      if (type === "message") {
-        emit = listener;
+      addListener(type, listener);
 
+      if (type === "message") {
         for (const item of pending.splice(0)) {
           listener(item);
         }
-      } else {
-        emitError = listener;
+      }
+    },
+    off: (type, listener) => {
+      const list = listeners.get(type);
+
+      if (list !== undefined) {
+        const position = list.indexOf(listener);
+
+        if (position !== -1) {
+          list.splice(position, 1);
+        }
       }
     },
     terminate: () => undefined,
@@ -277,6 +311,7 @@ const filteringWorker = (blocked: JobKind): WorkerLike => {
         }
       }
     },
+    off: () => undefined,
     terminate: () => {
       channel.port1.close();
       channel.port2.close();
@@ -1391,6 +1426,7 @@ describe("parallel pool", () => {
               });
             }
           },
+          off: () => undefined,
         }),
       })
     );
@@ -1465,6 +1501,10 @@ describe("parallel protocol and validation", () => {
     for (const value of invalid) {
       expect(() => parseFrame(value)).toThrow(Error);
     }
+
+    const inherited = Object.setPrototypeOf({ protocol: PARALLEL_PROTOCOL }, valid);
+
+    expect(() => parseFrame(inherited)).toThrow(Error);
   });
 
   it("covers protocol helpers and worker port resolution", () => {
@@ -1475,11 +1515,12 @@ describe("parallel protocol and validation", () => {
       on: (type) => {
         onCalls.push(type);
       },
+      off: () => undefined,
     };
 
     const noop = (): void => undefined;
-    listen(onPort, noop, noop);
-    listen(onPort, noop);
+    listen(onPort, { message: noop, error: noop });
+    listen(onPort, { message: noop });
 
     expect(onCalls).toStrictEqual(["message", "error", "message"]);
 
@@ -1493,18 +1534,18 @@ describe("parallel protocol and validation", () => {
           addListeners.push(next);
         }
       },
+      removeEventListener: () => undefined,
     };
 
-    listen(
-      addPort,
-      (data) => {
+    listen(addPort, {
+      message: (data) => {
         events.push(data);
       },
-      (reason) => {
+      error: (reason) => {
         events.push(reason);
-      }
-    );
-    listen(addPort, noop);
+      },
+    });
+    listen(addPort, { message: noop });
 
     expect(addListeners).toHaveLength(3);
 
@@ -1516,7 +1557,7 @@ describe("parallel protocol and validation", () => {
     expect(secondMessage).toBeTypeOf("function");
 
     expect(events).toStrictEqual([1, 2, { message: "bad" }]);
-    expect(() => listen({ postMessage: noop }, noop)).toThrow(Error);
+    expect(() => listen({ postMessage: noop }, { message: noop })).toThrow(Error);
 
     expect(describeError(new Error("e"))).toBe("e");
     expect(describeError("s")).toBe("s");
@@ -1541,6 +1582,60 @@ describe("parallel protocol and validation", () => {
     expect(describeError({ type: "error" })).toBe("the worker file could not be loaded");
   });
 
+  it("removes listeners when disposed and rejects missing frame entries", () => {
+    const noop = (): void => undefined;
+    const added = new Map<string, number>();
+    const removed = new Map<string, number>();
+
+    const port: EventPort = {
+      postMessage: noop,
+      addEventListener: (type) => {
+        added.set(type, (added.get(type) ?? 0) + 1);
+      },
+      removeEventListener: (type) => {
+        removed.set(type, (removed.get(type) ?? 0) + 1);
+      },
+    };
+
+    const cleanup = listen(port, { message: noop, error: noop, exit: noop, messageerror: noop });
+
+    expect([...added.keys()]).toStrictEqual(["message", "error", "messageerror"]);
+    expect([...added.values()]).toStrictEqual([1, 1, 1]);
+
+    cleanup();
+
+    expect([...removed.keys()]).toStrictEqual(["message", "error", "messageerror"]);
+    expect([...removed.values()]).toStrictEqual([1, 1, 1]);
+
+    const onTypes: string[] = [];
+    const offTypes: string[] = [];
+
+    const onPort: EventPort = {
+      postMessage: noop,
+      on: (type) => {
+        onTypes.push(type);
+      },
+      off: (type) => {
+        offTypes.push(type);
+      },
+    };
+
+    const cleanupOn = listen(onPort, {
+      message: noop,
+      error: noop,
+      exit: noop,
+      messageerror: noop,
+    });
+
+    expect(onTypes).toStrictEqual(["message", "error", "exit", "messageerror"]);
+
+    cleanupOn();
+
+    expect(offTypes).toStrictEqual(["message", "error", "exit", "messageerror"]);
+
+    expect(() => at(new Int32Array(0), 0)).toThrow("Missing typed array element");
+  });
+
   it("rejects invalid worker parts and missing count validation", async () => {
     const capture: { listener?: (value: unknown) => void } = {};
     const posted: unknown[] = [];
@@ -1554,6 +1649,7 @@ describe("parallel protocol and validation", () => {
           capture.listener = next;
         }
       },
+      off: () => undefined,
     };
 
     attachWorker(port);
@@ -1650,6 +1746,7 @@ describe("parallel protocol and validation", () => {
 
             return undefined;
           },
+          off: () => undefined,
         }),
       })
     );
@@ -1657,6 +1754,423 @@ describe("parallel protocol and validation", () => {
     await expect(syncErrorPool.findWords(WordMatcher.of("a"), ["a"])).rejects.toThrow(
       /sync failure.*createWorker/u
     );
+  });
+
+  it("rejects closed pools on local and threaded jobs with default cutoffs", async () => {
+    matrixJob.limit.value = DEFAULTS.matrix;
+    graphJob.limit.value = DEFAULTS.graph;
+    wordsJob.limit.value = DEFAULTS.words;
+    nearestJob.limit.value = DEFAULTS.points;
+    let created = 0;
+
+    const pool = track(
+      createPool({
+        threads: 1,
+        createWorker: () => {
+          created += 1;
+
+          return createInProcessWorker();
+        },
+      })
+    );
+
+    const tree = KdTree.from([[[0], "a"]]);
+
+    pool.close();
+
+    await expect(pool.multiply(Matrix.from([[1]]), Matrix.from([[2]]))).rejects.toThrow(/closed/u);
+    await expect(pool.allDistances(Graph.from({ a: [] }))).rejects.toThrow(/closed/u);
+    await expect(pool.findWords(WordMatcher.of("a"), ["a"])).rejects.toThrow(/closed/u);
+    await expect(pool.nearest(tree, [[0]], 1)).rejects.toThrow(/closed/u);
+    expect(created).toBe(0);
+
+    let failedCreated = 0;
+
+    const failed = track(
+      createPool({
+        threads: 1,
+        createWorker: () => {
+          failedCreated += 1;
+
+          throw new Error("worker down");
+        },
+      })
+    );
+
+    await expect(
+      failed.findWords(WordMatcher.of("a"), ["a".repeat(DEFAULTS.words + 1)])
+    ).rejects.toThrow(/worker down/u);
+    await expect(failed.multiply(Matrix.from([[1]]), Matrix.from([[2]]))).rejects.toThrow(
+      /worker down/u
+    );
+    expect(failedCreated).toBe(1);
+  });
+
+  it("does not start workers when a graph weight closes the pool", async () => {
+    graphJob.limit.value = DEFAULTS.graph;
+    const adjacency: Record<string, string[]> = {};
+
+    for (let index = 0; index < 1600; index += 1) {
+      adjacency[String(index)] = [String(index)];
+    }
+
+    let created = 0;
+
+    const pool = track(
+      createPool({
+        threads: 1,
+        createWorker: () => {
+          created += 1;
+
+          return createInProcessWorker();
+        },
+      })
+    );
+
+    await expect(
+      pool.allDistances(Graph.from(adjacency), () => {
+        pool.close();
+
+        return 1;
+      })
+    ).rejects.toThrow(/closed/u);
+    expect(created).toBe(0);
+  });
+
+  it("fails the pool on messageerror and removes worker listeners on disposal", async () => {
+    const listeners = new Map<string, Set<Listener>>();
+    let offCalls = 0;
+
+    const worker: WorkerLike = {
+      postMessage: (message) => {
+        const frame = parseFrame(message);
+
+        if (frame.part >= 0) {
+          queueMicrotask(() => {
+            for (const listener of listeners.get("messageerror") ?? []) {
+              listener(new Error("bad message"));
+            }
+          });
+        }
+      },
+      on: (type, listener) => {
+        const set = listeners.get(type) ?? new Set<Listener>();
+
+        set.add(listener);
+        listeners.set(type, set);
+
+        if (type === "message") {
+          queueMicrotask(() => {
+            listener(makeFrame("hello", 0, 0));
+          });
+        }
+      },
+      off: (type, listener) => {
+        offCalls += 1;
+        listeners.get(type)?.delete(listener);
+      },
+      terminate: () => undefined,
+    };
+
+    const pool = track(createPool({ threads: 1, createWorker: () => worker }));
+
+    await expect(pool.findWords(WordMatcher.of("a"), ["a"])).rejects.toThrow(
+      /could not be deserialized/u
+    );
+    expect(offCalls).toBeGreaterThan(0);
+
+    for (const set of listeners.values()) {
+      expect(set.size).toBe(0);
+    }
+
+    const closing = new Map<string, Set<Listener>>();
+
+    const closingWorker: WorkerLike = {
+      postMessage: () => undefined,
+      on: (type, listener) => {
+        const set = closing.get(type) ?? new Set<Listener>();
+
+        set.add(listener);
+        closing.set(type, set);
+      },
+      off: (type, listener) => {
+        closing.get(type)?.delete(listener);
+      },
+      terminate: () => undefined,
+    };
+
+    const closingPool = track(createPool({ threads: 1, createWorker: () => closingWorker }));
+    const pending = closingPool.findWords(WordMatcher.of("a"), ["a"]);
+
+    closingPool.close();
+
+    await expect(pending).rejects.toThrow(/closed/u);
+
+    for (const set of closing.values()) {
+      expect(set.size).toBe(0);
+    }
+  });
+
+  it("uses dispatch snapshots when joins run after caller changes", async () => {
+    const pool = inProcessPool(1);
+    const matcher = WordMatcher.of("ab");
+    const texts = ["ab"];
+    const wordsResult = pool.findWords(matcher, texts);
+
+    texts[0] = "";
+    texts.push("ab");
+    const found = await wordsResult;
+
+    expect(found).toHaveLength(1);
+    expect(found[0]).toStrictEqual([...matcher.matches("ab")]);
+
+    const tree = KdTree.from([
+      [[0], "origin"],
+      [[5], "far"],
+    ]);
+
+    const queries: (readonly [number])[] = [[0], [5]];
+    const nearestResult = pool.nearest(tree, queries, 1);
+
+    queries.length = 0;
+    const nearest = await nearestResult;
+
+    expect(nearest).toHaveLength(2);
+    expect(nearest[0]?.[0]?.[1]).toBe("origin");
+    expect(nearest[1]?.[0]?.[1]).toBe("far");
+  });
+
+  it("clamps nearest counts larger than the tree before encoding", async () => {
+    const pool = inProcessPool(1);
+    const tree = KdTree.from([[[0], "a"]]);
+    const points: (readonly [number])[] = [[0], [1]];
+    const result = await pool.nearest(tree, points, 2 ** 32);
+
+    expect(result).toStrictEqual(points.map((point) => tree.nearestMany(point, 2 ** 32)));
+  });
+
+  it("searches the coordinate copy in local and threaded paths and returns original points", async () => {
+    const original = [0];
+
+    const tree = KdTree.from([
+      [original, "A"],
+      [[5], "B"],
+    ]);
+
+    original[0] = 10;
+    const query = [0];
+    const local = tree.nearest(query);
+
+    expect(local[1]).toBe("A");
+    expect(local[2]).toBe(0);
+    expect(local[0]).toBe(original);
+
+    const pool = inProcessPool(1);
+    const threaded = await pool.nearest(tree, [query], 1);
+
+    expect(threaded[0]?.[0]?.[1]).toBe("A");
+    expect(threaded[0]?.[0]?.[2]).toBe(0);
+    expect(threaded[0]?.[0]?.[0]).toBe(original);
+  });
+
+  it("matches brute force with extreme coordinates locally and in workers", async () => {
+    const pool = inProcessPool(1);
+    const extremes = [0, 1e-200, -1e-200, 1e180, 2e180, -2e180, 5, -5];
+    const random = createRandom(7_123_456);
+
+    const points: (readonly [readonly number[], string])[] = [
+      [[2e180, 0], "far"],
+      [[1e180, 0], "near"],
+    ];
+
+    for (let index = 0; index < 12; index += 1) {
+      const point = Array.from({ length: 2 }, () =>
+        random() < 0.4
+          ? (extremes[randomInt(random, extremes.length)] ?? 0)
+          : randomInt(random, 21) - 10
+      );
+
+      points.push([point, `p${String(index)}`]);
+    }
+
+    const tree = KdTree.from(points);
+    const count = 4;
+
+    const queries = Array.from({ length: 14 }, () => [
+      random() < 0.5
+        ? (extremes[randomInt(random, extremes.length)] ?? 0)
+        : randomInt(random, 21) - 10,
+      random() < 0.5
+        ? (extremes[randomInt(random, extremes.length)] ?? 0)
+        : randomInt(random, 21) - 10,
+    ]);
+
+    const threaded = await pool.nearest(tree, queries, count);
+
+    for (const [queryIndex, query] of queries.entries()) {
+      const local = tree.nearestMany(query, count);
+
+      const expected = points
+        .map(([point, value], index) => ({
+          index,
+          value,
+          distance: Math.hypot(
+            (point[0] ?? 0) - (query[0] ?? 0),
+            (point[1] ?? 0) - (query[1] ?? 0)
+          ),
+        }))
+        .toSorted((left, right) => left.distance - right.distance || left.index - right.index)
+        .slice(0, count);
+
+      const fromWorker = threaded[queryIndex] ?? [];
+
+      expect(fromWorker).toHaveLength(expected.length);
+
+      for (const [hitIndex, wanted] of expected.entries()) {
+        const localHit = local[hitIndex];
+        const workerHit = fromWorker[hitIndex];
+        const actualDistance = localHit?.[2] ?? 0;
+        const tolerance = Math.max(wanted.distance * 1e-12, wanted.distance === 0 ? 0 : 1e-300);
+        const point = points.find(([, value]) => value === localHit?.[1]);
+
+        expect(point).toBeDefined();
+        expect(workerHit?.[1]).toBe(localHit?.[1]);
+        expect(workerHit?.[2]).toBe(localHit?.[2]);
+        expect(actualDistance > 0 || wanted.distance === 0).toBe(true);
+        expect(Math.abs(actualDistance - wanted.distance)).toBeLessThanOrEqual(tolerance);
+
+        const brutePoint = point?.[0];
+
+        const bruteDistance = Math.hypot(
+          (brutePoint?.[0] ?? 0) - (query[0] ?? 0),
+          (brutePoint?.[1] ?? 0) - (query[1] ?? 0)
+        );
+
+        expect(Math.abs(bruteDistance - wanted.distance)).toBeLessThanOrEqual(tolerance);
+      }
+    }
+  });
+
+  it("checks stale worker frames and validates each job's frames", () => {
+    const replies: Frame[] = [];
+    let send: Listener = () => undefined;
+
+    const port: EventPort = {
+      postMessage: (message) => {
+        replies.push(message);
+      },
+      on: (type, listener) => {
+        if (type === "message") {
+          send = listener;
+        }
+      },
+      off: () => undefined,
+    };
+
+    attachWorker(port);
+
+    expect(() => send(makeFrame("matrix", 2, 0))).toThrow(/before its shared data/u);
+
+    const secondPort: EventPort = {
+      postMessage: () => undefined,
+      on: (type, listener) => {
+        if (type === "message") {
+          send = listener;
+        }
+      },
+      off: () => undefined,
+    };
+
+    attachWorker(secondPort);
+    send(makeFrame("matrix", 1, -1));
+
+    expect(() => send(makeFrame("matrix", 2, 0))).toThrow(/does not match/u);
+    expect(() => send(makeFrame("words", 1, 0))).toThrow(/does not match/u);
+
+    const frame = (
+      ints: readonly Int32Array[],
+      floats: readonly Float64Array[] = [],
+      texts: readonly string[] = []
+    ) => ({ ints, floats, texts });
+
+    expect(() =>
+      matrixJob.run(
+        frame([new Int32Array([1, 1])]),
+        frame([new Int32Array([1])], [new Float64Array(1)])
+      )
+    ).toThrow(/number of views/u);
+    expect(() =>
+      matrixJob.run(
+        frame([new Int32Array([1])], [new Float64Array(1)]),
+        frame([new Int32Array([1])], [new Float64Array(1)])
+      )
+    ).toThrow(/dimensions/u);
+    expect(() =>
+      matrixJob.run(
+        frame([new Int32Array([-1, 1])], [new Float64Array(0)]),
+        frame([new Int32Array([0])], [new Float64Array(0)])
+      )
+    ).toThrow(/dimensions/u);
+    expect(() =>
+      matrixJob.run(
+        frame([new Int32Array([1, 1])], [new Float64Array(2)]),
+        frame([new Int32Array([1])], [new Float64Array(1)])
+      )
+    ).toThrow(/length/u);
+
+    expect(() =>
+      graphJob.run(frame([new Int32Array([0, 0])]), frame([new Int32Array([0, 0])]))
+    ).toThrow(/number of views/u);
+    expect(() =>
+      graphJob.run(frame([new Int32Array([1]), new Int32Array(0)]), frame([new Int32Array([0, 0])]))
+    ).toThrow(/offsets/u);
+    expect(() =>
+      graphJob.run(
+        frame([new Int32Array([0, 0]), new Int32Array(0)], [new Float64Array(1)]),
+        frame([new Int32Array([0, 0])])
+      )
+    ).toThrow(/weights/u);
+    expect(() =>
+      graphJob.run(
+        frame([new Int32Array([0, 0]), new Int32Array(0)]),
+        frame([new Int32Array([1, 1])])
+      )
+    ).toThrow(/range/u);
+
+    expect(() =>
+      wordsJob.run(frame([new Int32Array(1)], [], ["a"]), frame([new Int32Array([0])], [], ["a"]))
+    ).toThrow(/number of views/u);
+    expect(() =>
+      wordsJob.run(
+        { ints: [], floats: [], texts: ["a"] },
+        { ints: [new Int32Array(0)], floats: [], texts: ["a"] }
+      )
+    ).toThrow(/dimensions/u);
+    expect(() =>
+      wordsJob.run(
+        { ints: [], floats: [], texts: ["a"] },
+        { ints: [new Int32Array([-1])], floats: [], texts: ["a"] }
+      )
+    ).toThrow(/start/u);
+
+    expect(() =>
+      nearestJob.run(
+        frame([new Int32Array([1, 1])], [new Float64Array(1)]),
+        frame([new Int32Array([1])], [new Float64Array(1)])
+      )
+    ).toThrow(/dimensions/u);
+    expect(() =>
+      nearestJob.run(
+        frame([new Int32Array([1, 1, 1])], [new Float64Array(0)]),
+        frame([new Int32Array([1])], [new Float64Array(1)])
+      )
+    ).toThrow(/length/u);
+    expect(() =>
+      nearestJob.run(
+        frame([new Int32Array([1, 1, 1])], [new Float64Array(1)]),
+        frame([new Int32Array([1])], [new Float64Array(0)])
+      )
+    ).toThrow(/length/u);
   });
 });
 

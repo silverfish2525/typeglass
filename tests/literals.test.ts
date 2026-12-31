@@ -420,3 +420,43 @@ export const rejected = (): void => {
   const alias: MutableQueue<number | string> = new MutableQueue<number>();
   alias.enqueue("unsafe");
 };
+
+describe("scientific notation literals", () => {
+  it("widens exponent numbers instead of claiming an exact order", () => {
+    const bigMin = Heap.of(1.2e30, 3).peek();
+    const bigOrder = OrderedSet.of(1.2e30, 3).toArray();
+    const smallMin = Heap.of(1.2e-8, 1).peek();
+    const negativeOrder = OrderedSet.of(-1.2e30, -3).toArray();
+    const negativeSmall = Heap.of(-1.2e-8, -1).peek();
+
+    expectTypeOf(bigMin).toEqualTypeOf<1.2e30 | 3>();
+    expectTypeOf(bigOrder).toEqualTypeOf<readonly (1.2e30 | 3)[]>();
+    expectTypeOf(smallMin).toEqualTypeOf<1.2e-8 | 1>();
+    expectTypeOf(negativeOrder).toEqualTypeOf<readonly (-1.2e30 | -3)[]>();
+    expectTypeOf(negativeSmall).toEqualTypeOf<-1.2e-8 | -1>();
+
+    // @ts-expect-error -- scientific notation has no plain order
+    const wrongBig: 1.2e30 = Heap.of(1.2e30, 3).peek();
+    // @ts-expect-error -- scientific notation has no plain order
+    const wrongOrder: readonly [1.2e30, 3] = OrderedSet.of(1.2e30, 3).toArray();
+    // @ts-expect-error -- scientific notation has no plain order
+    const wrongSmall: 1 = Heap.of(1.2e-8, 1).peek();
+
+    expect([wrongBig, wrongOrder, wrongSmall]).toStrictEqual([3, [3, 1.2e30], 1.2e-8]);
+    expect([bigMin, bigOrder, smallMin, negativeOrder, negativeSmall]).toStrictEqual([
+      3,
+      [3, 1.2e30],
+      1.2e-8,
+      [-1.2e30, -3],
+      -1,
+    ]);
+
+    const plain = OrderedSet.of(1.25, 3).toArray();
+    const plainMin = Heap.of(1.25, 3).peek();
+
+    expectTypeOf(plain).toEqualTypeOf<readonly [1.25, 3]>();
+    expectTypeOf(plainMin).toEqualTypeOf<1.25>();
+
+    expect([plain, plainMin]).toStrictEqual([[1.25, 3], 1.25]);
+  });
+});

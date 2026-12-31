@@ -1,6 +1,7 @@
 import type { Comparator } from "../comparator";
+import { requireRealOrder } from "../comparator";
 import { read } from "../internal/array";
-import type { Widen } from "../types/literal";
+import type { Widen, Writes } from "../types/literal";
 
 const EMPTY: unique symbol = Symbol("empty");
 
@@ -40,6 +41,7 @@ export class IndexedHeap<in out K, in out P> implements Iterable<readonly [K, P]
    * @remarks Time O(1), Space O(1).
    */
   constructor(compare: Comparator<P>) {
+    requireRealOrder(compare);
     this.#compare = compare;
   }
 
@@ -82,6 +84,7 @@ export class IndexedHeap<in out K, in out P> implements Iterable<readonly [K, P]
    * @remarks Time O(log n) worst, Space O(1) amortized. The comparator runs before any change;
    * a throw leaves the heap unchanged.
    */
+  set(this: Writes<[K, P]>, key: K, priority: P): this;
   set(key: K, priority: P): this {
     const slot = this.#slots.get(key);
 
@@ -113,6 +116,7 @@ export class IndexedHeap<in out K, in out P> implements Iterable<readonly [K, P]
    * @remarks Time O(log n) worst, Space O(1) amortized. A throw from the comparator leaves the
    * heap unchanged.
    */
+  improve(this: Writes<[K, P]>, key: K, priority: P): boolean;
   improve(key: K, priority: P): boolean {
     const slot = this.#slots.get(key);
 

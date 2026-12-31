@@ -1,6 +1,7 @@
 import type { Comparator } from "../comparator";
-import { isNatural } from "../comparator";
+import { requireRealOrder } from "../comparator";
 import { read } from "../internal/array";
+import type { Writes } from "../types/literal";
 
 const INDEX_MINIMUM_SIZE = 32;
 
@@ -180,7 +181,7 @@ export class MutableOrderedMap<in out K, in out V> implements Iterable<readonly 
   constructor(compare: Comparator<K>, entries?: Iterable<readonly [K, V]>) {
     this.#compare = compare;
 
-    if (!isNatural(compare)) {
+    if (!requireRealOrder(compare)) {
       this.#lookups = Number.NEGATIVE_INFINITY;
     }
 
@@ -319,6 +320,7 @@ export class MutableOrderedMap<in out K, in out V> implements Iterable<readonly 
    * @param value - Value to store.
    * @returns This map, for chaining.
    */
+  set(this: Writes<[K, V]>, key: K, value: V): this;
   set(key: K, value: V): this {
     const compare = this.#compare;
     const last = this.#last;

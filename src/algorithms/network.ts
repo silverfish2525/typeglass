@@ -1,4 +1,4 @@
-import { read } from "../internal/array";
+import { at, read } from "../internal/array";
 import { DisjointSet } from "../mutable/disjoint-set";
 import type { Checked, IsOpenKey, IsUnion, Rejected } from "../types/literal";
 
@@ -38,7 +38,10 @@ type ValidSink<Source, Sink> = true extends IsUnion<Source> | IsUnion<Sink>
       : Rejected<"Source and sink must differ.">
     : never;
 
-/** Minimum spanning forest (Kruskal): undirected, stable ties, frozen input edges. O(E log E). */
+/**
+ * Minimum spanning forest (Kruskal): undirected, stable ties. Returns a frozen outer array holding
+ * the caller's edge objects, which are not frozen. O(E log E).
+ */
 export const minimumSpanningForest = <const E extends Edge<unknown>>(
   edges: readonly E[]
 ): readonly E[] => {
@@ -48,7 +51,7 @@ export const minimumSpanningForest = <const E extends Edge<unknown>>(
     }
   }
 
-  const sorted = [...edges].toSorted((left, right) => left.weight - right.weight);
+  const sorted = edges.toSorted((left, right) => left.weight - right.weight);
   const groups = DisjointSet.from<unknown>([]);
   const forest: E[] = [];
 
@@ -66,7 +69,9 @@ export const minimumSpanningForest = <const E extends Edge<unknown>>(
 
 /**
  * Shortest distances from `source` (Bellman-Ford), or `undefined` for a reachable negative cycle.
- * Only reachable vertices are present. Throws RangeError for a NaN weight. Time O(V E).
+ * Only reachable vertices are present. A weight of `Infinity` means no edge. Throws `RangeError`
+ * for a NaN or `-Infinity` weight. Negative cycles are found reliably while distances are safe
+ * integers, or while weights are large enough that adding one changes the distance. Time O(V E).
  */
 export function shortestDistances<const E extends Edge<unknown>>(
   edges: readonly E[],
@@ -79,8 +84,8 @@ export function shortestDistances<V>(
   const vertices = new Set<V>([source]);
 
   for (const edge of edges) {
-    if (Number.isNaN(edge.weight)) {
-      throw new RangeError("Edge weight must not be NaN");
+    if (Number.isNaN(edge.weight) || edge.weight === Number.NEGATIVE_INFINITY) {
+      throw new RangeError("Edge weight must not be NaN or negative infinity");
     }
 
     vertices.add(edge.from);
@@ -90,6 +95,10 @@ export function shortestDistances<V>(
   const distances = new Map<V, number>([[source, 0]]);
 
   const relax = (edge: Edge<V>): boolean => {
+    if (edge.weight === Number.POSITIVE_INFINITY) {
+      return false;
+    }
+
     const from = distances.get(edge.from);
 
     if (from === undefined) {
@@ -299,12 +308,11 @@ export const maximumFlow = <
 
 /**
  * Maximum bipartite matching (Hopcroft-Karp) over allowed pairs, without recursion.
- * Returns the chosen input pairs in first input order of their left side, frozen.
+ * Returns the chosen input pairs in first input order of their left side, wrapped in a frozen
+ * outer array; the input pair objects themselves stay the caller's and are not frozen.
  * Time O(E sqrt(V)), Space O(V + E). Pairs are ordered by left values on the left and right values
  * on the right, so the same value may appear on both sides.
  */
-const readInt = (values: Int32Array, index: number): number => Number(values[index]);
-
 export const maximumMatching = <const Pairs extends readonly (readonly [unknown, unknown])[]>(
   pairs: Pairs
 ): readonly Pairs[number][] => {
@@ -345,7 +353,7 @@ export const maximumMatching = <const Pairs extends readonly (readonly [unknown,
     const queue: number[] = [];
 
     for (let left = 0; left < leftCount; left += 1) {
-      if (readInt(matchLeft, left) === -1) {
+      if (at(matchLeft, left) === -1) {
         distance[left] = 0;
         queue.push(left);
       } else {
@@ -357,18 +365,18 @@ export const maximumMatching = <const Pairs extends readonly (readonly [unknown,
 
     for (let head = 0; head < queue.length; head += 1) {
       const left = read(queue, head);
-      const level = readInt(distance, left);
+      const level = at(distance, left);
 
       if (level + 1 > shortest) {
         continue;
       }
 
       for (const [right] of read(adjacency, left)) {
-        const next = readInt(matchRight, right);
+        const next = at(matchRight, right);
 
         if (next === -1) {
           shortest = Math.min(shortest, level + 1);
-        } else if (readInt(distance, next) === infinity) {
+        } else if (at(distance, next) === infinity) {
           distance[next] = level + 1;
           queue.push(next);
         }
@@ -395,10 +403,10 @@ export const maximumMatching = <const Pairs extends readonly (readonly [unknown,
         position += 1;
         positions[top] = position;
         const [right, pair] = edge;
-        const matched = readInt(matchRight, right);
+        const matched = at(matchRight, right);
 
         if (matched === -1) {
-          if (readInt(distance, left) + 1 !== shortest) {
+          if (at(distance, left) + 1 !== shortest) {
             continue;
           }
 
@@ -418,7 +426,7 @@ export const maximumMatching = <const Pairs extends readonly (readonly [unknown,
           return true;
         }
 
-        if (readInt(distance, matched) === readInt(distance, left) + 1) {
+        if (at(distance, matched) === at(distance, left) + 1) {
           via.push(edge);
           lefts.push(matched);
           positions.push(0);
@@ -451,7 +459,7 @@ export const maximumMatching = <const Pairs extends readonly (readonly [unknown,
     }
 
     for (let left = 0; left < leftCount; left += 1) {
-      if (readInt(matchLeft, left) === -1) {
+      if (at(matchLeft, left) === -1) {
         augment(left, shortest);
       }
     }

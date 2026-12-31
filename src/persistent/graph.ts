@@ -1,6 +1,13 @@
 import { ReachIndex } from "../internal/reach-index";
 import { plainKeys } from "../internal/record";
-import type { IsOpenKey, Meet, Settle } from "../types/literal";
+import type {
+  AcceptsName,
+  FieldKeys,
+  IsClosedKeys,
+  NameLookup,
+  SourceFields,
+} from "../types/fields";
+import type { IsOpenKey, IsUnion, Meet, Settle } from "../types/literal";
 import type { Reachability } from "../types/reachability";
 
 type Adjacency = Readonly<Record<string, readonly string[]>>;
@@ -44,35 +51,96 @@ type HasEdge<A extends Adjacency, From extends Vertex<A>, To extends Vertex<A>> 
         ? Edge<A[From], To>
         : boolean;
 
+/** A `__proto__` key may be missing at runtime, so the graph cannot rely on the rest of its keys. */
+type GraphKeys<A extends Adjacency> = "__proto__" extends keyof A
+  ? PropertyKey
+  : FieldKeys<SourceFields<A>>;
+
 /** A graph whose vertex names are not known here. */
 export type AnyGraph = Graph<Adjacency, PropertyKey>;
 
+/** A closed key set names its vertices; an open one can contain any string. */
+type AnyVertexOf<A, Keys extends PropertyKey> =
+  IsClosedKeys<Keys> extends true ? Vertex<A> : string;
+
+type VertexBox<S> = S extends Graph<infer A, infer Keys> ? [AnyVertexOf<A, Keys>] : never;
+
 /** The vertices that every possible graph has. */
-export type SharedVertex<S> = string &
-  Meet<S extends Graph<infer A, infer _Keys> ? [Vertex<A>] : never>;
-
-/** The vertices that any possible graph has. */
-export type AnyVertex<S> = S extends Graph<infer A, infer _Keys> ? Vertex<A> : never;
-
-type GraphVertexGuard<S, Name extends string> =
-  IsOpenKeySet<AnyVertex<S>> extends true
-    ? never
-    : IsOpenKeySet<Name> extends true
-      ? unknown
+export type SharedVertex<S> =
+  IsUnion<S> extends true
+    ? string & Meet<VertexBox<S>>
+    : S extends Graph<infer A, infer Keys>
+      ? string & AnyVertexOf<A, Keys>
       : never;
 
-type GraphNeighbors<S, K> =
-  S extends Graph<infer A, infer _Keys> ? Neighbors<A[Settle<K & Vertex<A>, Vertex<A>>]> : never;
+/** The vertices that any possible graph has. */
+export type AnyVertex<S> = S extends Graph<infer A, infer Keys> ? AnyVertexOf<A, Keys> : never;
 
-type GraphCanReach<S, From, To> =
-  S extends Graph<infer A, infer _Keys>
-    ? Reachability<A, Settle<From & Vertex<A>, Vertex<A>>, Settle<To & Vertex<A>, Vertex<A>>>
+/** Whether a graph may have keys outside the ones named in its type. */
+export type IsOpenGraph<S> =
+  S extends Graph<infer _A, infer Keys> ? (IsClosedKeys<Keys> extends true ? false : true) : true;
+
+type GraphNeighbors<S, K extends string> =
+  S extends Graph<infer A, infer Keys>
+    ? NameLookup<A, Keys, K, Neighbors<A[Settle<K & Vertex<A>, Vertex<A>>]>, readonly string[]>
     : never;
 
-type GraphHasEdge<S, From, To> =
-  S extends Graph<infer A, infer _Keys>
-    ? HasEdge<A, Settle<From & Vertex<A>, Vertex<A>>, Settle<To & Vertex<A>, Vertex<A>>>
+type GraphCanReach<S, From extends string, To extends string> =
+  S extends Graph<infer A, infer Keys>
+    ? NameLookup<
+        A,
+        Keys,
+        From,
+        NameLookup<
+          A,
+          Keys,
+          To,
+          Reachability<A, Settle<From & Vertex<A>, Vertex<A>>, Settle<To & Vertex<A>, Vertex<A>>>,
+          boolean
+        >,
+        boolean
+      >
     : never;
+
+type GraphHasEdge<S, From extends string, To extends string> =
+  S extends Graph<infer A, infer Keys>
+    ? NameLookup<
+        A,
+        Keys,
+        From,
+        NameLookup<
+          A,
+          Keys,
+          To,
+          HasEdge<A, Settle<From & Vertex<A>, Vertex<A>>, Settle<To & Vertex<A>, Vertex<A>>>,
+          boolean
+        >,
+        boolean
+      >
+    : never;
+
+type GraphFields<S> = S extends Graph<infer A, infer _Keys> ? A : never;
+
+/** Whether a name is accepted for a lookup on every possible graph in S. */
+type GraphAcceptsName<S, Name extends string> =
+  S extends Graph<infer A, infer Keys> ? AcceptsName<A, Keys, Name> : false;
+
+type GraphVertexGuard<S, Name extends string> =
+  S extends Graph<infer _A, infer Keys>
+    ? IsClosedKeys<Keys> extends true
+      ? IsOpenKeySet<Name> extends true
+        ? unknown
+        : never
+      : never
+    : never;
+
+/**
+ * A declared name, or another accepted name. The declared names of several possible graphs are the
+ * shared ones, and listing them first reports a typo against the real choices.
+ */
+export type VertexArgument<S, Name extends string> =
+  | (keyof GraphFields<S> & string)
+  | (false extends GraphAcceptsName<S, Name> ? never : Name);
 
 /**
  * Building the index costs about as much as this many full searches. Waiting until searches have
@@ -133,7 +201,7 @@ const construct: unique symbol = Symbol("Graph");
  * Immutable directed graph. Each vertex owns a frozen snapshot of its outgoing edges. Neighbor
  * names are resolved to vertex nodes once during construction.
  */
-export class Graph<const A extends Adjacency, Keys extends PropertyKey = keyof A> {
+export class Graph<const A extends Adjacency, Keys extends PropertyKey = FieldKeys<A>> {
   /**
    * Phantom graph-shape evidence, never set at runtime. Without it, TypeScript accepts an instance
    * under a stronger claim.
@@ -168,8 +236,9 @@ export class Graph<const A extends Adjacency, Keys extends PropertyKey = keyof A
    * dynamic input.
    */
   static from<const A extends Adjacency>(
-    adjacency: A & ([A[keyof A][number]] extends [Vertex<A>] ? unknown : never)
-  ): Graph<A> {
+    adjacency: A & ([A[keyof A][number]] extends [Vertex<SourceFields<A>>] ? unknown : never)
+  ): Graph<SourceFields<A>, GraphKeys<A>>;
+  static from(adjacency: Adjacency): Graph<Adjacency, PropertyKey> {
     const vertices = new Map<string, VertexNode>();
 
     for (const vertex of plainKeys(adjacency, "Graph")) {
@@ -202,7 +271,7 @@ export class Graph<const A extends Adjacency, Keys extends PropertyKey = keyof A
       node.next = node.targets.map(resolve);
     }
 
-    return new Graph<A>(construct, vertices);
+    return new Graph<Adjacency, PropertyKey>(construct, vertices);
   }
 
   /**
@@ -234,10 +303,13 @@ export class Graph<const A extends Adjacency, Keys extends PropertyKey = keyof A
     return this.#order;
   }
 
-  /** Return the original neighbor order, including repeated edges, in O(1). */
-  neighbors<S extends AnyGraph, const K extends SharedVertex<S>>(
+  /**
+   * Return the original neighbor order, including repeated edges, in O(1). An open graph accepts
+   * known names and non-literal strings; unknown literals are rejected.
+   */
+  neighbors<S extends AnyGraph, const K extends string>(
     this: S,
-    vertex: K
+    vertex: VertexArgument<S, K>
   ): GraphNeighbors<S, K>;
   neighbors(vertex: string): readonly string[] {
     const node = this.#vertices.get(vertex);
@@ -253,8 +325,8 @@ export class Graph<const A extends Adjacency, Keys extends PropertyKey = keyof A
    * Test whether a directed path of zero or more edges reaches `to` from `from`.
    *
    * The identical existing vertex is reachable from itself by a zero-length path. Unknown literal
-   * vertices are rejected at compile time by the same vertex constraint as {@link Graph.neighbors};
-   * missing dynamic vertices return `false`. Traversal is iterative over edges resolved once at
+   * vertices are rejected at compile time; an open graph accepts non-literal strings and widens
+   * them to `boolean`; missing dynamic vertices return `false`. Traversal is iterative over edges resolved once at
    * construction, visits each vertex and edge at most once in O(V + E) time, and returns early
    * once `to` is found. Each node records the current search number, so marks need no clearing
    * and the search needs O(V) space only for the pending list. Once searches have cost about
@@ -270,11 +342,11 @@ export class Graph<const A extends Adjacency, Keys extends PropertyKey = keyof A
    * @returns `true` when `to` is reachable from `from`, `false` otherwise, or `boolean` when the
    * graph's shape or query budget cannot be resolved statically.
    */
-  canReach<
-    S extends AnyGraph,
-    const From extends SharedVertex<S>,
-    const To extends SharedVertex<S>,
-  >(this: S, from: From, to: To): GraphCanReach<S, From, To>;
+  canReach<S extends AnyGraph, const From extends string, const To extends string>(
+    this: S,
+    from: VertexArgument<S, From>,
+    to: VertexArgument<S, To>
+  ): GraphCanReach<S, From, To>;
   canReach(from: string, to: string): boolean {
     const source = this.#vertices.get(from);
     const goal = this.#vertices.get(to);
@@ -338,13 +410,14 @@ export class Graph<const A extends Adjacency, Keys extends PropertyKey = keyof A
   /**
    * Check an outgoing edge. Short or rarely queried lists scan in O(out-degree); a long list
    * builds an O(out-degree) target set once earlier scans have cost about as much, then answers
-   * in O(1) expected time. Literal tuples can prove the answer.
+   * in O(1) expected time. Literal tuples can prove the answer; open graphs accept non-literal
+   * strings and reject unknown literals.
    */
-  hasEdge<S extends AnyGraph, const F extends SharedVertex<S>, const T extends SharedVertex<S>>(
+  hasEdge<S extends AnyGraph, const From extends string, const To extends string>(
     this: S,
-    from: F,
-    to: T
-  ): GraphHasEdge<S, F, T>;
+    from: VertexArgument<S, From>,
+    to: VertexArgument<S, To>
+  ): GraphHasEdge<S, From, To>;
   hasEdge(from: string, to: string): boolean {
     const node = this.#vertices.get(from);
 

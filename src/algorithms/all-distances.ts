@@ -1,7 +1,8 @@
 import { compareNumbers } from "../comparator";
-import { read } from "../internal/array";
+import { missingTypedValue, read } from "../internal/array";
 import { IndexedHeap } from "../mutable/indexed-heap";
-import type { AnyGraph, AnyVertex, Graph, SharedVertex } from "../persistent/graph";
+import type { AnyGraph, AnyVertex, Graph, VertexArgument } from "../persistent/graph";
+import type { NameLookup } from "../types/fields";
 import type { IsUntyped, Settle } from "../types/literal";
 import type { Reachability } from "../types/reachability";
 
@@ -9,17 +10,31 @@ type Adjacency = Readonly<Record<string, readonly string[]>>;
 
 export type WeightOf<S> = (from: AnyVertex<S>, to: AnyVertex<S>) => number;
 
+/** Reachability between two names; an open key set allows non-literal names and widens them. */
 export type ReachabilityOf<
   G extends Adjacency,
   From extends string,
   To extends string,
+  Keys extends PropertyKey = keyof G,
 > = true extends IsUntyped<From> | IsUntyped<To>
   ? boolean
-  : Reachability<G, Settle<From, keyof G & string>, Settle<To, keyof G & string>>;
+  : NameLookup<
+      G,
+      Keys,
+      From,
+      NameLookup<
+        G,
+        Keys,
+        To,
+        Reachability<G, Settle<From, keyof G & string>, Settle<To, keyof G & string>>,
+        boolean
+      >,
+      boolean
+    >;
 
 type AdjacencyOf<S extends AnyGraph> = S extends Graph<infer A, infer _Keys> ? A : never;
 
-type TableVertex<S extends AnyGraph> = IsUntyped<S> extends true ? string : SharedVertex<S>;
+type GraphKeysOf<S extends AnyGraph> = S extends Graph<infer _A, infer Keys> ? Keys : PropertyKey;
 
 type TableKey<S extends AnyGraph> = IsUntyped<S> extends true ? string : AnyVertex<S>;
 
@@ -31,7 +46,7 @@ type DistanceOf<
 > =
   IsUntyped<S> extends true
     ? number | undefined
-    : ReachabilityOf<AdjacencyOf<S>, From, To> extends infer Result
+    : ReachabilityOf<AdjacencyOf<S>, From, To, GraphKeysOf<S>> extends infer Result
       ? [Result] extends [never]
         ? number | undefined
         : [Result] extends [false]
@@ -45,12 +60,14 @@ type DistanceOf<
 
 export interface DistanceTable<S extends AnyGraph = AnyGraph, Weighted extends boolean = boolean> {
   readonly vertices: readonly TableKey<S>[];
-  readonly distance: <const From extends TableVertex<S>, const To extends TableVertex<S>>(
-    from: From,
-    to: To
+  readonly distance: <const From extends string, const To extends string>(
+    from: VertexArgument<S, From>,
+    to: VertexArgument<S, To>
   ) => DistanceOf<S, From, To, Weighted>;
   /** Return distances to reachable vertices, nearest first; equal distances follow the order of `vertices`. */
-  readonly distancesFrom: (from: TableVertex<S>) => ReadonlyMap<TableKey<S>, number>;
+  readonly distancesFrom: <const From extends string>(
+    from: VertexArgument<S, From>
+  ) => ReadonlyMap<TableKey<S>, number>;
 }
 
 export interface GraphSnapshot {
@@ -58,6 +75,13 @@ export interface GraphSnapshot {
   readonly targets: Int32Array;
   readonly weights: Float64Array | null;
 }
+
+/**
+ * The same as `at` in internal/array. Engines optimize a function for the array types it sees. The
+ * shared one sees more of them, which makes the loop below a third slower.
+ */
+const at = (view: Float64Array | Int32Array | Uint8Array, index: number): number =>
+  view[index] ?? missingTypedValue();
 
 type WeightFn = (from: string, to: string) => number;
 
@@ -107,9 +131,6 @@ export const snapshotGraph = (graph: AnyGraph, weight?: WeightFn): GraphSnapshot
     weights: weight === undefined ? null : Float64Array.from(weightList),
   };
 };
-
-const at = (view: Float64Array | Int32Array | Uint8Array, index: number): number =>
-  view[index] ?? 0;
 
 const fillRow = (
   offsets: Int32Array,
@@ -208,10 +229,10 @@ export const makeTable = (names: readonly string[], rows: Float64Array): Distanc
     ids.set(read(names, index), index);
   }
 
-  function distance<
-    const From extends TableVertex<AnyGraph>,
-    const To extends TableVertex<AnyGraph>,
-  >(from: From, to: To): DistanceOf<AnyGraph, From, To, boolean>;
+  function distance<const From extends string, const To extends string>(
+    from: VertexArgument<AnyGraph, From>,
+    to: VertexArgument<AnyGraph, To>
+  ): DistanceOf<AnyGraph, From, To, boolean>;
   function distance(from: string, to: string): number | undefined {
     const source = ids.get(from);
     const target = ids.get(to);
@@ -225,7 +246,9 @@ export const makeTable = (names: readonly string[], rows: Float64Array): Distanc
     return value !== undefined && Number.isFinite(value) ? value : undefined;
   }
 
-  function distancesFrom(from: TableVertex<AnyGraph>): ReadonlyMap<TableKey<AnyGraph>, number>;
+  function distancesFrom<const From extends string>(
+    from: VertexArgument<AnyGraph, From>
+  ): ReadonlyMap<TableKey<AnyGraph>, number>;
   function distancesFrom(from: string): ReadonlyMap<string, number> {
     const map = new Map<string, number>();
     const source = ids.get(from);

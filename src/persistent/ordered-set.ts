@@ -3,8 +3,8 @@ import {
   compareBigInts,
   compareNumbers,
   compareStrings,
-  isNatural,
   isSameOrder,
+  requireRealOrder,
 } from "../comparator";
 import { read } from "../internal/array";
 import type { At } from "../internal/sequence";
@@ -508,10 +508,17 @@ export class OrderedSet<
   readonly #root: Branch<T> | null;
   readonly #compare: Comparator<T>;
   readonly #size: number;
+  readonly #indexable: boolean;
   #index: Set<T> | undefined = undefined;
   #lookups = 0;
 
-  constructor(key: typeof construct, root: Branch<T> | null, compare: Comparator<T>, size: number) {
+  constructor(
+    key: typeof construct,
+    root: Branch<T> | null,
+    compare: Comparator<T>,
+    size: number,
+    indexable: boolean
+  ) {
     if (key !== construct) {
       throw new TypeError("OrderedSet instances must be created with OrderedSet.of, empty or from");
     }
@@ -519,8 +526,9 @@ export class OrderedSet<
     this.#root = root;
     this.#compare = compare;
     this.#size = size;
+    this.#indexable = indexable;
 
-    if (!isNatural(compare)) {
+    if (!indexable) {
       this.#lookups = Number.NEGATIVE_INFINITY;
     }
   }
@@ -578,7 +586,9 @@ export class OrderedSet<
   ): OrderedSet<T, readonly [], D>;
   static empty<T>(compare: Comparator<T>): OrderedSet<T, readonly []>;
   static empty<T>(compare: Comparator<T>): OrderedSet<T, readonly []> {
-    return new OrderedSet<T, readonly []>(construct, null, compare, 0);
+    const indexable = requireRealOrder(compare);
+
+    return new OrderedSet<T, readonly []>(construct, null, compare, 0, indexable);
   }
 
   /**
@@ -602,9 +612,10 @@ export class OrderedSet<
   ): OrderedSet<T, readonly (Items[number] & T)[]>;
   static from<T>(items: Iterable<T>, compare: Comparator<T>): OrderedSet<T>;
   static from<T>(items: Iterable<T>, compare: Comparator<T>): OrderedSet<T> {
+    const indexable = requireRealOrder(compare);
     const root = buildTree(items, compare);
 
-    return new OrderedSet<T, readonly T[]>(construct, root, compare, sizeOf(root));
+    return new OrderedSet<T, readonly T[]>(construct, root, compare, sizeOf(root), indexable);
   }
 
   /**
@@ -827,7 +838,7 @@ export class OrderedSet<
   add(value: T): OrderedSetEvidence | never {
     const root = insertNode(this.#root, value, this.#compare);
 
-    return new OrderedSet<T>(construct, root, this.#compare, sizeOf(root));
+    return new OrderedSet<T>(construct, root, this.#compare, sizeOf(root), this.#indexable);
   }
 
   /**
@@ -849,7 +860,7 @@ export class OrderedSet<
   delete(value: T): OrderedSetEvidence | never {
     const root = removeNode(this.#root, value, this.#compare);
 
-    return new OrderedSet<T>(construct, root, this.#compare, sizeOf(root));
+    return new OrderedSet<T>(construct, root, this.#compare, sizeOf(root), this.#indexable);
   }
 
   /**
@@ -873,7 +884,7 @@ export class OrderedSet<
     this.#assertSameCompare(other);
     const root = unionNodes(this.#root, other.#root, this.#compare);
 
-    return new OrderedSet<T>(construct, root, this.#compare, sizeOf(root));
+    return new OrderedSet<T>(construct, root, this.#compare, sizeOf(root), this.#indexable);
   }
 
   /**
@@ -896,7 +907,7 @@ export class OrderedSet<
     this.#assertSameCompare(other);
     const root = intersectNodes(this.#root, other.#root, this.#compare);
 
-    return new OrderedSet<T>(construct, root, this.#compare, sizeOf(root));
+    return new OrderedSet<T>(construct, root, this.#compare, sizeOf(root), this.#indexable);
   }
 
   /**
@@ -919,7 +930,7 @@ export class OrderedSet<
     this.#assertSameCompare(other);
     const root = differenceNodes(this.#root, other.#root, this.#compare);
 
-    return new OrderedSet<T>(construct, root, this.#compare, sizeOf(root));
+    return new OrderedSet<T>(construct, root, this.#compare, sizeOf(root), this.#indexable);
   }
 
   /**

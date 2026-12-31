@@ -2,7 +2,10 @@
  * Compare inferred types with runtime values. Each generated program runs first. A second file then
  * assigns every observed value to its inferred type, so a type that lies fails to compile.
  */
+import { spawnSync } from "node:child_process";
 import * as FileSystem from "node:fs";
+
+import { configDiagnostics, formatCompilerDiagnostic } from "./compiler";
 
 const programs = Number(process.argv[2] ?? 400);
 const seed = Number(process.argv[3] ?? 1);
@@ -673,3 +676,26 @@ FileSystem.writeFileSync(
     include: [],
   })
 );
+
+const reportRun = spawnSync(process.execPath, [`${directory}/report.mjs`], {
+  encoding: "utf-8",
+  maxBuffer: 64 * 1024 * 1024,
+});
+
+if (reportRun.error !== undefined) {
+  throw reportRun.error;
+}
+
+if (reportRun.status !== 0) {
+  throw new Error(`runtime report failed:\n${reportRun.stdout}\n${reportRun.stderr}`);
+}
+
+const diagnostics = configDiagnostics(`${directory}/tsconfig.json`);
+
+for (const diagnostic of diagnostics) {
+  process.stderr.write(`${formatCompilerDiagnostic(diagnostic)}\n`);
+}
+
+if (diagnostics.length > 0) {
+  process.exitCode = 1;
+}

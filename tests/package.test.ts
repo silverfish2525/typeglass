@@ -1,53 +1,21 @@
-// oxlint-disable import/no-nodejs-modules, node/no-sync -- Built package and bundle checks use Node APIs.
+// oxlint-disable import/no-nodejs-modules, node/no-sync, oxc/no-async-await, no-bitwise -- Built package and bundle checks use Node and compiler APIs.
 import { spawnSync } from "node:child_process";
 import * as FileSystem from "node:fs";
 import * as OperatingSystem from "node:os";
 import Path from "node:path";
-import { gzipSync } from "node:zlib";
+import { pathToFileURL } from "node:url";
 
+import * as ts from "typescript-6.0";
 import { describe, expect, it } from "vite-plus/test";
 
+import manifest from "../package.json" with { type: "json" };
+import { bundleVirtual } from "../tools/bundler";
+
 const root = process.cwd();
 
-const bundleWorker = `
-import fs from "node:fs";
-import path from "node:path";
-const request = JSON.parse(fs.readFileSync(0, "utf8"));
-const root = process.cwd();
-let rolldown;
-for (const packageName of fs.readdirSync(path.join(root, "node_modules/.pnpm"))) {
-  if (!packageName.startsWith("rolldown@") && !packageName.startsWith("@voidzero-dev+vite-plus-core@")) continue;
-  for (const file of ["node_modules/rolldown/dist/index.mjs", "node_modules/@voidzero-dev/vite-plus-core/dist/rolldown/index.mjs"]) {
-    try {
-      const loaded = await import(path.join(root, "node_modules/.pnpm", packageName, file));
-      if (typeof loaded.rolldown === "function") {
-        rolldown = loaded.rolldown;
-        break;
-      }
-    } catch {}
-    if (rolldown !== undefined) break;
-  }
-  if (rolldown !== undefined) break;
-}
-if (rolldown === undefined) throw new Error("Could not find Rolldown in node_modules/.pnpm");
-const build = await rolldown({ input: request.input, platform: request.platform, logLevel: "silent" });
-const generated = await build.generate({ format: "es", minify: true });
-process.stdout.write(generated.output[0].code);
-`;
-
-const bundle = (input: string, platform: "node" | "browser"): string => {
-  const result = spawnSync(process.execPath, ["--input-type=module", "-e", bundleWorker], {
-    cwd: root,
-    encoding: "utf-8",
-    input: JSON.stringify({ input, platform }),
-  });
-
-  expect([result.status, result.stderr]).toStrictEqual([0, ""]);
-
-  return result.stdout;
-};
-
-const withPackageEntry = <Result>(source: string, check: (entry: string) => Result): Result => {
+const withPackageRoot = async <Result>(
+  check: (packageRoot: string) => Promise<Result>
+): Promise<Result> => {
   const temporary = FileSystem.mkdtempSync(
     Path.join(OperatingSystem.tmpdir(), "typeglass-package-")
   );
@@ -58,11 +26,7 @@ const withPackageEntry = <Result>(source: string, check: (entry: string) => Resu
     FileSystem.mkdirSync(modules, { recursive: true });
     FileSystem.symlinkSync(root, Path.join(modules, "typeglass"), "dir");
 
-    const entry = Path.join(temporary, "entry.js");
-
-    FileSystem.writeFileSync(entry, source, "utf-8");
-
-    return check(entry);
+    return await check(temporary);
   } finally {
     FileSystem.rmSync(temporary, { recursive: true, force: true });
   }
@@ -79,7 +43,180 @@ const runNode = (source: string): string => {
   return result.stdout.trim();
 };
 
+const generatedEntries = (): string => {
+  const keys = Object.keys(manifest.exports)
+    .filter((key) => key !== "./package.json")
+    .toSorted((left, right) => (left < right ? -1 : 1));
+
+  return [
+    '// Generated from package.json "exports" by tests/package.test.ts.',
+    "// oxlint-disable import/no-unassigned-import -- Every public entry is imported for type checking.",
+    ...keys.map((key) => `import "${key === "." ? "typeglass" : `typeglass/${key.slice(2)}`}";`),
+    "",
+  ].join("\n");
+};
+
+interface ExportEntry {
+  readonly name: string;
+  readonly js: string;
+  readonly dts: string;
+}
+
+const exportEntries = (): readonly ExportEntry[] => {
+  const entries: ExportEntry[] = [];
+
+  for (const [name, value] of Object.entries(manifest.exports)) {
+    if (name === "./package.json") {
+      continue;
+    }
+
+    const target = typeof value === "string" ? value : value.default;
+
+    if (typeof target !== "string") {
+      throw new TypeError(`Export ${name} has no default JavaScript target`);
+    }
+
+    const js = Path.join(root, target);
+
+    entries.push({ dts: js.replace(/\.js$/u, ".d.ts"), js, name });
+  }
+
+  return entries;
+};
+
+const declaredValues = (
+  program: ts.Program,
+  checker: ts.TypeChecker,
+  file: string
+): readonly string[] => {
+  const source = program.getSourceFile(file);
+
+  if (source === undefined) {
+    throw new Error(`Missing declaration ${file}`);
+  }
+
+  const symbol = checker.getSymbolAtLocation(source);
+
+  if (symbol === undefined) {
+    throw new Error(`No module symbol for ${file}`);
+  }
+
+  const values: string[] = [];
+
+  for (const exported of checker.getExportsOfModule(symbol)) {
+    const target =
+      exported.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(exported) : exported;
+
+    if ((target.flags & ts.SymbolFlags.Value) !== 0) {
+      values.push(exported.name);
+    }
+  }
+
+  return values.toSorted((left, right) => (left < right ? -1 : 1));
+};
+
+const moduleExportMismatches = async (): Promise<string[]> => {
+  const entries = exportEntries();
+
+  const program = ts.createProgram({
+    rootNames: entries.map((entry) => entry.dts),
+    options: {
+      module: ts.ModuleKind.NodeNext,
+      moduleResolution: ts.ModuleResolutionKind.NodeNext,
+      noEmit: true,
+      skipLibCheck: true,
+      target: ts.ScriptTarget.ESNext,
+      types: [],
+    },
+  });
+
+  const checker = program.getTypeChecker();
+  const mismatches: string[] = [];
+
+  await Promise.all(
+    entries.map(async (entry) => {
+      const loaded: unknown = await import(pathToFileURL(entry.js).href);
+
+      if (typeof loaded !== "object" || loaded === null) {
+        mismatches.push(`${entry.name}: module is not an object`);
+
+        return;
+      }
+
+      const runtime = Object.keys(loaded).toSorted((left, right) => (left < right ? -1 : 1));
+      const declared = declaredValues(program, checker, entry.dts);
+
+      if (runtime.join(",") !== declared.join(",")) {
+        mismatches.push(
+          `${entry.name}: runtime ${runtime.join(",")} / declarations ${declared.join(",")}`
+        );
+      }
+    })
+  );
+
+  return mismatches;
+};
+
+const undocumentedExports = (): readonly string[] => {
+  const docs = FileSystem.readFileSync(Path.join(root, "docs/api.md"), "utf-8");
+  const entries = exportEntries();
+
+  const program = ts.createProgram({
+    options: {
+      module: ts.ModuleKind.NodeNext,
+      moduleResolution: ts.ModuleResolutionKind.NodeNext,
+      noEmit: true,
+      skipLibCheck: true,
+      target: ts.ScriptTarget.ESNext,
+      types: [],
+    },
+    rootNames: entries.map((entry) => entry.dts),
+  });
+
+  const checker = program.getTypeChecker();
+  const missing: string[] = [];
+
+  for (const entry of entries) {
+    const source = program.getSourceFile(entry.dts);
+
+    if (source === undefined) {
+      throw new Error(`Missing declaration ${entry.dts}`);
+    }
+
+    const symbol = checker.getSymbolAtLocation(source);
+
+    if (symbol === undefined) {
+      throw new Error(`No module symbol for ${entry.dts}`);
+    }
+
+    for (const exported of checker.getExportsOfModule(symbol)) {
+      if (!docs.includes(exported.name)) {
+        missing.push(`${entry.name}: ${exported.name}`);
+      }
+    }
+  }
+
+  return missing.toSorted();
+};
+
 describe("built package", () => {
+  it("matches each public module's runtime exports to its declarations", async () => {
+    await expect(moduleExportMismatches()).resolves.toStrictEqual([]);
+  });
+
+  it("documents every public declaration name", () => {
+    expect(undocumentedExports()).toStrictEqual([]);
+  });
+
+  it("lists every public export in the compiler version check", () => {
+    const actual = FileSystem.readFileSync(
+      Path.join(root, "tests/typescript-versions/entries.ts"),
+      "utf-8"
+    );
+
+    expect(actual).toBe(generatedEntries());
+  });
+
   it("prints through the node entry point", () => {
     expect(
       runNode(
@@ -104,37 +241,53 @@ describe("built package", () => {
     ).toBe("true");
   });
 
-  it("adds nothing to browser and node bundles", () => {
-    const lines = withPackageEntry(
-      'import { Stack } from "typeglass"; globalThis.bundleTarget = Stack;',
-      (entry) => {
-        const nodeCode = bundle(entry, "node");
-        const browserCode = bundle(entry, "browser");
+  it("adds nothing to browser and node bundles", async () => {
+    const envs = await withPackageRoot(async (packageRoot) => {
+      const results = await Promise.all(
+        (["node", "browser"] as const).map(async (platform) => {
+          const result = await bundleVirtual(
+            'import { Stack } from "typeglass"; globalThis.bundleTarget = Stack;',
+            { platform, root: packageRoot }
+          );
 
-        return [
-          `node:${String(gzipSync(nodeCode, { level: 9 }).length)}:${String(nodeCode.includes("inspect.custom"))}`,
-          `browser:${String(gzipSync(browserCode, { level: 9 }).length)}:${String(browserCode.includes("inspect.custom"))}`,
-        ];
-      }
-    );
+          return {
+            hasInspectCustom: result.code.includes("inspect.custom"),
+            modules: result.modules,
+            platform,
+          };
+        })
+      );
 
-    expect(lines).toStrictEqual(["node:809:false", "browser:803:false"]);
-  });
-
-  it("keeps the parallel worker message listener in bundles", () => {
-    const marker = "Parallel worker received a part before its shared data";
-    const listener = /(?:addEventListener|\.on)\([^)]*message/u;
-
-    const lines = withPackageEntry('import "typeglass/parallel-worker";', (entry) => {
-      const directCode = bundle(Path.join(root, "dist/parallel-worker.js"), "node");
-      const importCode = bundle(entry, "node");
-
-      return [
-        `entry:${String(directCode.includes(marker))}:${String(listener.test(directCode))}`,
-        `import:${String(importCode.includes(marker))}:${String(listener.test(importCode))}`,
-      ];
+      return results;
     });
 
-    expect(lines).toStrictEqual(["entry:true:true", "import:true:true"]);
+    for (const env of envs) {
+      expect(env.hasInspectCustom).toBe(false);
+      expect(env.modules).toContain("stack");
+
+      for (const unwanted of ["inspect", "node", "mutable-stack"]) {
+        expect(env.modules).not.toContain(unwanted);
+      }
+    }
+  });
+
+  it("keeps the parallel worker message listener in bundles", async () => {
+    const marker = "Parallel worker received a part before its shared data";
+    const listener = /\[["'\u0060]message["'\u0060],|(?:addEventListener|\.on)\([^)]*message/u;
+
+    const imported = await withPackageRoot(
+      async (packageRoot) =>
+        await bundleVirtual('import "typeglass/parallel-worker";', { root: packageRoot })
+    );
+
+    const direct = await bundleVirtual(
+      `import ${JSON.stringify(Path.join(root, "dist/parallel-worker.js"))};`,
+      { root }
+    );
+
+    for (const result of [direct, imported]) {
+      expect(result.code).toContain(marker);
+      expect(listener.test(result.code)).toBe(true);
+    }
   });
 });

@@ -69,7 +69,7 @@ jobs:
         with:
           bun-version: 1.5.0
 
-      - run: vp run build
+      - run: vp run build:runners
 
       - parallel:
           # The messages come from the compiler and the package checks need Node's build output,
@@ -79,10 +79,12 @@ jobs:
           - run: bun --bun node_modules/vite-plus/bin/vp test run --exclude tests/messages.test.ts --exclude tests/package.test.ts --exclude 'extension/**'
           # Vite+ starts its workers without the permissions of Deno, so this starts its Vitest directly.
           - run: deno run -A "$(realpath node_modules/vite-plus)/../vitest/vitest.mjs" run --pool=forks --exclude tests/messages.test.ts --exclude tests/package.test.ts --exclude 'extension/**'
-          - run: vp env exec --node 22 node tests/printing.mjs
-          - run: vp env exec --node 24 node tests/printing.mjs
-          - run: bun tests/printing.mjs
-          - run: deno run -A tests/printing.mjs
+          # The oldest supported version. Its Vitest needs a newer one, so these scripts run alone.
+          - run: vp env exec --node 22.3.0 node .vp/printing.js
+          - run: vp env exec --node 22.3.0 node .vp/parallel/run.js
+          - run: vp env exec --node 24 node .vp/printing.js
+          - run: bun .vp/printing.js
+          - run: deno run -A .vp/printing.js
 
   # The engines of Chrome, Firefox and Safari. Only on main, because the system packages for the
   # engine of Safari can take minutes to install. Run `vp run test:browsers` before that.

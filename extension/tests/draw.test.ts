@@ -181,6 +181,40 @@ const createRandomGraphCases = (): RandomGraphCase[] => {
   });
 };
 
+const createChainGraph = (
+  count: number
+): { readonly vertices: GraphVertex[]; readonly drawing: string } => {
+  const vertices: GraphVertex[] = [];
+  const lines = ["Graph:"];
+
+  for (let index = 0; index < count; index += 1) {
+    const targets = index < count - 1 ? [`v${index + 1}`] : [];
+    const name = `v${index}`;
+
+    vertices.push({ name, targets });
+    lines.push(targets.length > 0 ? `  ${name} → ${targets.join(", ")}` : `  ${name}`);
+  }
+
+  return { vertices, drawing: lines.join("\n") };
+};
+
+const createDenseGraph = (): GraphVertex[] => {
+  const vertices: { readonly name: string; readonly targets: string[] }[] = Array.from(
+    { length: 6 },
+    (_, index) => ({ name: `v${index}`, targets: [] })
+  );
+
+  for (let index = 0; index < 9; index += 1) {
+    const vertex = vertices[index % 3];
+
+    if (vertex !== undefined) {
+      vertex.targets.push(`v${(index % 3) + 3}`);
+    }
+  }
+
+  return vertices;
+};
+
 describe("draw", () => {
   it("draws the stack example", () => {
     const model: StructureModel = {
@@ -323,6 +357,60 @@ describe("draw", () => {
     };
 
     expect(draw(model)).toBe(["Graph:", "  pay"].join("\n"));
+  });
+
+  it("shows unknown and cut-off graph targets in the list", () => {
+    expect(
+      draw({
+        kind: "graph",
+        vertices: [
+          { name: "a", targets: null },
+          { name: "b", targets: [] },
+        ],
+        more: 0,
+      })
+    ).toBe(["Graph:", "  a → ?", "  b"].join("\n"));
+    expect(
+      draw({
+        kind: "graph",
+        vertices: [
+          { name: "a", targets: ["b", "c"], moreTargets: 1 },
+          { name: "b", targets: [] },
+          { name: "c", targets: [] },
+        ],
+        more: 0,
+      })
+    ).toBe(["Graph:", "  a → b, c, …", "  b", "  c"].join("\n"));
+  });
+
+  it("draws a vertex named with an ellipsis as a real vertex", () => {
+    expect(
+      draw({
+        kind: "graph",
+        vertices: [
+          { name: "a", targets: ["…"] },
+          { name: "…", targets: ["b"] },
+          { name: "b", targets: [] },
+        ],
+        more: 0,
+      })
+    ).toBe(
+      [
+        "Graph:",
+        "  ┌───┐   ┌───┐   ┌───┐",
+        "  │ a │ → │ … │ → │ b │",
+        "  └───┘   └───┘   └───┘",
+      ].join("\n")
+    );
+  });
+
+  it("uses a list before the picture limits of six vertices and eight edges", () => {
+    const chain = createChainGraph(7);
+    const edgeDrawing = draw({ kind: "graph", vertices: createDenseGraph(), more: 0 });
+
+    expect(draw({ kind: "graph", vertices: chain.vertices, more: 0 })).toBe(chain.drawing);
+    expect(edgeDrawing).toContain("Graph:");
+    expect(edgeDrawing).not.toContain("┌");
   });
 
   it("draws a path graph with boxes and arrows", () => {
@@ -488,7 +576,7 @@ describe("draw", () => {
     expect(draw(heap)).toBe(["Heap, smallest first:", "      1", "      … 40 more"].join("\n"));
   });
 
-  it("shortens one item to 16 display columns", () => {
+  it("keeps a stack item that fits the drawing width", () => {
     const model: StructureModel = {
       kind: "stack",
       contents: {
@@ -500,10 +588,131 @@ describe("draw", () => {
     expect(draw(model)).toBe(
       [
         "Stack, last in is first out:",
-        "        push ↓  ↑ pop",
-        "     │ abcdefghijklmno… │ ← top",
-        "     └──────────────────┘",
+        "             push ↓  ↑ pop",
+        "     │ abcdefghijklmnopqrstuvwxyz │ ← top",
+        "     └────────────────────────────┘",
       ].join("\n")
+    );
+  });
+
+  it("shortens a stack item to the usable drawing width", () => {
+    const model: StructureModel = {
+      kind: "stack",
+      contents: {
+        items: ["abcdefghijklmnopqrstuvwxyz".repeat(4)],
+        more: 0,
+      },
+    };
+
+    const drawing = draw(model);
+
+    expect(drawing).toBe(
+      [
+        "Stack, last in is first out:",
+        "                            push ↓  ↑ pop",
+        "     │ abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzab… │ ← top",
+        "     └─────────────────────────────────────────────────────────┘",
+      ].join("\n")
+    );
+    expect(Math.max(...drawing.split("\n").map((line) => stringWidth(line)))).toBe(70);
+    expect(drawing).toContain("… │ ← top");
+  });
+
+  it("counts wide characters as two columns when shortening", () => {
+    const model: StructureModel = {
+      kind: "stack",
+      contents: { items: ["界".repeat(40)], more: 0 },
+    };
+
+    const drawing = draw(model);
+
+    expect(drawing).toBe(
+      [
+        "Stack, last in is first out:",
+        "                            push ↓  ↑ pop",
+        "     │ 界界界界界界界界界界界界界界界界界界界界界界界界界界界… │ ← top",
+        "     └─────────────────────────────────────────────────────────┘",
+      ].join("\n")
+    );
+    expect(Math.max(...drawing.split("\n").map((line) => stringWidth(line)))).toBe(70);
+  });
+
+  it("shows a nested collection value without cutting it at sixteen columns", () => {
+    expect(draw({ kind: "stack", contents: { items: ["List(1, 2, 3)"], more: 0 } })).toBe(
+      [
+        "Stack, last in is first out:",
+        "       push ↓  ↑ pop",
+        "     │ List(1, 2, 3) │ ← top",
+        "     └───────────────┘",
+      ].join("\n")
+    );
+  });
+
+  it("fits a queue of long labels into the drawing width", () => {
+    const model: StructureModel = {
+      kind: "queue",
+      contents: {
+        items: [
+          "first long string value",
+          "second even longer string value here",
+          "third long string value",
+        ],
+        more: 0,
+      },
+    };
+
+    const drawing = draw(model);
+
+    expect(drawing).toBe(
+      [
+        "Queue:",
+        "         ┌───────────────────────────────────────────────────┐",
+        "  out ←    first long s…  │  second even …  │  third long s…    ← in",
+        "         └───────────────────────────────────────────────────┘",
+      ].join("\n")
+    );
+    expect(Math.max(...drawing.split("\n").map((line) => stringWidth(line)))).toBeLessThanOrEqual(
+      70
+    );
+  });
+
+  it("keeps short labels and shortens only long ones side by side", () => {
+    const drawing = draw({
+      kind: "ordered-set",
+      order: "smallest",
+      contents: { items: ["1", "a very long ordered set label", "2"], more: 0 },
+    });
+
+    expect(drawing).toMatch(/│\s+1\s+│/u);
+    expect(drawing).toMatch(/│\s+2\s+│/u);
+    expect(drawing).toContain("…");
+    expect(Math.max(...drawing.split("\n").map((line) => stringWidth(line)))).toBeLessThanOrEqual(
+      70
+    );
+  });
+
+  it("fits a list of eight long items into the drawing width", () => {
+    const model: StructureModel = {
+      kind: "list",
+      contents: {
+        items: Array.from({ length: 8 }, (_, index) => `item-${index}-with-a-long-label`),
+        more: 0,
+      },
+    };
+
+    const drawing = draw(model);
+
+    expect(drawing).toBe(
+      [
+        "List:",
+        "  ┌───────┬───────┬───────┬───────┬───────┬───────┬───────┬───────┐",
+        "  │ item… │ item… │ item… │ item… │ item… │ item… │ item… │ item… │",
+        "  └───────┴───────┴───────┴───────┴───────┴───────┴───────┴───────┘",
+        "      0       1       2       3       4       5       6       7",
+      ].join("\n")
+    );
+    expect(Math.max(...drawing.split("\n").map((line) => stringWidth(line)))).toBeLessThanOrEqual(
+      70
     );
   });
 
@@ -648,6 +857,9 @@ describe("draw", () => {
     };
 
     expect(draw(model)).toBe(["TypedMap:", '  name │ "Ada"', "  age  │ 36"].join("\n"));
+    expect(draw({ kind: "typed-map", keyType: "string", itemType: "number" })).toBe(
+      "TypedMap, holds number under string keys:"
+    );
   });
 
   it("draws tries with shared prefixes and marks word ends", () => {
@@ -666,6 +878,11 @@ describe("draw", () => {
     );
     expect(draw({ kind: "trie", words: ["dog"], more: 0, mayAlsoHold: '"car", "cart"' })).toBe(
       ["Trie (· marks the end of a word):", '  may also hold "car", "cart"', "  dog·"].join("\n")
+    );
+    expect(
+      draw({ kind: "trie", words: ["customer-000000001", "customer-000000002"], more: 0 })
+    ).toBe(
+      ["Trie (· marks the end of a word):", "  customer-00000000", "  ├─ 1·", "  └─ 2·"].join("\n")
     );
   });
 
@@ -746,7 +963,7 @@ describe("draw", () => {
     );
   });
 
-  it("keeps the list form when the graph row is too short or too wide", () => {
+  it("keeps the list form for short paths and fits a wide graph picture", () => {
     expect(
       draw({
         kind: "graph",
@@ -772,12 +989,12 @@ describe("draw", () => {
     expect(wide).toBe(
       [
         "Graph:",
-        "  vertexOneLongNa… → vertexTwoLongNa…",
-        "  vertexTwoLongNa… → vertexThreeLong…",
-        "  vertexThreeLong… → vertexFourLongN…",
-        "  vertexFourLongN…",
+        "  ┌────────────┐   ┌────────────┐   ┌────────────┐   ┌────────────┐",
+        "  │ vertexOne… │ → │ vertexTwo… │ → │ vertexThr… │ → │ vertexFou… │",
+        "  └────────────┘   └────────────┘   └────────────┘   └────────────┘",
       ].join("\n")
     );
+    expect(Math.max(...wide.split("\n").map((line) => stringWidth(line)))).toBeLessThanOrEqual(70);
   });
 
   it("escapes three backticks", () => {

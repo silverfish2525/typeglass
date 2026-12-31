@@ -569,3 +569,54 @@ describe("bigint ordered collections", () => {
     );
   });
 });
+
+type Debt = bigint & { readonly __brand: "debt" };
+
+type BrandedNumber = number & { readonly __brand?: `id-${string}` };
+
+const isDebt = (value: bigint): value is Debt => value < 0n;
+const brandedNumber = (value: number): BrandedNumber => value;
+
+const checkDebt = (value: bigint): readonly [bigint, boolean, bigint, boolean] => {
+  if (!isDebt(value)) {
+    return [1n, false, 1n, false];
+  }
+
+  const head = Heap.of(1n, value).peek();
+  const present = OrderedSet.of(value).has(-1n);
+
+  expectTypeOf(head).toEqualTypeOf<1n | Debt>();
+  expectTypeOf(present).toEqualTypeOf<boolean>();
+
+  // @ts-expect-error -- a branded bigint is not one concrete literal
+  const wrongHead: 1n = Heap.of(1n, value).peek();
+  // @ts-expect-error -- a branded bigint is not one concrete literal
+  const wrongPresent: false = OrderedSet.of(value).has(-1n);
+
+  return [head, present, wrongHead, wrongPresent];
+};
+
+describe("branded bigint and number literals", () => {
+  it("widens branded bigints and numbers, keeping plain literals exact", () => {
+    expect(checkDebt(-1n)).toStrictEqual([-1n, true, -1n, true]);
+
+    const brandedHead = Heap.of(2, brandedNumber(1)).peek();
+    const brandedPresent = OrderedSet.of(brandedNumber(1)).has(1);
+
+    expectTypeOf(brandedHead).toEqualTypeOf<2 | BrandedNumber>();
+    expectTypeOf(brandedPresent).toEqualTypeOf<boolean>();
+
+    // @ts-expect-error -- a branded number is not one concrete literal
+    const wrongBranded: 2 = Heap.of(2, brandedNumber(1)).peek();
+    // @ts-expect-error -- a branded number is not one concrete literal
+    const wrongPresent: false = OrderedSet.of(brandedNumber(1)).has(1);
+
+    expect([wrongBranded, wrongPresent]).toStrictEqual([1, true]);
+    expect([brandedHead, brandedPresent]).toStrictEqual([1, true]);
+
+    expectTypeOf(Heap.of(1n, 2n).peek()).toEqualTypeOf<1n>();
+    expectTypeOf(OrderedSet.of(1n, 2n).has(1n)).toEqualTypeOf<true>();
+
+    expect([Heap.of(1n, 2n).peek(), OrderedSet.of(1n, 2n).has(1n)]).toStrictEqual([1n, true]);
+  });
+});

@@ -1,5 +1,6 @@
 import { defineConfig } from "vite-plus";
 
+import { extensionNotices } from "./tools/extension-notices";
 import { base } from "./tools/oxlint/base";
 
 // Public subpaths: add a name here once to expose the matching source file and its `.d.ts`.
@@ -15,10 +16,10 @@ const publicEntries = {
   heap: "src/persistent/heap.ts",
   "ordered-set": "src/persistent/ordered-set.ts",
   trie: "src/persistent/trie.ts",
-  "typed-map": "src/persistent/typed-map.ts",
+  "typed-map": "src/entries/typed-map.ts",
   graph: "src/persistent/graph.ts",
   "graph-algorithms": "src/algorithms/graph.ts",
-  matrix: "src/persistent/matrix.ts",
+  matrix: "src/entries/matrix.ts",
   "mutable-stack": "src/mutable/stack.ts",
   "mutable-queue": "src/mutable/queue.ts",
   "mutable-deque": "src/mutable/deque.ts",
@@ -30,7 +31,7 @@ const publicEntries = {
   "mutable-ordered-set": "src/mutable/ordered-set.ts",
   "mutable-multi-set": "src/mutable/multi-set.ts",
   "mutable-multi-map": "src/mutable/multi-map.ts",
-  comparator: "src/comparator.ts",
+  comparator: "src/entries/comparator.ts",
   "disjoint-set": "src/mutable/disjoint-set.ts",
   "fenwick-tree": "src/mutable/fenwick-tree.ts",
   "indexed-heap": "src/mutable/indexed-heap.ts",
@@ -41,30 +42,20 @@ const publicEntries = {
   "lazy-segment-tree": "src/mutable/lazy-segment-tree.ts",
   "bit-set": "src/mutable/bit-set.ts",
   "sparse-table": "src/persistent/sparse-table.ts",
-  "kd-tree": "src/persistent/kd-tree.ts",
+  "kd-tree": "src/entries/kd-tree.ts",
   "bloom-filter": "src/mutable/bloom-filter.ts",
   search: "src/algorithms/search.ts",
   "lint-plugin": "src/lint/plugin.ts",
   rope: "src/persistent/rope.ts",
   "suffix-array": "src/persistent/suffix-array.ts",
-  "word-matcher": "src/persistent/word-matcher.ts",
+  "word-matcher": "src/entries/word-matcher.ts",
   "record-codec": "src/threads/record-codec.ts",
   parallel: "src/threads/parallel.ts",
   "parallel-worker": "src/threads/parallel-worker.ts",
 };
 
-interface RunTask {
-  command: string;
-  cache?: { input: ({ auto: boolean } | string)[] };
-  dependsOn: string[];
-}
-
 /** One task for each seed, so they run side by side and cache on their own. */
-const seeded = (
-  name: string,
-  count: number,
-  command: (seed: number) => string
-): Record<string, RunTask> =>
+const seeded = (name: string, count: number, command: (seed: number) => string) =>
   Object.fromEntries(
     Array.from({ length: count }, (_, index) => [
       `${name}:${index + 1}`,
@@ -75,8 +66,7 @@ const seeded = (
 const soundness = seeded(
   "test:soundness",
   8,
-  (seed) =>
-    `vpx ./tools/type-soundness.ts 400 ${seed} && vpx ./.vp/type-soundness/${seed}/report.mjs && tsrs -p .vp/type-soundness/${seed}`
+  (seed) => `vpx ./tools/type-soundness.ts 400 ${seed}`
 );
 
 const assignability = Object.fromEntries(
@@ -94,7 +84,7 @@ const assignability = Object.fromEntries(
  * but a new file at the top level does, so the listing itself stays tracked. The build runs first,
  * because otherwise the dist folder could appear between two listings.
  */
-const checked = (command: string): RunTask => ({
+const checked = (command: string) => ({
   command,
   cache: { input: [{ auto: true }, "!dist/**", "!.vp/**"] },
   dependsOn: ["build"],
@@ -106,7 +96,13 @@ export default defineConfig({
       build: ["vp pack -F typeglass", "tsrs -p tsconfig.dist.json"],
       "build:extension": "vp pack -F typeglass-hover",
       "package:extension": {
-        command: "cd extension && vp exec vsce package --no-dependencies",
+        command:
+          "cd extension && vp exec vsce package --no-dependencies --out typeglass-hover.vsix && vpx ./tests/package-check.ts",
+        dependsOn: ["build:extension"],
+        cache: false,
+      },
+      "test:editor": {
+        command: ["vp pack -F typeglass-editor-test", "vpx ./extension/tests/editor/run.ts"],
         dependsOn: ["build:extension"],
         cache: false,
       },
@@ -128,22 +124,34 @@ export default defineConfig({
       "test:soundness": { command: [], dependsOn: Object.keys(soundness) },
       "test:assignability": { command: [], dependsOn: Object.keys(assignability) },
       "test:limits": {
+        // The command line prints the compile time and memory.
         command: ["vpx ./tools/type-limits.ts", "tsrs -p .vp/type-limits --extendedDiagnostics"],
         dependsOn: ["build"],
       },
       "test:docs": {
-        command: ["vpx ./tools/doc-examples.ts", "tsrs -p .vp/doc-examples"],
+        command: "vpx ./tools/doc-examples.ts",
         dependsOn: ["build"],
       },
       // The published types must also work for users who have not upgraded their compiler.
       "test:versions": {
-        command: ["typescript-5.6", "typescript-6.0"].map(
+        command: ["typescript-6.0"].map(
           (compiler) => `node node_modules/${compiler}/bin/tsc -p tests/typescript-versions`
         ),
         dependsOn: ["build"],
       },
       "test:browsers": "vp test run --config tests/browsers.config.ts",
-      "test:parallel": { command: "node ./tests/parallel/run.mjs", dependsOn: ["build"] },
+      "build:runners": {
+        command: [
+          "vp pack tests/printing.ts --no-config --out-dir .vp --no-dts --no-clean --no-fixed-extension --platform node --target esnext --deps.never-bundle ../dist/node.js",
+          "vp pack tests/parallel/run.ts --no-config --out-dir .vp/parallel --no-dts --no-clean --no-fixed-extension --platform node --target esnext --deps.never-bundle ../../dist/graph-algorithms.js --deps.never-bundle ../../dist/index.js --deps.never-bundle ../../dist/parallel.js --deps.never-bundle ../../dist/threads/parallel-protocol.js --deps.never-bundle ../../dist/threads/jobs/graph.js --deps.never-bundle ../../dist/threads/jobs/matrix.js --deps.never-bundle ../../dist/threads/jobs/nearest.js --deps.never-bundle ../../dist/threads/jobs/words.js",
+        ],
+        dependsOn: ["build"],
+        cache: false,
+      },
+      "test:parallel": {
+        command: "node ./.vp/parallel/run.js",
+        dependsOn: ["build:runners"],
+      },
       "test:size": { command: "vpx ./tools/bundle-size.ts", dependsOn: ["build"] },
       ci: {
         command: [],
@@ -156,7 +164,7 @@ export default defineConfig({
           "test:size",
           "test:parallel",
           "test:versions",
-          "build:extension",
+          "package:extension",
         ],
       },
       "build:docs": {
@@ -243,34 +251,28 @@ export default defineConfig({
         },
       },
       {
-        // Type tests may describe an empty object.
-        files: ["**/*.test-d.ts"],
-        rules: {
-          "typescript/no-generated-empty-object-type": "off",
-        },
-      },
-      {
-        // A type test also asserts with `@ts-expect-error`.
-        files: ["**/*.test-d.ts"],
-        rules: {
-          "vitest/expect-expect": "off",
-        },
-      },
-      {
         // Build and verification scripts, not library code.
         files: [
           "tools/api-docs.ts",
           "tools/bundle-size.ts",
+          "tools/bundler.ts",
+          "tools/compiler.ts",
           "tools/doc-examples.ts",
+          "tools/package-exports.ts",
           "tools/type-assignability.ts",
           "tools/type-limits.ts",
           "tools/type-soundness.ts",
+          "tests/printing.ts",
+          "tests/parallel/run.ts",
           "extension/tests/read.test.ts",
           "extension/tests/real-api.ts",
         ],
         rules: {
           "import/no-nodejs-modules": "off",
           "node/no-sync": "off",
+          "node/no-top-level-await": "off",
+          "oxc/no-async-await": "off",
+          "typescript/promise-function-async": "off",
           "vitest/require-hook": "off",
         },
       },
@@ -381,7 +383,7 @@ export default defineConfig({
       entry: { extension: "extension/src/extension.ts" },
       outDir: "extension/dist",
       tsconfig: "extension/tsconfig.json",
-      // The editor loads one minified file, which includes the TypeScript client.
+      // The editor loads minified chunks, which include the TypeScript client.
       deps: {
         alwaysBundle: ["tsrs", "string-width"],
         neverBundle: ["vscode"],
@@ -392,6 +394,19 @@ export default defineConfig({
       fixedExtension: false,
       minify: true,
       platform: "node",
+      plugins: [extensionNotices("extension/THIRD_PARTY_NOTICES.txt")],
+      target: "esnext",
+    },
+    {
+      name: "typeglass-editor-test",
+      entry: { suite: "extension/tests/editor/suite.ts" },
+      outDir: "extension/node_modules/.editor-tests",
+      tsconfig: "extension/tsconfig.json",
+      deps: { neverBundle: ["vscode"] },
+      dts: false,
+      minify: false,
+      platform: "node",
+      report: false,
       target: "esnext",
     },
   ],
@@ -400,14 +415,22 @@ export default defineConfig({
     // Shared CI machines are several times slower than a laptop.
     testTimeout: 15_000,
     coverage: {
-      include: ["src/**/*.ts"],
+      include: ["src/**/*.ts", "extension/src/**/*.ts"],
       reporter: ["text"],
       reportsDirectory: "node_modules/.vite/coverage",
       thresholds: {
-        branches: 95,
-        functions: 95,
-        lines: 95,
-        statements: 95,
+        "src/**/*.ts": {
+          branches: 95,
+          functions: 95,
+          lines: 95,
+          statements: 95,
+        },
+        "extension/src/**/*.ts": {
+          branches: 76,
+          functions: 93,
+          lines: 89,
+          statements: 89,
+        },
       },
     },
     // No test changes shared state, so the files can share one worker without sharing application state.

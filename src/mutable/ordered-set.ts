@@ -1,4 +1,5 @@
 import type { Comparator } from "../comparator";
+import type { Writes } from "../types/literal";
 import { MutableOrderedMap } from "./ordered-map";
 
 const pairWithUndefined = function* <K>(values: Iterable<K>): Iterable<readonly [K, undefined]> {
@@ -118,6 +119,7 @@ export class MutableOrderedSet<in out K> implements Iterable<K> {
    * @param value - Value to insert.
    * @returns This set, for chaining.
    */
+  add(this: Writes<K>, value: K): this;
   add(value: K): this {
     this.#entries.set(value, undefined);
 
