@@ -41,3 +41,5 @@ overrides:
   unused: warn
   rules:
     vite: npm:@voidzero-dev/vite-plus-core@8.4.5000
+    # The packaging tool of the extension asks for version 10, which has two known vulnerabilities.
+    minimatch: 11.0.30
