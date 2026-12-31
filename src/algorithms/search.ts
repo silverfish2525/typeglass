@@ -21,7 +21,13 @@ interface KeyRecord<Key> {
   readonly key: Key;
 }
 
-/** Shortest path (A*) in a graph described only by functions, so the graph may be infinite. */
+/**
+ * Shortest path (A*) in a graph described only by functions, so the graph may be infinite.
+ *
+ * An optional `estimate` must be admissible: it must never exceed the real remaining cost to a
+ * goal, or the returned path may not be shortest. Negative or NaN estimates and visited edge costs
+ * throw `RangeError`.
+ */
 export function findPath<State>(
   options: FindPathOptions<SearchState<State>> & { readonly start: State }
 ): { path: readonly [SearchState<State>, ...SearchState<State>[]]; cost: number } | undefined;

@@ -7,6 +7,7 @@
 import { describe, expect, expectTypeOf, it } from "vite-plus/test";
 
 import { Dictionary } from "../src";
+import { FieldTable } from "../src/internal/field-table";
 import type { Rejected } from "../src/types/literal";
 
 type Value = number | string | undefined;
@@ -525,6 +526,47 @@ describe("dictionary", () => {
       failures.push("churn reinsert mismatch");
     }
 
+    expect(failures).toStrictEqual([]);
+  });
+
+  it("bounds the slot map an old version retains", () => {
+    const empty = FieldTable.from<object, number>([]);
+
+    const versions: { readonly table: FieldTable<object, number>; readonly count: number }[] = [
+      { table: empty, count: 0 },
+    ];
+
+    let table = empty;
+    const keys: object[] = [];
+
+    for (let index = 0; index < 1100; index += 1) {
+      const key = { index };
+
+      keys.push(key);
+      table = table.set(key, index);
+      versions.push({ table, count: index + 1 });
+    }
+
+    const failures: string[] = [];
+
+    for (const [index, version] of versions.entries()) {
+      const retained = version.table.retainedSlots();
+      const limit = Math.max(4 * version.count, 64);
+
+      if (retained > limit) {
+        failures.push(`version ${index} retained ${retained} slots for ${version.count} keys`);
+      }
+
+      if (version.table.size !== version.count) {
+        failures.push(`version ${index} size ${version.table.size} != ${version.count}`);
+      }
+    }
+
+    if (empty.retainedSlots() !== 0) {
+      failures.push(`empty retained ${empty.retainedSlots()} slots`);
+    }
+
+    expect(keys).toHaveLength(1100);
     expect(failures).toStrictEqual([]);
   });
 

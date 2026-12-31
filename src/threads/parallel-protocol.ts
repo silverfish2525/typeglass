@@ -1,5 +1,9 @@
+import { at as readAt } from "../internal/array";
+
+export { at } from "../internal/array";
+
 export const PARALLEL_PROTOCOL = "typeglass/parallel";
-export const PARALLEL_VERSION = "0.3.0";
+export const PARALLEL_VERSION = "0.4.0";
 
 export const check: (condition: boolean, message: string) => asserts condition = (
   condition,
@@ -24,9 +28,10 @@ export interface Frame extends FrameData {
   readonly part: number;
 }
 
-export interface Split {
+export interface Split<Snapshot> {
   readonly shared: FrameData;
   readonly parts: readonly FrameData[];
+  readonly snapshot: Snapshot;
 }
 
 // oxlint-disable-next-line anti-slop/no-unknown-parameters -- Messages and events arrive from another thread checked by parseFrame.
@@ -35,7 +40,9 @@ export type Listener = (value: unknown) => void;
 export interface EventPort {
   readonly postMessage: (message: Frame, transfer: ArrayBuffer[]) => void;
   readonly on?: (type: string, listener: Listener) => void;
+  readonly off?: (type: string, listener: Listener) => void;
   readonly addEventListener?: (type: string, listener: Listener) => void;
+  readonly removeEventListener?: (type: string, listener: Listener) => void;
   readonly ref?: () => void;
   readonly unref?: () => void;
 }
@@ -64,7 +71,7 @@ const viewList = <Value>(
   key: string,
   guard: (item: unknown) => item is Value
 ): Value[] => {
-  const raw = values[key];
+  const raw = Object.hasOwn(values, key) ? values[key] : undefined;
   check(isList(raw), `Parallel frame ${key} must be a list`);
   const result: Value[] = [];
 
@@ -77,14 +84,14 @@ const viewList = <Value>(
 };
 
 const textField = (values: Fields, key: string): string => {
-  const value = values[key];
+  const value = Object.hasOwn(values, key) ? values[key] : undefined;
   check(typeof value === "string", `Parallel frame ${key} must be a string`);
 
   return value;
 };
 
 const integerField = (values: Fields, key: string, minimum: number): number => {
-  const value = values[key];
+  const value = Object.hasOwn(values, key) ? values[key] : undefined;
   check(
     typeof value === "number" && Number.isSafeInteger(value) && value >= minimum,
     `Parallel frame ${key} must be an integer`
@@ -93,8 +100,28 @@ const integerField = (values: Fields, key: string, minimum: number): number => {
   return value;
 };
 
-export const at = (view: Float64Array | Int32Array | Uint8Array, index: number): number =>
-  view[index] ?? 0;
+export const sizeAt = (view: Int32Array, index: number, message: string): number => {
+  const value = readAt(view, index);
+
+  check(value >= 0, message);
+
+  return value;
+};
+
+export const checkViews = (
+  data: FrameData,
+  name: string,
+  ints: number,
+  floats: number,
+  texts?: number
+): void => {
+  check(
+    data.ints.length === ints &&
+      data.floats.length === floats &&
+      (texts === undefined || data.texts.length === texts),
+    `${name} has the wrong number of views`
+  );
+};
 
 export const makeFrame = (
   kind: string,
@@ -132,35 +159,54 @@ export const parseFrame = (value: unknown): Frame => {
   });
 };
 
-export const listen = (port: EventPort, onMessage: Listener, onError?: Listener): void => {
-  if (port.on !== undefined) {
-    port.on("message", onMessage);
+export interface ListenHandlers {
+  readonly message: Listener;
+  readonly error?: Listener;
+  readonly exit?: Listener;
+  readonly messageerror?: Listener;
+}
 
-    if (onError !== undefined) {
-      port.on("error", onError);
+export const listen = (port: EventPort, handlers: ListenHandlers): (() => void) => {
+  const add = (port.on ?? port.addEventListener)?.bind(port);
+  const remove = (port.off ?? port.removeEventListener)?.bind(port);
+
+  check(add !== undefined && remove !== undefined, "Parallel port has no message listener");
+
+  const node = port.on !== undefined;
+
+  const entries: (readonly [string, Listener | undefined])[] = [
+    ["message", handlers.message],
+    ["error", handlers.error],
+    ["exit", handlers.exit],
+    ["messageerror", handlers.messageerror],
+  ];
+
+  const pairs: (readonly [string, Listener])[] = [];
+
+  for (const [type, handler] of entries) {
+    if (handler === undefined || (!node && type === "exit")) {
+      continue;
     }
 
-    return;
+    const listener: Listener = node
+      ? handler
+      : (event) => {
+          if (typeof event === "object" && event !== null && "data" in event) {
+            handler(event.data);
+          } else {
+            handler(event);
+          }
+        };
+
+    add(type, listener);
+    pairs.push([type, listener]);
   }
 
-  check(port.addEventListener !== undefined, "Parallel port has no message listener");
-  port.addEventListener("message", (event) => {
-    if (typeof event === "object" && event !== null && "data" in event) {
-      onMessage(event.data);
-    } else {
-      onMessage(event);
+  return () => {
+    for (const [type, listener] of pairs.splice(0)) {
+      remove(type, listener);
     }
-  });
-
-  if (onError !== undefined) {
-    port.addEventListener("error", (event) => {
-      if (typeof event === "object" && event !== null && "data" in event) {
-        onError(event.data);
-      } else {
-        onError(event);
-      }
-    });
-  }
+  };
 };
 
 // oxlint-disable-next-line anti-slop/no-unknown-parameters -- Thrown values from workers are untrusted.

@@ -1,6 +1,7 @@
 import { read } from "../../internal/array";
 import { KdTree, readKdTree } from "../../persistent/kd-tree";
-import { at, check, countMatches, splitRanges } from "../parallel-protocol";
+import type { KdTreeData } from "../../persistent/kd-tree";
+import { at, check, checkViews, countMatches, sizeAt, splitRanges } from "../parallel-protocol";
 import type { FrameData, Split } from "../parallel-protocol";
 
 export const limit = { value: 5000 };
@@ -11,6 +12,12 @@ interface NearestInput {
   readonly count: number;
 }
 
+interface NearestSnapshot {
+  readonly data: KdTreeData;
+  readonly queryCount: number;
+  readonly count: number;
+}
+
 type Hit = readonly [readonly number[], unknown, number];
 
 let cached: {
@@ -18,32 +25,54 @@ let cached: {
   readonly tree: KdTree<readonly number[], number>;
 } | null = null;
 
-export const split = (input: NearestInput, parts: number): Split => {
+export const split = (input: NearestInput, parts: number): Split<NearestSnapshot> => {
   const data = readKdTree(input.tree);
   const { width } = data;
   const pointCount = data.points.length;
+  const count = Math.min(input.count, pointCount);
+  const queryCount = input.points.length;
 
   return {
     shared: {
-      ints: [new Int32Array([width, pointCount, input.count])],
-      floats: [Float64Array.from(data.points.flat())],
+      ints: [new Int32Array([width, pointCount, count])],
+      floats: [Float64Array.from(data.coords.flat())],
       texts: [],
     },
-    parts: splitRanges(input.points.length, parts).map(([start, queryCount]) => ({
-      ints: [new Int32Array([queryCount])],
-      floats: [Float64Array.from(input.points.slice(start, start + queryCount).flat())],
+    parts: splitRanges(queryCount, parts).map(([start, partCount]) => ({
+      ints: [new Int32Array([partCount])],
+      floats: [Float64Array.from(input.points.slice(start, start + partCount).flat())],
       texts: [],
     })),
+    snapshot: { data, queryCount, count },
   };
 };
 
 export const run = (shared: FrameData, part: FrameData): FrameData => {
+  checkViews(shared, "Parallel nearest shared data", 1, 1, 0);
+  checkViews(part, "Parallel nearest part", 1, 1, 0);
   const meta = read(shared.ints, 0);
-  const width = at(meta, 0);
-  const pointCount = at(meta, 1);
+  const invalid = "Parallel nearest dimensions are invalid";
+
+  check(meta.length === 3, invalid);
+  const width = sizeAt(meta, 0, invalid);
+  const pointCount = sizeAt(meta, 1, invalid);
+  const count = sizeAt(meta, 2, invalid);
+  const coordinates = read(shared.floats, 0);
+
+  check(
+    coordinates.length === width * pointCount,
+    "Parallel nearest coordinates have the wrong length"
+  );
+
+  const partMeta = read(part.ints, 0);
+
+  check(partMeta.length === 1, "Parallel nearest part dimensions are invalid");
+  const queryCount = sizeAt(partMeta, 0, "Parallel nearest part dimensions are invalid");
+  const queries = read(part.floats, 0);
+
+  check(queries.length === width * queryCount, "Parallel nearest queries have the wrong length");
 
   if (cached === null || cached.shared !== shared) {
-    const coordinates = read(shared.floats, 0);
     const entries: (readonly [readonly number[], number])[] = [];
 
     for (let index = 0; index < pointCount; index += 1) {
@@ -59,9 +88,6 @@ export const run = (shared: FrameData, part: FrameData): FrameData => {
     cached = { shared, tree: KdTree.from(entries) };
   }
 
-  const count = at(meta, 2);
-  const queryCount = at(read(part.ints, 0), 0);
-  const queries = read(part.floats, 0);
   const perQuery = Math.min(count, pointCount);
   const total = queryCount * perQuery;
   const counts = new Int32Array(queryCount);
@@ -90,14 +116,14 @@ export const run = (shared: FrameData, part: FrameData): FrameData => {
 };
 
 export const join = (
-  input: NearestInput,
+  snapshot: NearestSnapshot,
   replies: readonly FrameData[]
 ): readonly (readonly Hit[])[] => {
-  const data = readKdTree(input.tree);
+  const { data, queryCount, count } = snapshot;
   const pointCount = data.points.length;
-  const perQuery = Math.min(input.count, pointCount);
+  const perQuery = Math.min(count, pointCount);
   const result: (readonly Hit[])[] = [];
-  const ranges = splitRanges(input.points.length, replies.length);
+  const ranges = splitRanges(queryCount, replies.length);
 
   for (const [partIndex, reply] of replies.entries()) {
     check(
@@ -107,13 +133,13 @@ export const join = (
     const counts = read(reply.ints, 0);
     const entries = read(reply.ints, 1);
     const distances = read(reply.floats, 0);
-    const [, queryCount] = read(ranges, partIndex);
-    check(counts.length === queryCount, "Parallel nearest reply has the wrong count length");
+    const [, partQueryCount] = read(ranges, partIndex);
+    check(counts.length === partQueryCount, "Parallel nearest reply has the wrong count length");
     check(entries.length === distances.length, "Parallel nearest arrays differ in length");
     countMatches(counts, entries.length, 1, "Parallel nearest", perQuery);
     let cursor = 0;
 
-    for (let local = 0; local < queryCount; local += 1) {
+    for (let local = 0; local < partQueryCount; local += 1) {
       const hits: Hit[] = [];
 
       for (let pointIndex = 0; pointIndex < perQuery; pointIndex += 1) {

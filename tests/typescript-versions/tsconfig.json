@@ -6,7 +6,10 @@
     "skipLibCheck": false,
     "strict": true,
     "target": "ES2022",
-    "types": []
+    "types": [],
+    "paths": {
+      "vite-plus/*": ["./vite-plus-not-installed/*"]
+    }
   },
-  "include": ["consumer.ts"]
+  "include": ["consumer.ts", "entries.ts"]
 }

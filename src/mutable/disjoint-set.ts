@@ -1,5 +1,5 @@
 import { read } from "../internal/array";
-import type { IsOpenKey, IsUnion, IsUntyped, Meet } from "../types/literal";
+import type { IsOpenKey, IsUnion, IsUntyped, Meet, Writes } from "../types/literal";
 
 /**
  * Keep a value only when its type names exactly one value. A wide type, a union, an object type or a
@@ -89,6 +89,7 @@ export class DisjointSet<in out T, Known extends T = never> implements Iterable<
    * @returns `true` when `value` was new.
    * @remarks Amortized time O(1), space O(1).
    */
+  add(this: Writes<T>, value: T): boolean;
   add(value: T): boolean {
     if (this.#ids.get(value) !== undefined) {
       return false;
@@ -134,6 +135,7 @@ export class DisjointSet<in out T, Known extends T = never> implements Iterable<
    * @throws RangeError when either element is absent.
    * @remarks Amortized time O(α(n)), space O(1).
    */
+  union(this: Writes<T>, left: T, right: T): boolean;
   union(left: T, right: T): boolean {
     const leftId = this.#ids.get(left);
     const rightId = this.#ids.get(right);

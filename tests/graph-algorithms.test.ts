@@ -607,6 +607,23 @@ const loose = (value: string): any => value;
 
 const branded = (value: string): string & { readonly brand?: "id" } => value;
 
+const textValue = (value: string): string => value;
+
+const buildChain = (count: number): Record<string, string[]> => {
+  const adjacency: Record<string, string[]> = {};
+
+  for (let index = 0; index < count; index += 1) {
+    adjacency[`v${index}`] = index + 1 < count ? [`v${index + 1}`] : [];
+  }
+
+  return adjacency;
+};
+
+const openNeighbors = (
+  graph: Graph<{ a: readonly [] }, PropertyKey>,
+  name: string
+): readonly string[] => (graph.hasVertex(name) ? graph.neighbors(name) : []);
+
 const chooseReachable = (flag: boolean): "a" | "b" => (flag ? "a" : "b");
 
 const chooseMixed = (flag: boolean): "a" | "d" => (flag ? "a" : "d");
@@ -961,7 +978,9 @@ describe("graph algorithm types", () => {
 
     const allReach = Graph.from({ a: ["c"], b: ["c"], c: [] });
     const mixed = Graph.from({ a: ["c"], c: [], d: [] });
+    // oxlint-disable-next-line typescript/no-unsafe-argument -- An untyped name must not select an exact answer.
     const untypedResult = shortestPath(allReach, loose("a"), "c");
+    // oxlint-disable-next-line typescript/no-unsafe-argument -- An untyped name must not select an exact answer.
     const untypedTarget = shortestPath(allReach, "a", loose("c"));
 
     const unionReachable = shortestPath(allReach, chooseReachable(true), "c");
@@ -1015,5 +1034,155 @@ describe("graph algorithm types", () => {
     topologicalSort(dag, "a");
     // @ts-expect-error -- findCycle takes only a graph
     findCycle(dag, "a");
+  });
+});
+
+export const rejectedClosedDynamic = (): void => {
+  const graph = Graph.from({ a: ["b"], b: [] });
+  const name = textValue("a");
+
+  // @ts-expect-error -- a closed graph rejects a broad dynamic lookup name
+  graph.neighbors(name);
+  // @ts-expect-error -- a closed graph rejects a broad dynamic lookup name
+  graph.canReach(name, "b");
+  // @ts-expect-error -- a closed graph rejects a broad dynamic lookup name
+  graph.hasEdge(name, "b");
+  // @ts-expect-error -- a closed graph rejects a broad dynamic lookup name
+  shortestPath(graph, name, "b");
+};
+
+export const rejectedOpenGraph = (): void => {
+  const full: { a: readonly []; b: readonly ["b"] } = { a: [], b: ["b"] };
+  const view: { a: readonly [] } = full;
+  const open = Graph.from(view);
+
+  // @ts-expect-error -- an unknown literal stays an error on an open graph
+  open.neighbors("zzz");
+  // @ts-expect-error -- an unknown literal stays an error on an open graph
+  open.canReach("zzz", "a");
+  // @ts-expect-error -- an unknown literal stays an error on an open graph
+  open.hasEdge("a", "zzz");
+  // @ts-expect-error -- an unknown literal stays an error on an open graph
+  shortestPath(open, "zzz", "a");
+};
+
+const protoInput = (input: { __proto__: readonly []; a: readonly [] }) => {
+  const graph = Graph.from(input);
+
+  expectTypeOf(graph.vertices()).toEqualTypeOf<readonly string[]>();
+  expectTypeOf(graph.neighbors("a")).toEqualTypeOf<readonly []>();
+  expectTypeOf(topologicalSort(graph)).toEqualTypeOf<readonly string[] | undefined>();
+
+  return graph;
+};
+
+describe("open graph keys and numeric spellings", () => {
+  it("widens mutable records and keeps named answers exact", () => {
+    const full: { a: readonly []; b: readonly ["b"] } = { a: [], b: ["b"] };
+    const view: { a: readonly [] } = full;
+    const open = Graph.from(view);
+
+    const order = topologicalSort(open);
+    const cycle = findCycle(open);
+    const components = stronglyConnectedComponents(open);
+    const neighbors = open.neighbors("a");
+    const reach = open.canReach("a", "a");
+    const path = shortestPath(open, "a", "a");
+
+    expectTypeOf(open.vertices()).toEqualTypeOf<readonly string[]>();
+    expectTypeOf(order).toEqualTypeOf<readonly string[] | undefined>();
+    expectTypeOf(cycle).toEqualTypeOf<readonly [string, ...string[]] | undefined>();
+    expectTypeOf(components).toEqualTypeOf<readonly (readonly [string, ...string[]])[]>();
+    expectTypeOf(neighbors).toEqualTypeOf<readonly []>();
+    expectTypeOf(reach).toEqualTypeOf<true>();
+    expectTypeOf(open.hasVertex("a")).toEqualTypeOf<boolean>();
+    expectTypeOf(path).toEqualTypeOf<{
+      readonly path: readonly ["a", ..."a"[]];
+      readonly distance: number;
+    }>();
+
+    const dynamicVertex = textValue("b");
+
+    for (const vertex of open.vertices()) {
+      open.neighbors(vertex);
+    }
+
+    expectTypeOf(open.neighbors(dynamicVertex)).toEqualTypeOf<readonly string[]>();
+    expectTypeOf(open.canReach(dynamicVertex, "a")).toEqualTypeOf<boolean>();
+    expectTypeOf(open.hasEdge("a", dynamicVertex)).toEqualTypeOf<boolean>();
+    expectTypeOf(shortestPath(open, dynamicVertex, "a")).toEqualTypeOf<
+      { readonly path: readonly [string, ...string[]]; readonly distance: number } | undefined
+    >();
+
+    // @ts-expect-error -- hidden vertices may make the graph cyclic
+    const wrongOrder: readonly "a"[] = topologicalSort(Graph.from(view));
+    // @ts-expect-error -- hidden vertices appear in the vertex list
+    const wrongVertices: readonly "a"[] = Graph.from(view).vertices();
+
+    expect([wrongOrder, wrongVertices]).toStrictEqual([undefined, ["a", "b"]]);
+    expect([open.vertices(), order, cycle, components.length]).toStrictEqual([
+      ["a", "b"],
+      undefined,
+      ["b"],
+      2,
+    ]);
+    expect([neighbors, reach, path]).toStrictEqual([[], true, { path: ["a"], distance: 0 }]);
+    expect([
+      openNeighbors(open, "b"),
+      open.neighbors(dynamicVertex),
+      open.canReach(dynamicVertex, "a"),
+      open.hasEdge("a", dynamicVertex),
+    ]).toStrictEqual([["b"], ["b"], false, false]);
+
+    const closed = Graph.from({ a: ["b"], b: [] });
+
+    expectTypeOf(closed.vertices()).toEqualTypeOf<readonly ("a" | "b")[]>();
+    expectTypeOf(closed.neighbors("a")).toEqualTypeOf<readonly ["b"]>();
+    expectTypeOf(closed.canReach("a", "b")).toEqualTypeOf<true>();
+
+    expect([closed.vertices(), topologicalSort(closed)]).toStrictEqual([
+      ["a", "b"],
+      ["a", "b"],
+    ]);
+
+    const looped = Graph.from(buildChain(4));
+    const loopKey = textValue("v0");
+
+    expectTypeOf(looped.vertices()).toEqualTypeOf<readonly string[]>();
+    expectTypeOf(looped.neighbors(loopKey)).toEqualTypeOf<readonly string[]>();
+
+    expect([...looped.vertices()].map((vertex) => looped.neighbors(vertex).length)).toStrictEqual([
+      1, 1, 1, 0,
+    ]);
+
+    expect(looped.canReach(loopKey, "v3")).toBe(true);
+  });
+
+  it("uses string spellings for numeric keys and treats __proto__ as open", () => {
+    const numeric = Graph.from({ 1: ["2"], 2: [] });
+
+    expectTypeOf(numeric.vertices()).toEqualTypeOf<readonly ("1" | "2")[]>();
+    expectTypeOf(numeric.neighbors("1")).toEqualTypeOf<readonly ["2"]>();
+    expectTypeOf(numeric.canReach("1", "2")).toEqualTypeOf<true>();
+    expectTypeOf(numeric.hasEdge("1", "2")).toEqualTypeOf<true>();
+
+    expect([numeric.vertices(), numeric.neighbors("1"), numeric.canReach("1", "2")]).toStrictEqual([
+      ["1", "2"],
+      ["2"],
+      true,
+    ]);
+
+    const computed = Graph.from({ ["__proto__"]: [], a: ["__proto__"] });
+
+    expectTypeOf(computed.vertices()).toEqualTypeOf<readonly string[]>();
+    expectTypeOf(computed.neighbors("a")).toEqualTypeOf<readonly ["__proto__"]>();
+    expectTypeOf(topologicalSort(computed)).toEqualTypeOf<readonly string[] | undefined>();
+
+    expect([computed.vertices(), computed.neighbors("a")]).toStrictEqual([
+      ["__proto__", "a"],
+      ["__proto__"],
+    ]);
+
+    expect(protoInput).toBeTypeOf("function");
   });
 });

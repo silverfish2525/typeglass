@@ -15,6 +15,9 @@ import { spawnSync } from "node:child_process";
 import * as FileSystem from "node:fs";
 import Path from "node:path";
 
+import { configDiagnostics, formatCompilerDiagnostic } from "./compiler";
+import type { CompilerDiagnostic } from "./compiler";
+
 type ClassName =
   | "Stack"
   | "Queue"
@@ -61,12 +64,6 @@ interface Hole {
 interface RejectedWidening {
   readonly value: ValueInfo;
   readonly target: string;
-  readonly message: string;
-}
-
-interface Diagnostic {
-  readonly file: string;
-  readonly line: number;
   readonly message: string;
 }
 
@@ -118,7 +115,7 @@ const list = (count: number, item: () => string): readonly string[] =>
 
 const quote = (text: string): string => JSON.stringify(text);
 
-const numberPool = ["-1", "0", "1", "2"];
+const numberPool = ["-1", "0", "1", "2", "1.2e30", "1.2e-8"];
 
 const bigintPool = [
   "-9007199254740993n",
@@ -129,12 +126,16 @@ const bigintPool = [
   "2n",
   "9007199254740992n",
   "9007199254740993n",
+  "brandBigInt(-1n)",
+  "brandBigInt(2n)",
 ];
 
 const wordPool = ["a", "ab", "b", "ba"];
 const quotedWords = wordPool.map(quote);
-const graphPool = ["a", "b", "c"];
-const mapPool = ["a", "b", "c"];
+const graphPool = ["a", "b", "c", "1"];
+const mapPool = ["a", "b", "c", "42"];
+
+const propertyName = (key: string): string => (/^\d+$/u.test(key) ? key : quote(key));
 
 const blurNumber = (): string => {
   const kind = random(8);
@@ -557,38 +558,48 @@ const makeGraph = (): void => {
       return quote(choose(vertices));
     });
 
-    return `${quote(vertex)}: [${targets.join(", ")}]`;
+    return `${propertyName(vertex)}: [${targets.join(", ")}]`;
   });
 
   addValue("Graph", `Graph.from({ ${entries.join(", ")} })`, vertices);
 };
 
 const makeTypedMap = (): void => {
-  let keys = chooseDistinct(mapPool, random(4));
-  const entries = keys.map((key) => `${quote(key)}: ${blurMixed()}`);
+  const keys = [...chooseDistinct(mapPool, random(4))];
+  const entries = keys.map((key) => `${propertyName(key)}: ${blurMixed()}`);
   let expression = keys.length === 0 ? "TypedMap.of({})" : `TypedMap.of({ ${entries.join(", ")} })`;
 
   const steps = random(3);
 
-  for (let step = 0; step < steps && keys.length > 0; step += 1) {
+  for (let step = 0; step < steps; step += 1) {
+    const writable = keys.filter((key) => key !== "42");
+
+    if (writable.length === 0) {
+      break;
+    }
+
     const operation = random(3);
 
-    if (operation === 0 && keys.length > 1) {
-      const first = choose(keys);
-      const second = choose(keys);
+    if (operation === 0 && writable.length > 1) {
+      const first = choose(writable);
+      const second = choose(writable);
       expression += `.set(pick(${quote(first)}, ${quote(second)}), ${blurMixed()})`;
     } else if (operation === 1) {
-      expression += `.set(${quote(choose(keys))}, ${blurMixed()})`;
-    } else if (keys.length > 1 && random(2) === 0) {
-      const [first, second] = chooseDistinct(keys, 2);
+      expression += `.set(${quote(choose(writable))}, ${blurMixed()})`;
+    } else if (writable.length > 1 && random(2) === 0) {
+      const [first, second] = chooseDistinct(writable, 2);
 
       if (first !== undefined && second !== undefined) {
         expression += `.delete(pick(${quote(first)}, ${quote(second)}))`;
       }
     } else {
-      const key = choose(keys);
+      const key = choose(writable);
       expression += `.delete(${quote(key)})`;
-      keys = keys.filter((candidate) => candidate !== key);
+      const index = keys.indexOf(key);
+
+      if (index !== -1) {
+        keys.splice(index, 1);
+      }
     }
   }
 
@@ -647,6 +658,16 @@ if (definitions.includes("widen(")) {
   );
 }
 
+const brandBigIntHelper = [
+  'type BrandedBigInt = bigint & { readonly brand?: "id" };',
+  "function brandBigInt(value: bigint): BrandedBigInt;",
+  "function brandBigInt(value: bigint): bigint { return value; }",
+];
+
+if (definitions.includes("brandBigInt(")) {
+  helperParts.push(...brandBigIntHelper);
+}
+
 const names =
   "Dictionary, Graph, Heap, List, Matrix, OrderedSet, Queue, Stack, Trie, TypedMap, compareBigInts, compareNumbers, compareStrings, reverseOrder";
 
@@ -668,41 +689,9 @@ const writeConfig = (name: string, include: readonly string[]): string => {
   return path;
 };
 
-const runTsrs = (config: string): readonly Diagnostic[] => {
-  const result = spawnSync("node_modules/.bin/tsrs", ["-p", config, "--pretty", "false"], {
-    encoding: "utf-8",
-    maxBuffer: 64 * 1024 * 1024,
-  });
-
-  if (result.error !== undefined) {
-    throw result.error;
-  }
-
-  const output = `${result.stdout}\n${result.stderr}`;
-  const matcher = /^(?<file>.+?)\((?<line>\d+),(?<column>\d+)\): error TS\d+: (?<message>.+)$/u;
-  const diagnostics: Diagnostic[] = [];
-
-  for (const rawLine of output.split("\n")) {
-    const line = rawLine.trimEnd();
-    const match = matcher.exec(line);
-    const matchGroups = match?.groups;
-
-    if (matchGroups === undefined) {
-      continue;
-    }
-
-    const file = matchGroups["file"] ?? "";
-    const lineNumber = Number(matchGroups["line"]);
-    const message = matchGroups["message"] ?? line;
-    diagnostics.push({ file, line: lineNumber, message });
-  }
-
-  if (result.status !== 0 && diagnostics.length === 0) {
-    throw new Error(`tsrs failed (${String(result.status)}):\n${output}`);
-  }
-
-  return diagnostics;
-};
+const expectedAssignmentCode = 2322;
+const viewRejectionCodes = new Set([2322, 2375]);
+const runTsrs = (config: string): readonly CompilerDiagnostic[] => configDiagnostics(config);
 
 const pairs: PairInfo[] = [];
 
@@ -740,32 +729,51 @@ for (const pair of pairs) {
 FileSystem.writeFileSync(`${directory}/probe.ts`, `${probeLines.join("\n")}\n`);
 
 const probeDiagnostics = runTsrs(writeConfig("tsconfig.p1.json", ["probe.ts"]));
-const probeErrors = new Map<number, string>();
+const probeErrors = new Map<number, CompilerDiagnostic[]>();
+const probeUnexpected: string[] = [];
 
 for (const diagnostic of probeDiagnostics) {
   if (Path.basename(diagnostic.file) !== "probe.ts") {
-    throw new Error(
-      `unexpected diagnostic in ${diagnostic.file}:${String(diagnostic.line)} ${diagnostic.message}`
-    );
+    probeUnexpected.push(formatCompilerDiagnostic(diagnostic));
+    continue;
   }
 
-  probeErrors.set(diagnostic.line, diagnostic.message);
+  const existing = probeErrors.get(diagnostic.line) ?? [];
+
+  existing.push(diagnostic);
+  probeErrors.set(diagnostic.line, existing);
 }
 
 if (probeErrors.has(trustTrueLine)) {
-  throw new Error(`known true case failed: ${probeErrors.get(trustTrueLine) ?? ""}`);
+  const [diagnostic] = probeErrors.get(trustTrueLine) ?? [];
+  throw new Error(
+    `known true case failed: ${diagnostic === undefined ? "missing diagnostic" : formatCompilerDiagnostic(diagnostic)}`
+  );
 }
 
 if (!probeErrors.has(trustFalseLine)) {
   throw new Error("known false case did not fail; cannot trust assignment diagnostics");
 }
 
-for (const [line, message] of probeErrors) {
-  if (line === trustFalseLine || probeLineInfo.has(line)) {
-    continue;
+for (const [line, diagnostics] of probeErrors) {
+  if (line !== trustFalseLine && !probeLineInfo.has(line)) {
+    const details = diagnostics.map(formatCompilerDiagnostic).join("\n");
+    throw new Error(`unexpected probe diagnostic: ${details}`);
   }
 
-  throw new Error(`unexpected probe diagnostic on line ${String(line)}: ${message}`);
+  if (diagnostics.length !== 1) {
+    throw new Error(
+      `expected one rejection on probe line ${String(line)}, got ${String(diagnostics.length)}`
+    );
+  }
+
+  const [diagnostic] = diagnostics;
+
+  if (diagnostic === undefined || diagnostic.code !== expectedAssignmentCode) {
+    throw new Error(
+      `expected TS${String(expectedAssignmentCode)} on probe line ${String(line)}, got ${diagnostic === undefined ? "none" : formatCompilerDiagnostic(diagnostic)}`
+    );
+  }
 }
 
 // Pair lines are looked up by their actual probe line, not a synthetic key.
@@ -885,6 +893,8 @@ const queriesFor = (pair: PairInfo, wName: string): readonly string[] => {
         }
       }
 
+      queries.push(`${wName}.vertices()`);
+
       return queries;
     }
 
@@ -948,6 +958,10 @@ for (const pair of acceptedPairs) {
   }
 }
 
+if (observedLines.join("\n").includes("brandBigInt(")) {
+  observedLines.splice(1, 0, ...brandBigIntHelper);
+}
+
 FileSystem.writeFileSync(`${directory}/observed.ts`, `${observedLines.join("\n")}\n`);
 
 const widenTargets: Record<ClassName, string> = {
@@ -979,6 +993,162 @@ for (const value of allValues) {
 }
 
 FileSystem.writeFileSync(`${directory}/widen.ts`, `${widenLines.join("\n")}\n`);
+
+interface MutableViewCase {
+  readonly className: string;
+  readonly expression: string;
+  readonly omitted: string;
+  readonly wideType: string;
+  readonly writer: string;
+}
+
+const mutableViews: readonly MutableViewCase[] = [
+  {
+    className: "MutableStack",
+    expression: 'MutableStack.of("red")',
+    omitted: "peek",
+    wideType: "MutableStack<string>",
+    writer: "push",
+  },
+  {
+    className: "MutableQueue",
+    expression: "MutableQueue.of(1)",
+    omitted: "peek",
+    wideType: "MutableQueue<number>",
+    writer: "enqueue",
+  },
+  {
+    className: "MutableDeque",
+    expression: "MutableDeque.of(1)",
+    omitted: "at",
+    wideType: "MutableDeque<number>",
+    writer: "pushFront",
+  },
+  {
+    className: "MutableSequence",
+    expression: "MutableSequence.of(1)",
+    omitted: "at",
+    wideType: "MutableSequence<number>",
+    writer: "push",
+  },
+  {
+    className: "MutableHeap",
+    expression: "MutableHeap.of(compareNumbers, 1)",
+    omitted: "peek",
+    wideType: "MutableHeap<number>",
+    writer: "push",
+  },
+  {
+    className: "MutableOrderedMap",
+    expression: 'new MutableOrderedMap<1, "a">(compareNumbers)',
+    omitted: "get",
+    wideType: "MutableOrderedMap<number, string>",
+    writer: "set",
+  },
+  {
+    className: "MutableOrderedSet",
+    expression: "new MutableOrderedSet<1>(compareNumbers)",
+    omitted: "at",
+    wideType: "MutableOrderedSet<number>",
+    writer: "add",
+  },
+  {
+    className: "MutableIntervalMap",
+    expression: 'new MutableIntervalMap<1 | 2, "a">(compareNumbers)',
+    omitted: "get",
+    wideType: "MutableIntervalMap<number, string>",
+    writer: "set",
+  },
+  {
+    className: "MutableMultiMap",
+    expression: 'new MutableMultiMap<1, "a">(compareNumbers)',
+    omitted: "getAll",
+    wideType: "MutableMultiMap<number, string>",
+    writer: "add",
+  },
+  {
+    className: "MutableMultiSet",
+    expression: "new MutableMultiSet<1>(compareNumbers)",
+    omitted: "at",
+    wideType: "MutableMultiSet<number>",
+    writer: "add",
+  },
+  {
+    className: "DisjointSet",
+    expression: 'DisjointSet.of("a")',
+    omitted: "find",
+    wideType: "DisjointSet<string>",
+    writer: "add",
+  },
+  {
+    className: "IndexedHeap",
+    expression: 'IndexedHeap.of(compareNumbers, ["a", 1])',
+    omitted: "get",
+    wideType: "IndexedHeap<string, number>",
+    writer: "set",
+  },
+  {
+    className: "LruCache",
+    expression: 'LruCache.of(2, ["a", 1])',
+    omitted: "get",
+    wideType: "LruCache<string, number>",
+    writer: "set",
+  },
+  {
+    className: "LfuCache",
+    expression: 'LfuCache.of(2, ["a", 1])',
+    omitted: "peek",
+    wideType: "LfuCache<string, number>",
+    writer: "set",
+  },
+  {
+    className: "SegmentTree",
+    expression:
+      "SegmentTree.from<typeof mutableNarrow, 1 | 2>(mutableNarrow, (left: 1 | 2, right: 1 | 2) => (left === 2 && right === 2 ? 2 : 1), 1)",
+    omitted: "get",
+    wideType: "SegmentTree<number, 2>",
+    writer: "set",
+  },
+  {
+    className: "LazySegmentTree",
+    expression:
+      "LazySegmentTree.from<typeof mutableNarrow, 1 | 2, 1 | 2>(mutableNarrow, { combine: (left: 1 | 2, right: 1 | 2) => (left === 2 && right === 2 ? 2 : 1), identity: 1, apply: (update: 1 | 2, value: 1 | 2) => (update === 2 ? 2 : value), compose: (newer: 1 | 2, older: 1 | 2) => (newer === 2 ? 2 : older) })",
+    omitted: "get",
+    wideType: "LazySegmentTree<number, number, 2>",
+    writer: "set",
+  },
+];
+
+const mutableNames = [
+  ...new Set([...mutableViews.map((item) => item.className), "compareNumbers"]),
+];
+
+const viewsLines: string[] = [
+  `import { ${mutableNames.join(", ")} } from ${quote(distImport)};`,
+  "const mutableNarrow = [1, 2] as const;",
+];
+
+const viewLineInfo = new Map<number, string>();
+
+for (const item of mutableViews) {
+  const views: readonly (readonly [string, string])[] = [
+    ["pick", `Pick<${item.wideType}, ${quote(item.writer)}>`],
+    ["readonly", `Readonly<${item.wideType}>`],
+    ["omit", `Omit<${item.wideType}, ${quote(item.omitted)}>`],
+    ["intersection", `${item.wideType} & { readonly extra: 1 }`],
+  ];
+
+  for (const [kind, target] of views) {
+    viewsLines.push(`export const view_${item.className}_${kind}: ${target} = ${item.expression};`);
+    viewLineInfo.set(viewsLines.length, `${item.className} ${kind}: ${target}`);
+  }
+}
+
+viewsLines.push("export const view_control: 1 = 2;");
+
+const viewControlLine = viewsLines.length;
+
+FileSystem.writeFileSync(`${directory}/views.ts`, `${viewsLines.join("\n")}\n`);
 
 const reportSource = `
 import { writeFileSync } from "node:fs";
@@ -1023,11 +1193,19 @@ for (let index = 0; index < checkLines.length; index += 1) {
   }
 }
 
-const finalConfig = writeConfig("tsconfig.p2.json", ["observed.ts", "widen.ts", "checks.ts"]);
+const finalConfig = writeConfig("tsconfig.p2.json", [
+  "observed.ts",
+  "widen.ts",
+  "checks.ts",
+  "views.ts",
+]);
+
 const finalDiagnostics = runTsrs(finalConfig);
 const holes: Hole[] = [];
 const rejectedWidenings: RejectedWidening[] = [];
-const unexpected: string[] = [];
+const unexpected: string[] = [...probeUnexpected];
+const viewRejectedLines = new Set<number>();
+let viewControlSeen = false;
 
 for (const diagnostic of finalDiagnostics) {
   const base = Path.basename(diagnostic.file);
@@ -1036,7 +1214,7 @@ for (const diagnostic of finalDiagnostics) {
     const info = observedLineInfo.get(diagnostic.line);
 
     if (info === undefined) {
-      unexpected.push(`observed.ts:${String(diagnostic.line)} ${diagnostic.message}`);
+      unexpected.push(formatCompilerDiagnostic(diagnostic));
     } else {
       holes.push({
         pair: info.pair,
@@ -1049,7 +1227,7 @@ for (const diagnostic of finalDiagnostics) {
     const observation = checkLineInfo.get(diagnostic.line);
 
     if (observation === undefined) {
-      unexpected.push(`checks.ts:${String(diagnostic.line)} ${diagnostic.message}`);
+      unexpected.push(formatCompilerDiagnostic(diagnostic));
     } else {
       holes.push({
         pair: observation.pair,
@@ -1062,7 +1240,7 @@ for (const diagnostic of finalDiagnostics) {
     const info = widenLineInfo.get(diagnostic.line);
 
     if (info === undefined) {
-      unexpected.push(`widen.ts:${String(diagnostic.line)} ${diagnostic.message}`);
+      unexpected.push(formatCompilerDiagnostic(diagnostic));
     } else {
       rejectedWidenings.push({
         value: info.value,
@@ -1070,10 +1248,46 @@ for (const diagnostic of finalDiagnostics) {
         message: diagnostic.message,
       });
     }
+  } else if (base === "views.ts") {
+    if (diagnostic.line === viewControlLine) {
+      if (diagnostic.code !== expectedAssignmentCode || viewControlSeen) {
+        unexpected.push(
+          `views.ts control: expected one TS${String(expectedAssignmentCode)}, got ${formatCompilerDiagnostic(diagnostic)}`
+        );
+      } else {
+        viewControlSeen = true;
+      }
+    } else if (!viewLineInfo.has(diagnostic.line)) {
+      unexpected.push(formatCompilerDiagnostic(diagnostic));
+    } else if (!viewRejectionCodes.has(diagnostic.code)) {
+      unexpected.push(
+        `views.ts expected TS${String(expectedAssignmentCode)}: ${formatCompilerDiagnostic(diagnostic)}`
+      );
+    } else if (viewRejectedLines.has(diagnostic.line)) {
+      unexpected.push(`views.ts duplicate diagnostic: ${formatCompilerDiagnostic(diagnostic)}`);
+    } else {
+      viewRejectedLines.add(diagnostic.line);
+    }
   } else if (base === "program.ts") {
-    unexpected.push(`program.ts:${String(diagnostic.line)} ${diagnostic.message}`);
+    unexpected.push(formatCompilerDiagnostic(diagnostic));
   } else {
-    unexpected.push(`${diagnostic.file}:${String(diagnostic.line)} ${diagnostic.message}`);
+    unexpected.push(formatCompilerDiagnostic(diagnostic));
+  }
+}
+
+const missingViews: string[] = [];
+
+if (!viewControlSeen) {
+  missingViews.push(
+    `views.ts:${String(viewControlLine)} control rejection TS${String(expectedAssignmentCode)} was not reported`
+  );
+}
+
+for (const [line, description] of viewLineInfo) {
+  if (!viewRejectedLines.has(line)) {
+    missingViews.push(
+      `views.ts:${String(line)} missing TS${String(expectedAssignmentCode)} rejection for ${description}`
+    );
   }
 }
 
@@ -1082,7 +1296,7 @@ const say = (line: string): void => {
 };
 
 say(
-  `seed ${String(seed)}: pairs=${String(pairs.length)} accepted=${String(acceptedCount)} holes=${String(holes.length)} widenRejected=${String(rejectedWidenings.length)}`
+  `seed ${String(seed)}: pairs=${String(pairs.length)} accepted=${String(acceptedCount)} holes=${String(holes.length)} widenRejected=${String(rejectedWidenings.length)} viewsRejected=${String(viewRejectedLines.size)}/${String(viewLineInfo.size)}`
 );
 
 const seenHoles = new Set<string>();
@@ -1125,10 +1339,19 @@ for (const rejected of rejectedWidenings) {
   );
 }
 
-for (const message of unexpected) {
+for (const message of missingViews) {
+  say(`  missing rejection: ${message}`);
+}
+
+for (const message of new Set(unexpected)) {
   say(`  unexpected diagnostic: ${message}`);
 }
 
-if (holes.length > 0 || rejectedWidenings.length > 0 || unexpected.length > 0) {
+if (
+  holes.length > 0 ||
+  rejectedWidenings.length > 0 ||
+  missingViews.length > 0 ||
+  unexpected.length > 0
+) {
   process.exitCode = 1;
 }

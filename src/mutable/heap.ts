@@ -1,5 +1,7 @@
 import type { Comparator } from "../comparator";
+import { requireRealOrder } from "../comparator";
 import { read } from "../internal/array";
+import type { Writes } from "../types/literal";
 
 /**
  * A binary min-heap ordered by a comparator.
@@ -18,6 +20,7 @@ export class MutableHeap<in out T> implements Iterable<T> {
    * @remarks Time O(1), Space O(1).
    */
   constructor(comparator: Comparator<T>) {
+    requireRealOrder(comparator);
     this.#comparator = comparator;
   }
 
@@ -34,6 +37,7 @@ export class MutableHeap<in out T> implements Iterable<T> {
    * @param value - Item to add.
    * @remarks Time O(log n), Space O(1).
    */
+  push(this: Writes<T>, value: T): void;
   push(value: T): void {
     this.#items.push(value);
     this.#siftUp(this.#items.length - 1);

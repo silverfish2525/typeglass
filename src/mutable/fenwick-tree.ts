@@ -123,7 +123,14 @@ export class FenwickTree<out N extends number = number> {
   ): this;
   set(index: number, value: number): this {
     checkIndex(this.#size - 1, index);
-    this.#add(index, value - (this.#prefixAt(index + 1) - this.#prefixAt(index)));
+    const old = this.#prefixAt(index + 1) - this.#prefixAt(index);
+    const delta = value - old;
+
+    if (Number.isSafeInteger(old) && Number.isSafeInteger(value) && !Number.isSafeInteger(delta)) {
+      this.#replace(index, old, value);
+    } else {
+      this.#add(index, delta);
+    }
 
     return this;
   }
@@ -276,6 +283,21 @@ export class FenwickTree<out N extends number = number> {
 
     for (let cursor = index + 1; cursor <= size; cursor += lowbit(cursor)) {
       tree[cursor] = Number(tree[cursor]) + delta;
+    }
+  }
+
+  #replace(index: number, old: number, value: number): void {
+    const tree = this.#tree;
+    const size: number = this.#size;
+    const oldValue = BigInt(old);
+    const newValue = BigInt(value);
+
+    for (let cursor = index + 1; cursor <= size; cursor += lowbit(cursor)) {
+      const current = Number(tree[cursor]);
+
+      tree[cursor] = Number.isInteger(current)
+        ? Number(BigInt(current) - oldValue + newValue)
+        : current + (value - old);
     }
   }
 }

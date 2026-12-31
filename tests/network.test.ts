@@ -391,6 +391,10 @@ describe("network", () => {
       shortestDistances([edge("a", "b", 0), edge("b", "c", -1), edge("c", "b", -1)], "a")
     ).toBeUndefined();
     expect(() => shortestDistances([edge(0, 1, Number.NaN)], 0)).toThrow(RangeError);
+    expect(() => shortestDistances([edge(0, 1, Number.NEGATIVE_INFINITY)], 0)).toThrow(RangeError);
+    expect(
+      shortestDistances([edge("a", "b", Number.POSITIVE_INFINITY), edge("b", "c", 1)], "a")
+    ).toStrictEqual(new Map([["a", 0]]));
   });
 
   it("computes maximum flow with parallel, self and infinite edges", () => {

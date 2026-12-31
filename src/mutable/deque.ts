@@ -1,5 +1,5 @@
 import { read } from "../internal/array";
-import type { Rejected } from "../types/literal";
+import type { Rejected, Writes } from "../types/literal";
 
 const EMPTY = Symbol("empty");
 
@@ -46,6 +46,7 @@ export class MutableDeque<
    * @param value - Item to add.
    * @remarks Time O(1) amortized, O(n) temporary space on resize.
    */
+  pushFront(this: Writes<T>, value: T): void;
   pushFront(value: T): void {
     if (this.#count === this.#buffer.length) {
       this.#grow();
@@ -62,6 +63,7 @@ export class MutableDeque<
    * @param value - Item to add.
    * @remarks Time O(1) amortized, O(n) temporary space on resize.
    */
+  pushBack(this: Writes<T>, value: T): void;
   pushBack(value: T): void {
     if (this.#count === this.#buffer.length) {
       this.#grow();

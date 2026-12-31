@@ -1,6 +1,6 @@
 # Benchmarks
 
-Nanoseconds per item, lower is better. Measured on 2026-12-30 with Node 26.15.1 on an Apple laptop. Differences below about 20% are noise.
+Nanoseconds per item, lower is better. Measured on 2026-12-30 with Node 26.15.1 on an Apple laptop. The dictionary and the threads were measured again for version 0.4.0. Differences below about 20% are noise.
 
 Every library runs in its own process, and all of them must return the same result for a case. Run them yourself with `vp run build`, then `npm install --ignore-scripts` and `node run.mjs [items]` in `benchmarks`.
 
@@ -19,7 +19,7 @@ Every library runs in its own process, and all of them must return the same resu
 | Immutable queue: add all, remove all | **22** | immutable 163 |
 | Immutable list: add all, remove all | **51** | immutable 93 |
 | Immutable list: change items | **96** | immutable 103 |
-| Immutable dictionary: add all | **110** | immutable 163 |
+| Immutable dictionary: add all | **124** | immutable 163 |
 | Immutable dictionary: read | **24** | immutable 33 |
 | Immutable map of 1,000 fields: update | **67** | immutable 99 |
 | Immutable map of 1,000 fields: read | 29 | immutable **21** |
@@ -39,7 +39,7 @@ Every library runs in its own process, and all of them must return the same resu
 | Immutable queue: add all, remove all | **19** | immutable 113 |
 | Immutable list: add all, remove all | **44** | immutable 83 |
 | Immutable list: change items | **42** | immutable 51 |
-| Immutable dictionary: add all | **59** | immutable 63 |
+| Immutable dictionary: add all | **66** | immutable 68 |
 | Immutable dictionary: read | **10** | immutable 18 |
 | Immutable map of 1,000 fields: update | 64 | immutable **34** |
 | Immutable map of 1,000 fields: read | 33 | immutable **21** |
@@ -52,10 +52,10 @@ js-sdsl counts positions in its sorted map only when asked. The other libraries 
 
 | Send to one thread             | Nanoseconds for each record |
 | ------------------------------ | --------------------------: |
-| `recordCodec`, 1,000 at a time |                      **16** |
-| `recordCodec`, 100 at a time   |                          24 |
-| Objects, 1,000 at a time       |                         163 |
-| Objects, one by one            |                         824 |
+| `recordCodec`, 1,000 at a time |                      **22** |
+| `recordCodec`, 100 at a time   |                          35 |
+| Objects, 1,000 at a time       |                         155 |
+| Objects, one by one            |                         773 |
 
 | Work for each record | 2 threads | 4 threads | 8 threads |
 | -------------------- | --------: | --------: | --------: |

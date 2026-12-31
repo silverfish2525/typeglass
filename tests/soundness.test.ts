@@ -1,3 +1,4 @@
+// oxlint-disable typescript/no-unsafe-argument -- These tests pass untyped values on purpose and check that no exact answer is claimed.
 import { describe, expect, expectTypeOf, it } from "vite-plus/test";
 
 import {
@@ -167,8 +168,8 @@ export const rejected = (): void => {
   accept<Queue<readonly [1]>>(Queue.empty());
   // @ts-expect-error -- the stored value type cannot narrow
   accept<TypedMap<{ a: 1 }>>(TypedMap.of({ a: 2 }));
-  // @ts-expect-error -- a map cannot hide a stored field
-  accept<TypedMap<{ a: number }>>(TypedMap.of({ a: 1, b: 2 }));
+  // @ts-expect-error -- a closed map cannot hide a stored field
+  accept<TypedMap<{ readonly a: number }>>(TypedMap.of({ a: 1, b: 2 }));
   // @ts-expect-error -- the stored numeric tuple cannot change
   accept<OrderedSet<number, readonly [2]>>(OrderedSet.of(1));
 };

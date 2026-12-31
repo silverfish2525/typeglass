@@ -1,3 +1,5 @@
+// oxlint-disable-next-line import/no-unassigned-import -- Imported for its public entry type checks.
+import "./entries.js";
 /** Exact types that a user gets from the published files. `test:versions` runs older compilers on it. */
 import {
   Graph,
@@ -12,6 +14,7 @@ import {
   reverseOrder,
 } from "typeglass";
 import { topologicalSort } from "typeglass/graph-algorithms";
+import lintPlugin from "typeglass/lint-plugin";
 
 type Equal<Left, Right> =
   // oxlint-disable-next-line typescript/no-unnecessary-type-parameters -- Only this comparison also rejects any.
@@ -65,3 +68,5 @@ const reachable = graph.canReach("a", "c");
 export const reachIsExact: Equal<typeof reachable, true> = true;
 const order = topologicalSort(graph);
 export const orderExists: Equal<typeof order, readonly ("a" | "b" | "c")[]> = true;
+
+export const lintRuleNames: readonly string[] = Object.keys(lintPlugin.rules).toSorted();

@@ -1,4 +1,4 @@
-import type { Rejected, Widen } from "../types/literal";
+import type { Rejected, Widen, Writes } from "../types/literal";
 
 interface LfuNode<K, V> {
   key: K;
@@ -177,6 +177,7 @@ export class LfuCache<
    * @remarks Time O(1) expected, Space O(1) plus one tuple when an entry is evicted. Updating an
    * existing key never evicts. A new key at full capacity evicts before it is inserted.
    */
+  set(this: Writes<[K, V]>, key: K, value: V): readonly [K, V] | undefined;
   set(key: K, value: V): readonly [K, V] | undefined {
     const existing = this.#nodes.get(key);
 

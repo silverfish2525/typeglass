@@ -1,3 +1,8 @@
+// oxlint-disable-next-line import/no-nodejs-modules -- The extension runs in Node.js.
+import { existsSync, readFileSync } from "node:fs";
+// oxlint-disable-next-line import/no-nodejs-modules -- The extension runs in Node.js.
+import Path from "node:path";
+
 import { isClassDeclaration } from "tsrs/ast/is";
 import { ElementFlags } from "tsrs/async";
 import type { Checker, IntersectionType, Type } from "tsrs/async";
@@ -5,7 +10,39 @@ import type { Checker, IntersectionType, Type } from "tsrs/async";
 import type { Contents, GraphVertex, HeapOrder, StructureModel } from "./draw";
 
 const itemLimit = 8;
-const multiplicationLimit = 100_000;
+const workLimit = 100_000;
+const valueDepthLimit = 3;
+
+// The compiler's private name for the Matrix expression field.
+const expressionSymbolName = "__@expression@";
+
+// oxlint-disable-next-line unicorn/custom-error-definition -- The budget error is named OverBudget.
+export class OverBudget extends Error {
+  public override readonly name = "OverBudget";
+}
+
+export class Budget {
+  public spent = 0;
+  readonly #limit: number;
+
+  public constructor(limit = workLimit) {
+    this.#limit = limit;
+  }
+
+  public spend(amount = 1): void {
+    if (this.spent + amount > this.#limit) {
+      throw new OverBudget("The drawing needs too much work");
+    }
+
+    this.spent += amount;
+  }
+}
+
+interface ReadContext {
+  readonly signal: AbortSignal;
+  readonly budget: Budget;
+  readonly depth: number;
+}
 
 type ClassKind =
   | "Stack"
@@ -23,23 +60,17 @@ type ClassKind =
 
 interface ClassInfo {
   readonly kind: ClassKind;
-  readonly directory: "persistent" | "mutable";
-  readonly sourceFile: string;
-  readonly packageFile: string;
+  readonly files: readonly string[];
 }
 
 const persistentClass = (kind: ClassKind, file: string): ClassInfo => ({
   kind,
-  directory: "persistent",
-  sourceFile: `${file}.ts`,
-  packageFile: `${file}.d.ts`,
+  files: [`src/persistent/${file}.ts`, `dist/${file}.d.ts`],
 });
 
 const mutableClass = (kind: ClassKind, source: string, packageName: string): ClassInfo => ({
   kind,
-  directory: "mutable",
-  sourceFile: `${source}.ts`,
-  packageFile: `${packageName}.d.ts`,
+  files: [`src/mutable/${source}.ts`, `dist/${packageName}.d.ts`],
 });
 
 const classInfoByName = new Map<string, ClassInfo>([
@@ -68,24 +99,115 @@ const literalString = (type: Type): string | undefined =>
 const literalNumber = (type: Type): number | undefined =>
   type.isNumberLiteralType() ? type.value : undefined;
 
-const formatValueText = async (type: Type, checker: Checker): Promise<string> => {
-  if (type.isStringLiteralType()) {
-    return JSON.stringify(type.value);
+interface ContentsValue {
+  readonly name: string;
+  readonly contents: Contents;
+}
+
+const formatContentsValue = ({ name, contents }: ContentsValue): string | null => {
+  if (!("items" in contents)) {
+    return null;
   }
 
-  if (type.isNumberLiteralType()) {
-    return String(type.value);
+  const items = contents.more > 0 ? [...contents.items, "…"] : contents.items;
+
+  return `${name}(${items.join(", ")})`;
+};
+
+const formatModelValue = (model: StructureModel): string | null => {
+  if (
+    model.kind === "stack" ||
+    model.kind === "queue" ||
+    model.kind === "heap" ||
+    model.kind === "list" ||
+    model.kind === "ordered-set"
+  ) {
+    const names = {
+      stack: "Stack",
+      queue: "Queue",
+      heap: "Heap",
+      list: "List",
+      "ordered-set": "OrderedSet",
+    } as const;
+
+    return formatContentsValue({ name: names[model.kind], contents: model.contents });
   }
 
-  if (type.isBigIntLiteralType()) {
-    return `${type.value}n`;
+  if (model.kind === "typed-map") {
+    if (!("entries" in model)) {
+      return null;
+    }
+
+    const entries = model.entries.map((entry) => `${entry.name}: ${entry.value}`);
+    const items = model.more > 0 ? [...entries, "…"] : entries;
+
+    return `TypedMap { ${items.join(", ")} }`;
   }
 
-  if (type.isBooleanLiteralType()) {
-    return String(type.value);
+  if (model.kind === "matrix") {
+    if (model.rows === null || model.cols === null) {
+      return null;
+    }
+
+    return `Matrix ${model.rows} × ${model.cols}`;
   }
 
-  return await checker.typeToString(type);
+  if (model.kind === "trie") {
+    if (model.mayAlsoHold !== undefined) {
+      return null;
+    }
+
+    const words = model.words.map((word) => JSON.stringify(word));
+    const items = model.more > 0 ? [...words, "…"] : words;
+
+    return `Trie(${items.join(", ")})`;
+  }
+
+  if (model.kind === "bits") {
+    return model.unknown.length === 0 ? `Bits(${model.on.join(", ")})` : null;
+  }
+
+  return null;
+};
+
+interface PackageManifest {
+  readonly name?: string;
+}
+
+const packageNames = new Map<string, string | null>();
+
+const readPackageName = (manifestPath: string): string | null => {
+  // oxlint-disable-next-line node/no-sync, typescript/no-unsafe-assignment -- Class identity needs the nearest package name synchronously.
+  const manifest: PackageManifest = JSON.parse(readFileSync(manifestPath, "utf-8"));
+
+  return manifest.name ?? null;
+};
+
+const packageNameFor = (fileName: string): string | null => {
+  const directory = Path.dirname(fileName);
+  const cached = packageNames.get(directory);
+
+  if (cached !== undefined) {
+    return cached;
+  }
+
+  const manifestPath = Path.join(directory, "package.json");
+  let name: string | null = null;
+
+  // oxlint-disable-next-line node/no-sync -- Class identity needs the nearest package name synchronously.
+  if (existsSync(manifestPath)) {
+    name = readPackageName(manifestPath);
+  } else {
+    const parent = Path.dirname(directory);
+
+    if (parent !== directory) {
+      name = packageNameFor(parent);
+    }
+  }
+
+  packageNames.set(directory, name);
+
+  return name;
 };
 
 const typeglassClassInfo = async (type: Type): Promise<ClassInfo | undefined> => {
@@ -109,18 +231,12 @@ const typeglassClassInfo = async (type: Type): Promise<ClassInfo | undefined> =>
     const node = await declaration.resolve();
 
     if (node !== undefined && isClassDeclaration(node)) {
-      const parts = node.getSourceFile().fileName.replaceAll("\\", "/").toLowerCase().split("/");
-      const baseName = parts.at(-1) ?? "";
+      const fileName = node.getSourceFile().fileName.replaceAll("\\", "/");
 
-      const matches =
-        (parts.at(-3) === "src" &&
-          parts.at(-2) === info.directory &&
-          baseName === info.sourceFile) ||
-        (parts.includes("typeglass") &&
-          (parts.includes("dist") || parts.includes("src")) &&
-          (baseName === info.packageFile || baseName === info.sourceFile));
-
-      if (matches) {
+      if (
+        packageNameFor(fileName) === "typeglass" &&
+        info.files.some((file) => fileName.toLowerCase().endsWith(`/${file}`))
+      ) {
         return info;
       }
     }
@@ -159,11 +275,55 @@ const sequenceItemTypeText = async (itemsType: Type, checker: Checker): Promise<
   return await checker.typeToString(itemsType);
 };
 
+const formatValueText = async (
+  type: Type,
+  checker: Checker,
+  context: ReadContext
+): Promise<string> => {
+  if (type.isStringLiteralType()) {
+    return JSON.stringify(type.value);
+  }
+
+  if (type.isNumberLiteralType()) {
+    return String(type.value);
+  }
+
+  if (type.isBigIntLiteralType()) {
+    return `${type.value}n`;
+  }
+
+  if (type.isBooleanLiteralType()) {
+    return String(type.value);
+  }
+
+  if (context.depth < valueDepthLimit) {
+    context.budget.spend();
+
+    const model = await readModelFromType(type, checker, {
+      ...context,
+      depth: context.depth + 1,
+    });
+
+    if (model !== null) {
+      const text = formatModelValue(model);
+
+      if (text !== null) {
+        return text;
+      }
+    }
+  }
+
+  return await checker.typeToString(type);
+};
+
 const parseSequence = async (
   itemsType: Type,
   checker: Checker,
-  keepLast: boolean
+  keepLast: boolean,
+  context: ReadContext
 ): Promise<Contents> => {
+  context.signal.throwIfAborted();
+
   if (itemsType.isTupleType()) {
     const { elementFlags } = await itemsType.getTarget();
 
@@ -175,7 +335,9 @@ const parseSequence = async (
         ? elements.slice(Math.max(0, total - itemLimit))
         : elements.slice(0, itemLimit);
 
-      const items = await Promise.all(shown.map((element) => formatValueText(element, checker)));
+      const items = await Promise.all(
+        shown.map((element) => formatValueText(element, checker, context))
+      );
 
       return { items, more: total - shown.length };
     }
@@ -188,7 +350,8 @@ const parseLinear = async (
   kind: "stack" | "queue",
   argumentsList: readonly Type[],
   checker: Checker,
-  keepLast: boolean
+  keepLast: boolean,
+  context: ReadContext
 ): Promise<StructureModel | null> => {
   const [itemsType] = argumentsList;
 
@@ -196,12 +359,13 @@ const parseLinear = async (
     return null;
   }
 
-  return { kind, contents: await parseSequence(itemsType, checker, keepLast) };
+  return { kind, contents: await parseSequence(itemsType, checker, keepLast, context) };
 };
 
 const parseHeap = async (
   argumentsList: readonly Type[],
-  checker: Checker
+  checker: Checker,
+  context: ReadContext
 ): Promise<StructureModel | null> => {
   const [_itemType, , valuesType, orderType] = argumentsList;
 
@@ -216,32 +380,44 @@ const parseHeap = async (
     return null;
   }
 
-  const contents = await parseSequence(valuesType, checker, false);
+  const contents = await parseSequence(valuesType, checker, false, context);
 
   return "items" in contents && contents.items.length > 0
     ? { kind: "heap", order, contents }
     : null;
 };
 
-const parseGraphTargets = async (type: Type, checker: Checker): Promise<readonly string[]> => {
+interface GraphTargets {
+  readonly targets: readonly string[] | null;
+  readonly moreTargets: number;
+}
+
+const parseGraphTargets = async (
+  type: Type,
+  checker: Checker,
+  context: ReadContext
+): Promise<GraphTargets> => {
   if (!type.isTupleType()) {
-    return [];
+    return { targets: null, moreTargets: 0 };
   }
 
   const elements = await checker.getTypeArguments(type);
+  const shown = elements.slice(0, itemLimit);
   const targets: string[] = [];
 
-  for (const element of elements) {
+  for (const element of shown) {
+    context.signal.throwIfAborted();
     const literal = literalString(element);
     targets.push(literal ?? (await checker.typeToString(element)));
   }
 
-  return targets;
+  return { targets, moreTargets: elements.length - shown.length };
 };
 
 const parseGraph = async (
   argumentsList: readonly Type[],
-  checker: Checker
+  checker: Checker,
+  context: ReadContext
 ): Promise<StructureModel | null> => {
   const [adjacencyType, keysType] = argumentsList;
 
@@ -249,6 +425,7 @@ const parseGraph = async (
     return null;
   }
 
+  context.signal.throwIfAborted();
   const properties = await adjacencyType.getProperties();
 
   if (properties.length === 0) {
@@ -262,9 +439,12 @@ const parseGraph = async (
   const vertices: GraphVertex[] = [];
 
   for (const property of shown) {
+    context.signal.throwIfAborted();
     const propertyType = await checker.getTypeOfSymbol(property);
-    const targets = await parseGraphTargets(propertyType, checker);
-    vertices.push({ name: property.name, targets });
+    const { targets, moreTargets } = await parseGraphTargets(propertyType, checker, context);
+    const vertex: GraphVertex = { name: property.name, targets };
+
+    vertices.push(moreTargets > 0 ? { ...vertex, moreTargets } : vertex);
   }
 
   return { kind: "graph", vertices, more: properties.length - shown.length };
@@ -272,7 +452,8 @@ const parseGraph = async (
 
 const parseList = async (
   argumentsList: readonly Type[],
-  checker: Checker
+  checker: Checker,
+  context: ReadContext
 ): Promise<StructureModel | null> => {
   const [itemsType] = argumentsList;
 
@@ -280,12 +461,13 @@ const parseList = async (
     return null;
   }
 
-  return { kind: "list", contents: await parseSequence(itemsType, checker, false) };
+  return { kind: "list", contents: await parseSequence(itemsType, checker, false, context) };
 };
 
 const parseOrderedSet = async (
   argumentsList: readonly Type[],
-  checker: Checker
+  checker: Checker,
+  context: ReadContext
 ): Promise<StructureModel | null> => {
   const [itemType, valuesType, orderType] = argumentsList;
 
@@ -300,7 +482,7 @@ const parseOrderedSet = async (
     return null;
   }
 
-  const contents = await parseSequence(valuesType, checker, false);
+  const contents = await parseSequence(valuesType, checker, false, context);
 
   return {
     kind: "ordered-set",
@@ -311,7 +493,8 @@ const parseOrderedSet = async (
 
 const parseTypedMap = async (
   argumentsList: readonly Type[],
-  checker: Checker
+  checker: Checker,
+  context: ReadContext
 ): Promise<StructureModel | null> => {
   const [fieldsType] = argumentsList;
 
@@ -319,9 +502,30 @@ const parseTypedMap = async (
     return null;
   }
 
+  context.signal.throwIfAborted();
   const properties = await fieldsType.getProperties();
 
   if (properties.length === 0) {
+    const stringIndex = await fieldsType.getStringIndexType();
+
+    if (stringIndex !== undefined) {
+      return {
+        kind: "typed-map",
+        keyType: "string",
+        itemType: await checker.typeToString(stringIndex),
+      };
+    }
+
+    const numberIndex = await fieldsType.getNumberIndexType();
+
+    if (numberIndex !== undefined) {
+      return {
+        kind: "typed-map",
+        keyType: "number",
+        itemType: await checker.typeToString(numberIndex),
+      };
+    }
+
     return { kind: "typed-map", entries: [], more: 0 };
   }
 
@@ -329,19 +533,24 @@ const parseTypedMap = async (
   const entries: { name: string; value: string }[] = [];
 
   for (const property of shown) {
+    context.signal.throwIfAborted();
     const propertyType = await checker.getTypeOfSymbol(property);
-    entries.push({ name: property.name, value: await formatValueText(propertyType, checker) });
+    entries.push({
+      name: property.name,
+      value: await formatValueText(propertyType, checker, context),
+    });
   }
 
   return { kind: "typed-map", entries, more: properties.length - shown.length };
 };
 
-const stringLiteralValues = async (type: Type): Promise<string[]> => {
+const stringLiteralValues = async (type: Type, context: ReadContext): Promise<string[]> => {
   if (type.isUnionType()) {
     const parts = await type.getTypes();
     const values: string[] = [];
 
     for (const part of parts) {
+      context.signal.throwIfAborted();
       const value = literalString(part);
 
       if (value !== undefined) {
@@ -359,7 +568,8 @@ const stringLiteralValues = async (type: Type): Promise<string[]> => {
 
 const parseTrie = async (
   argumentsList: readonly Type[],
-  checker: Checker
+  checker: Checker,
+  context: ReadContext
 ): Promise<StructureModel | null> => {
   const [wordsType, knownType] = argumentsList;
 
@@ -367,9 +577,10 @@ const parseTrie = async (
     return null;
   }
 
-  const known = await stringLiteralValues(knownType);
-  const shown = known.toSorted().slice(0, itemLimit);
-  const more = known.length - shown.length;
+  const knownValues = await stringLiteralValues(knownType, context);
+  const knownSet = new Set(knownValues);
+  const shown = knownValues.toSorted().slice(0, itemLimit);
+  const more = knownValues.length - shown.length;
   let mayAlsoHold: string | null = null;
 
   if (wordsType.isUnionType()) {
@@ -378,6 +589,7 @@ const parseTrie = async (
     let allLiterals = true;
 
     for (const part of parts) {
+      context.signal.throwIfAborted();
       const value = literalString(part);
 
       if (value === undefined) {
@@ -389,7 +601,7 @@ const parseTrie = async (
     }
 
     if (allLiterals) {
-      const extra = literals.filter((value) => !known.includes(value)).toSorted();
+      const extra = literals.filter((value) => !knownSet.has(value)).toSorted();
 
       if (extra.length > 0) {
         mayAlsoHold = extra.map((value) => JSON.stringify(value)).join(", ");
@@ -398,7 +610,7 @@ const parseTrie = async (
       mayAlsoHold = await checker.typeToString(wordsType);
     }
   } else if (wordsType.isStringLiteralType()) {
-    if (!known.includes(wordsType.value)) {
+    if (!knownSet.has(wordsType.value)) {
       mayAlsoHold = JSON.stringify(wordsType.value);
     }
   } else {
@@ -418,7 +630,8 @@ const parseTrie = async (
 
 const parseBits = async (
   argumentsList: readonly Type[],
-  checker: Checker
+  checker: Checker,
+  context: ReadContext
 ): Promise<StructureModel | null> => {
   const [wordType] = argumentsList;
 
@@ -433,6 +646,8 @@ const parseBits = async (
     const elements = await checker.getTypeArguments(wordType);
 
     for (const [index, element] of elements.entries()) {
+      context.signal.throwIfAborted();
+
       if (element.isBooleanLiteralType()) {
         if (element.value) {
           on.push(index);
@@ -496,8 +711,13 @@ const isZerosArray = async (type: Type, checker: Checker): Promise<boolean> => {
 
 const parseMatrixOperation = async (
   operationType: Type,
-  checker: Checker
+  checker: Checker,
+  context: ReadContext,
+  seen: Map<number, MatrixExpression>
 ): Promise<MatrixExpression> => {
+  context.signal.throwIfAborted();
+  context.budget.spend();
+
   if (!operationType.isTupleType()) {
     return { kind: "unknown" };
   }
@@ -506,14 +726,17 @@ const parseMatrixOperation = async (
   const name = operation === undefined ? undefined : literalString(operation);
 
   if (name === "transpose" && second !== undefined) {
-    return { kind: "transpose", source: await parseMatrixExpression(second, checker) };
+    return {
+      kind: "transpose",
+      source: await parseMatrixExpression(second, checker, context, seen),
+    };
   }
 
   if (name === "add" && second !== undefined && third !== undefined) {
     return {
       kind: "add",
-      left: await parseMatrixExpression(second, checker),
-      right: await parseMatrixExpression(third, checker),
+      left: await parseMatrixExpression(second, checker, context, seen),
+      right: await parseMatrixExpression(third, checker, context, seen),
     };
   }
 
@@ -524,8 +747,8 @@ const parseMatrixOperation = async (
       return {
         kind: "multiply",
         inner,
-        left: await parseMatrixExpression(third, checker),
-        right: await parseMatrixExpression(fourth, checker),
+        left: await parseMatrixExpression(third, checker, context, seen),
+        right: await parseMatrixExpression(fourth, checker, context, seen),
       };
     }
   }
@@ -542,23 +765,25 @@ const formulaOperation = async (
 
   const expressionProperty = propertyLists
     .flat()
-    .find((property) => property.name.startsWith("__@expression@"));
+    .find((property) => property.name.startsWith(expressionSymbolName));
 
   return expressionProperty === undefined
     ? undefined
     : await checker.getTypeOfSymbol(expressionProperty);
 };
 
-const parseMatrixExpression = async (
+const parseMatrixValue = async (
   dataType: Type,
-  checker: Checker
+  checker: Checker,
+  context: ReadContext,
+  seen: Map<number, MatrixExpression>
 ): Promise<MatrixExpression> => {
   if (dataType.isIntersectionType()) {
     const operationType = await formulaOperation(dataType, checker);
 
     return operationType === undefined
       ? { kind: "unknown" }
-      : await parseMatrixOperation(operationType, checker);
+      : await parseMatrixOperation(operationType, checker, context, seen);
   }
 
   if (dataType.isTupleType()) {
@@ -566,12 +791,23 @@ const parseMatrixExpression = async (
     const values: (number | undefined)[][] = [];
 
     for (const rowType of rows) {
+      context.signal.throwIfAborted();
+      context.budget.spend();
+
       if (!rowType.isTupleType()) {
         return { kind: "unknown" };
       }
 
       const cells = await checker.getTypeArguments(rowType);
-      values.push(cells.map((cellType) => literalNumber(cellType)));
+      const row: (number | undefined)[] = [];
+
+      for (const cellType of cells) {
+        context.signal.throwIfAborted();
+        context.budget.spend();
+        row.push(literalNumber(cellType));
+      }
+
+      values.push(row);
     }
 
     return { kind: "rows", values };
@@ -580,28 +816,32 @@ const parseMatrixExpression = async (
   return (await isZerosArray(dataType, checker)) ? { kind: "zeros" } : { kind: "unknown" };
 };
 
-const expressionCost = (expression: MatrixExpression): number => {
-  if (expression.kind === "transpose") {
-    return expressionCost(expression.source);
+const parseMatrixExpression = async (
+  dataType: Type,
+  checker: Checker,
+  context: ReadContext,
+  seen: Map<number, MatrixExpression>
+): Promise<MatrixExpression> => {
+  context.signal.throwIfAborted();
+  const cached = seen.get(dataType.id);
+
+  if (cached !== undefined) {
+    return cached;
   }
 
-  if (expression.kind === "add") {
-    return expressionCost(expression.left) + expressionCost(expression.right);
-  }
+  context.budget.spend();
+  const expression = await parseMatrixValue(dataType, checker, context, seen);
 
-  if (expression.kind === "multiply") {
-    return (
-      expression.inner * (expressionCost(expression.left) + expressionCost(expression.right) + 1)
-    );
-  }
+  seen.set(dataType.id, expression);
 
-  return 0;
+  return expression;
 };
 
-const evaluateCell = (
+const computeCell = (
   expression: MatrixExpression,
   row: number,
-  column: number
+  column: number,
+  evaluate: (expression: MatrixExpression, row: number, column: number) => number | undefined
 ): number | undefined => {
   if (expression.kind === "rows") {
     return expression.values[row]?.[column];
@@ -616,17 +856,17 @@ const evaluateCell = (
   }
 
   if (expression.kind === "transpose") {
-    return evaluateCell(expression.source, column, row);
+    return evaluate(expression.source, column, row);
   }
 
   if (expression.kind === "add") {
-    const left = evaluateCell(expression.left, row, column);
+    const left = evaluate(expression.left, row, column);
 
     if (left === undefined) {
       return undefined;
     }
 
-    const right = evaluateCell(expression.right, row, column);
+    const right = evaluate(expression.right, row, column);
 
     return right === undefined ? undefined : left + right;
   }
@@ -634,8 +874,8 @@ const evaluateCell = (
   let sum = 0;
 
   for (let innerIndex = 0; innerIndex < expression.inner; innerIndex += 1) {
-    const left = evaluateCell(expression.left, row, innerIndex);
-    const right = evaluateCell(expression.right, innerIndex, column);
+    const left = evaluate(expression.left, row, innerIndex);
+    const right = evaluate(expression.right, innerIndex, column);
 
     if (left === undefined || right === undefined) {
       return undefined;
@@ -647,11 +887,45 @@ const evaluateCell = (
   return sum;
 };
 
+const evaluateCell = (
+  expression: MatrixExpression,
+  row: number,
+  column: number,
+  context: ReadContext,
+  memo: Map<MatrixExpression, Map<string, number | undefined>>
+): number | undefined => {
+  const key = `${row},${column}`;
+  const cached = memo.get(expression);
+
+  if (cached?.has(key) === true) {
+    return cached.get(key);
+  }
+
+  context.signal.throwIfAborted();
+  context.budget.spend(expression.kind === "multiply" ? 1 + expression.inner : 1);
+
+  const value = computeCell(expression, row, column, (child, childRow, childColumn) =>
+    evaluateCell(child, childRow, childColumn, context, memo)
+  );
+
+  let entries = memo.get(expression);
+
+  if (entries === undefined) {
+    entries = new Map();
+    memo.set(expression, entries);
+  }
+
+  entries.set(key, value);
+
+  return value;
+};
+
 const formatMatrixNumber = (value: number): string => (Object.is(value, -0) ? "-0" : String(value));
 
 const parseMatrix = async (
   argumentsList: readonly Type[],
-  checker: Checker
+  checker: Checker,
+  context: ReadContext
 ): Promise<StructureModel | null> => {
   const [rowsType, colsType, dataType] = argumentsList;
 
@@ -661,9 +935,26 @@ const parseMatrix = async (
 
   const rows = literalNumber(rowsType);
   const cols = literalNumber(colsType);
-  const expression = await parseMatrixExpression(dataType, checker);
 
-  if (rows === undefined || cols === undefined) {
+  try {
+    const expression = await parseMatrixExpression(dataType, checker, context, new Map());
+
+    if (rows !== undefined && cols !== undefined) {
+      const shownRows = Math.min(rows, itemLimit);
+      const shownCols = Math.min(cols, itemLimit);
+      const memo = new Map<MatrixExpression, Map<string, number | undefined>>();
+
+      const cells = Array.from({ length: shownRows }, (_rowValue, row) =>
+        Array.from({ length: shownCols }, (_columnValue, column) => {
+          const value = evaluateCell(expression, row, column, context, memo);
+
+          return value === undefined ? "·" : formatMatrixNumber(value);
+        })
+      );
+
+      return { kind: "matrix", rows, cols, cells };
+    }
+
     if (rows === undefined && cols === undefined && expression.kind === "unknown") {
       return null;
     }
@@ -674,33 +965,28 @@ const parseMatrix = async (
       cols: cols ?? null,
       itemType: expression.kind === "zeros" ? "0" : "number",
     };
+  } catch (error) {
+    if (!(error instanceof OverBudget)) {
+      throw error;
+    }
+
+    return rows !== undefined && cols !== undefined
+      ? { kind: "matrix", rows, cols, cells: null }
+      : null;
   }
-
-  const totalCost = rows * cols * expressionCost(expression);
-
-  if (!Number.isFinite(totalCost) || totalCost > multiplicationLimit) {
-    return { kind: "matrix", rows, cols, cells: null };
-  }
-
-  const shownRows = Math.min(rows, itemLimit);
-  const shownCols = Math.min(cols, itemLimit);
-
-  const cells = Array.from({ length: shownRows }, (_rowValue, row) =>
-    Array.from({ length: shownCols }, (_columnValue, column) => {
-      const value = evaluateCell(expression, row, column);
-
-      return value === undefined ? "·" : formatMatrixNumber(value);
-    })
-  );
-
-  return { kind: "matrix", rows, cols, cells };
 };
 
-type Parser = (argumentsList: readonly Type[], checker: Checker) => Promise<StructureModel | null>;
+type Parser = (
+  argumentsList: readonly Type[],
+  checker: Checker,
+  context: ReadContext
+) => Promise<StructureModel | null>;
 
 const parserByKind: Readonly<Record<ClassKind, Parser>> = {
-  Stack: (argumentsList, checker) => parseLinear("stack", argumentsList, checker, true),
-  Queue: (argumentsList, checker) => parseLinear("queue", argumentsList, checker, false),
+  Stack: (argumentsList, checker, context) =>
+    parseLinear("stack", argumentsList, checker, true, context),
+  Queue: (argumentsList, checker, context) =>
+    parseLinear("queue", argumentsList, checker, false, context),
   Heap: parseHeap,
   Graph: parseGraph,
   Matrix: parseMatrix,
@@ -715,7 +1001,12 @@ const parserByKind: Readonly<Record<ClassKind, Parser>> = {
     parseMutable("queue", "MutableQueue", argumentsList, checker),
 };
 
-export const readModel = async (type: Type, checker: Checker): Promise<StructureModel | null> => {
+const readModelFromType = async (
+  type: Type,
+  checker: Checker,
+  context: ReadContext
+): Promise<StructureModel | null> => {
+  context.signal.throwIfAborted();
   const info = await typeglassClassInfo(type);
 
   if (info === undefined || !type.isTypeReference()) {
@@ -724,5 +1015,16 @@ export const readModel = async (type: Type, checker: Checker): Promise<Structure
 
   const argumentsList = await checker.getTypeArguments(type);
 
-  return await parserByKind[info.kind](argumentsList, checker);
+  return await parserByKind[info.kind](argumentsList, checker, context);
+};
+
+export const readModel = async (
+  type: Type,
+  checker: Checker,
+  signal: AbortSignal,
+  budget = new Budget()
+): Promise<StructureModel | null> => {
+  const context: ReadContext = { signal, budget, depth: 0 };
+
+  return await readModelFromType(type, checker, context);
 };

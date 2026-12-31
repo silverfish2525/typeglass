@@ -1,4 +1,4 @@
-import type { Rejected } from "../types/literal";
+import type { Rejected, Writes } from "../types/literal";
 
 /**
  * A last-in, first-out stack backed by a dense array.
@@ -23,6 +23,7 @@ export class MutableStack<
    * @param value - Item to add.
    * @remarks Time O(1) amortized, Space O(1).
    */
+  push(this: Writes<T>, value: T): void;
   push(value: T): void {
     this.#items.push(value);
   }

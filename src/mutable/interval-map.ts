@@ -1,4 +1,5 @@
 import type { Comparator } from "../comparator";
+import type { Writes } from "../types/literal";
 import { MutableOrderedMap } from "./ordered-map";
 
 interface IntervalValue<K, V> {
@@ -143,6 +144,7 @@ export class MutableIntervalMap<in out K, in out V> implements Iterable<readonly
    * @throws RangeError when `start >= end` under the comparator.
    * @remarks Time O((k + 1) log n) for k stored ranges touched, Space O(k).
    */
+  set(this: Writes<[K, V]>, start: K, end: K, value: V): this;
   set(start: K, end: K, value: V): this {
     if (this.#compare(start, end) >= 0) {
       throw new RangeError("Invalid interval");

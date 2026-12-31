@@ -4,6 +4,29 @@ import type { RadixTree } from "./radix";
 const token: unique symbol = Symbol("FieldTable");
 const EMPTY: unique symbol = Symbol("FieldTable empty");
 
+/**
+ * Versions share one slot map, so an old version would keep every key added later in memory.
+ * Copying the map at 0 and at 64, 256, 1024 and so on limits that to about four times its own keys
+ * and still costs O(1) for each added key on average.
+ */
+const isSlotCopyPoint = (count: number): boolean =>
+  count === 0 || (count >= 64 && Number.isInteger(Math.log2(count) / 2));
+
+/** Copy the first `count` slots. A map iterates in insertion order, which is the slot order. */
+const copySlots = <Key>(slots: ReadonlyMap<Key, number>, count: number): Map<Key, number> => {
+  const copy = new Map<Key, number>();
+
+  for (const [key, slot] of slots) {
+    if (slot >= count) {
+      break;
+    }
+
+    copy.set(key, slot);
+  }
+
+  return copy;
+};
+
 type Slot<Value> = Value | typeof EMPTY;
 
 /**
@@ -12,8 +35,9 @@ type Slot<Value> = Value | typeof EMPTY;
  * Keys share an append-only slot map, guarded by a per-version count, and values live in a
  * persistent 32-way radix tree. A visible update copies one root-to-leaf path in O(1) small
  * arrays. A table with more deleted than live slots is rebuilt when a key is added, so that it
- * stays in proportion to its live fields. Adding a new key appends its slot to the shared map when this version is newest, or
- * copies the map in O(n) otherwise. `from` builds all leaves and inner levels in O(n).
+ * stays in proportion to its live fields. Adding a new key appends its slot to the shared map,
+ * copying at geometric checkpoints and when another version is newer. `from` builds all leaves
+ * and inner levels in O(n).
  *
  * @typeParam Key - Key type, compared with JavaScript Map SameValueZero semantics.
  * @typeParam Value - Stored value type.
@@ -48,7 +72,7 @@ export class FieldTable<Key, Value> {
    * @param entries - Key-value pairs to store in order.
    * @returns A shared table over the pairs.
    */
-  static from<Key, Value>(entries: readonly (readonly [Key, Value])[]): FieldTable<Key, Value> {
+  static from<Key, Value>(entries: Iterable<readonly [Key, Value]>): FieldTable<Key, Value> {
     const slots = new Map<Key, number>();
     const values: Slot<Value>[] = [];
 
@@ -112,19 +136,28 @@ export class FieldTable<Key, Value> {
   }
 
   /**
-   * Store a value at an existing visible slot or append a new slot. Copies one radix path for a
-   * visible slot, and copies the shared slot map only when another version already appended.
+   * Store a value at an existing visible slot or append a new slot. Returns this table when the
+   * visible value is already the same by `Object.is`. Copies one radix path for a changed visible
+   * slot, and copies the shared slot map only when another version already appended or at a
+   * geometric copy point.
    *
    * @param key - Field name to set.
    * @param value - Value to store.
    * @returns A new table sharing unchanged slots and nodes.
    */
+  // oxlint-disable-next-line typescript/prefer-return-this-type -- Setting a new key widens the value type.
   set<Next>(key: Key, value: Next): FieldTable<Key, Value | Next> {
     const slot = this.#slots.get(key);
 
     if (slot !== undefined && slot < this.#count) {
+      const current = this.#read(slot);
+
+      if (current !== EMPTY && Object.is(current, value)) {
+        return this;
+      }
+
       const tree = setRadix<Slot<Value | Next>>(this.#tree, slot, value);
-      const live = this.#live + (this.#read(slot) === EMPTY ? 1 : 0);
+      const live = this.#live + (current === EMPTY ? 1 : 0);
 
       return new FieldTable<Key, Value | Next>(token, this.#slots, this.#count, live, tree);
     }
@@ -136,16 +169,8 @@ export class FieldTable<Key, Value> {
 
     let slots = this.#slots;
 
-    if (slots.size !== this.#count) {
-      const copy = new Map<Key, number>();
-
-      for (const [existing, existingSlot] of slots) {
-        if (existingSlot < this.#count) {
-          copy.set(existing, existingSlot);
-        }
-      }
-
-      slots = copy;
+    if (slots.size !== this.#count || isSlotCopyPoint(this.#count)) {
+      slots = copySlots(slots, this.#count);
     }
 
     const nextSlot = this.#count;
@@ -182,14 +207,21 @@ export class FieldTable<Key, Value> {
    */
   *entries(): IterableIterator<readonly [Key, Value], undefined, unknown> {
     for (const [key, slot] of this.#slots) {
-      if (slot < this.#count) {
-        const value = this.#read(slot);
+      if (slot >= this.#count) {
+        break;
+      }
 
-        if (value !== EMPTY) {
-          yield [key, value];
-        }
+      const value = this.#read(slot);
+
+      if (value !== EMPTY) {
+        yield [key, value];
       }
     }
+  }
+
+  /** @internal */
+  retainedSlots(): number {
+    return this.#slots.size;
   }
 
   #read(slot: number): Slot<Value> {
@@ -201,7 +233,11 @@ export class FieldTable<Key, Value> {
     const entries: (readonly [Key, Value])[] = [];
 
     for (const [key, slot] of this.#slots) {
-      const value = slot < this.#count ? this.#read(slot) : EMPTY;
+      if (slot >= this.#count) {
+        break;
+      }
+
+      const value = this.#read(slot);
 
       if (value !== EMPTY) {
         entries.push([key, value]);

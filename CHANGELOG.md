@@ -1,5 +1,32 @@
 # Changelog
 
+## v0.4.0
+
+### v0.4.0 Breaking changes
+
+- **TypeScript 6.0 is the minimum**, and in Node, version 22.3.
+- **An object from a variable no longer counts as fully known**, because it can hold more fields than its type shows. For `TypedMap.of(variable)` and `Graph.from(variable)`, `hasKey` and `hasVertex` return a plain boolean, `vertices()` gives `string`, and a read by a dynamic name gives `unknown`. Write the object in the call or declare it `as const` to keep everything exact. [Examples](docs/guide.md#objects-from-a-variable)
+- **A mutable collection is no longer accepted as a wider one**, also through `Pick`, `Readonly` or `Object.assign`. Someone could add a wrong item through it.
+- `shortestDistances` throws for a weight of `-Infinity`, and treats `Infinity` as no edge.
+- `typeglass/matrix`, `typeglass/kd-tree`, `typeglass/word-matcher`, `typeglass/typed-map` and `typeglass/comparator` no longer export internal helpers, which could change a finished collection.
+
+### v0.4.0 Wrong types that are now right
+
+- Numbers with an exponent such as `1.2e30`, and branded `bigint` types, no longer give a wrong order in `Heap` and `OrderedSet`.
+- `KdTree.from` and `WordMatcher.from` no longer trust a mutable tuple that may have changed.
+- Number keys work in `Graph.from` and `TypedMap.of`.
+- A comparator that copies the mark of a built-in one is refused.
+
+### v0.4.0 Fixes
+
+- **Pools:** a closed pool refuses small jobs too, a worker that stops early rejects its job, and changing your data after the call no longer breaks the result.
+- **`recordCodec`** refuses symbol keys and inherited fields, and accepts lists of more than 1,000 words.
+- **`KdTree`** finds the nearest point also for very large and very small coordinates.
+- `FenwickTree.set` is exact up to the largest safe integers.
+- `Dictionary.from` accepts an iterable that reuses its pair, and an old version no longer keeps all later keys in memory.
+- The lint rule covers every collection that never changes.
+- The API reference lists every import.
+
 ## v0.3.0
 
 ### v0.3.0 Changes

@@ -30,6 +30,7 @@ const stackDrawing = [
 
 // oxlint-disable-next-line node/no-top-level-await -- The test module starts the shared TypeScript API.
 const { api, snapshot } = await startRealProject();
+const { signal } = new AbortController();
 
 describe("drawingAt", () => {
   // oxlint-disable-next-line vitest/no-hooks -- The real TypeScript API server is shared by the assertions.
@@ -39,11 +40,21 @@ describe("drawingAt", () => {
   });
 
   it("draws a typeglass stack", async () => {
-    await expect(drawingAt(snapshot, paramsFor("stack"))).resolves.toBe(stackDrawing);
+    await expect(drawingAt(snapshot, paramsFor("stack"), signal)).resolves.toBe(stackDrawing);
   });
 
   it("returns undefined for a value that is not ours", async () => {
-    await expect(drawingAt(snapshot, paramsFor("plain"))).resolves.toBeUndefined();
+    await expect(drawingAt(snapshot, paramsFor("plain"), signal)).resolves.toBeUndefined();
+  });
+
+  it("returns undefined for another package's Stack", async () => {
+    await expect(drawingAt(snapshot, paramsFor("otherStack"), signal)).resolves.toBeUndefined();
+  });
+
+  it("shows unknown graph edges instead of an empty vertex", async () => {
+    await expect(drawingAt(snapshot, paramsFor("dynamicGraph"), signal)).resolves.toBe(
+      ["Graph:", "  a → ?", "  b"].join("\n")
+    );
   });
 
   it("returns undefined for positions past the end of the file", async () => {
@@ -57,8 +68,8 @@ describe("drawingAt", () => {
       position: { line: lines.length - 1, character: lastLineLength + 1 },
     };
 
-    await expect(drawingAt(snapshot, pastLine)).resolves.toBeUndefined();
-    await expect(drawingAt(snapshot, pastCharacter)).resolves.toBeUndefined();
+    await expect(drawingAt(snapshot, pastLine, signal)).resolves.toBeUndefined();
+    await expect(drawingAt(snapshot, pastCharacter, signal)).resolves.toBeUndefined();
   });
 });
 

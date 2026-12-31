@@ -1,6 +1,6 @@
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, expectTypeOf, it } from "vite-plus/test";
 
-import { TypedMap } from "../src";
+import { Graph, TypedMap } from "../src";
 import { read } from "../src/internal/array";
 import { FieldTable } from "../src/internal/field-table";
 
@@ -51,6 +51,10 @@ const specialRecord = (size: number): OpenFields => {
 
 const keysOf = (size: number, prefix = "k"): readonly string[] =>
   Array.from({ length: size }, (_, index) => `${prefix}${index}`);
+
+const textValue = (value: string): string => value;
+
+const chooseEntryKey = (pick: boolean): "a" | "b" => (pick ? "a" : "b");
 
 const cloneMap = (source: ReadonlyMap<string, Value>): Map<string, Value> => new Map(source);
 
@@ -594,5 +598,217 @@ describe("typed map churn", () => {
     expect(actual).toStrictEqual(expected);
     expect(old.get("k0")).toBe(0);
     expect(old.has("k200")).toBe(false);
+  });
+});
+
+describe("typedMap open keys and key spellings", () => {
+  it("widens mutable records and keeps closed literals exact", () => {
+    const inline = TypedMap.of({ a: 1, b: "x" });
+    const actual = { a: 1, b: "x" };
+    const declared: { a: number } = actual;
+    const open = TypedMap.of(declared);
+
+    expectTypeOf(inline.get("a")).toEqualTypeOf<1>();
+    expectTypeOf(inline.get("b")).toEqualTypeOf<"x">();
+    expectTypeOf(inline.hasKey("a")).toEqualTypeOf<boolean>();
+    expectTypeOf(open.get("a")).toEqualTypeOf<number>();
+    expectTypeOf(open.hasKey("a")).toEqualTypeOf<boolean>();
+    expectTypeOf(open.hasKey("b")).toEqualTypeOf<boolean>();
+    expectTypeOf(open.has("a")).toEqualTypeOf<true>();
+
+    expect([open.get("a"), open.has("a"), open.hasKey("b")]).toStrictEqual([1, true, true]);
+    expect([inline.get("a"), inline.get("b")]).toStrictEqual([1, "x"]);
+
+    const changed = open.set("a", 2);
+    const removed = open.delete("a");
+
+    expectTypeOf(changed.hasKey("a")).toEqualTypeOf<boolean>();
+    expectTypeOf(changed.get("a")).toEqualTypeOf<2>();
+    expectTypeOf(removed.hasKey("a")).toEqualTypeOf<boolean>();
+
+    expect([changed.get("a"), changed.hasKey("b"), removed.hasKey("a")]).toStrictEqual([
+      2,
+      true,
+      false,
+    ]);
+
+    const declaredOpen: TypedMap<{ a: number }> = open;
+
+    expectTypeOf(declaredOpen.get("a")).toEqualTypeOf<number>();
+
+    // @ts-expect-error -- a closed key list cannot claim an open key set
+    const closed: TypedMap<{ readonly a: number }> = open;
+    // @ts-expect-error -- unknown literal keys stay errors on an open map
+    open.get("missing");
+
+    const dynamicKey = textValue("b");
+    const dynamicRead: unknown = open.get(dynamicKey);
+
+    expectTypeOf(open.get(dynamicKey)).toEqualTypeOf<unknown>();
+    expectTypeOf(open.has(dynamicKey)).toEqualTypeOf<boolean>();
+    expectTypeOf(open.getMany(dynamicKey, "a")).toEqualTypeOf<readonly [unknown, number]>();
+
+    // @ts-expect-error -- a dynamic write on a finite open map is refused
+    open.set(dynamicKey, 2);
+    // @ts-expect-error -- a dynamic delete on a finite open map is refused
+    open.delete(dynamicKey);
+
+    const dictionarySource: Record<string, number> = { a: 1 };
+    const dictionary = TypedMap.of(dictionarySource);
+    const grownDictionary = dictionary.set(dynamicKey, 2);
+    const trimmedDictionary = dictionary.delete(dynamicKey);
+
+    expectTypeOf(dictionary.get(dynamicKey)).toEqualTypeOf<number | undefined>();
+    expectTypeOf(dictionary.has(dynamicKey)).toEqualTypeOf<boolean>();
+
+    expect([
+      dynamicRead,
+      open.get(dynamicKey),
+      grownDictionary.get(dynamicKey),
+      trimmedDictionary.get(dynamicKey),
+    ]).toStrictEqual(["x", "x", 2, undefined]);
+    expect([closed, declaredOpen.get("a")]).toHaveLength(2);
+  });
+
+  it("normalizes numeric keys and relaxes the special __proto__ key", () => {
+    const numeric = TypedMap.of({ name: "Jane", 42: 6 });
+
+    expectTypeOf(numeric.get("42")).toEqualTypeOf<6>();
+    expectTypeOf(numeric.has("42")).toEqualTypeOf<true>();
+
+    expect([numeric.get("42"), numeric.has("42"), numeric.get("name")]).toStrictEqual([
+      6,
+      true,
+      "Jane",
+    ]);
+
+    const proto = TypedMap.of({ __proto__: null, a: 2 });
+    const computed = TypedMap.of({ ["__proto__"]: 9, a: 2 });
+
+    expectTypeOf(proto.get("__proto__")).toEqualTypeOf<null | undefined>();
+    expectTypeOf(proto.has("__proto__")).toEqualTypeOf<boolean>();
+    expectTypeOf(computed.get("__proto__")).toEqualTypeOf<9 | undefined>();
+
+    // @ts-expect-error -- a noncomputed __proto__ creates no own field
+    const wrongProto: null = TypedMap.of({ __proto__: null, a: 2 }).get("__proto__");
+
+    expect([wrongProto, proto.has("__proto__"), proto.get("a")]).toStrictEqual([
+      undefined,
+      false,
+      2,
+    ]);
+    expect([computed.get("__proto__"), computed.has("__proto__")]).toStrictEqual([9, true]);
+  });
+});
+
+export const rejectedOpenKeys = (): void => {
+  const actual = { a: 1, b: "x" };
+  const declared: { a: number } = actual;
+  const open = TypedMap.of(declared);
+
+  const readOpen = (key: string): number | undefined => {
+    if (open.hasKey(key)) {
+      // @ts-expect-error -- hasKey does not narrow an open key set
+      const narrowed: "a" = key;
+      // @ts-expect-error -- open keys do not allow a dynamic read on finite fields
+      const value: number = open.get(key);
+
+      return value + narrowed.length;
+    }
+
+    return undefined;
+  };
+
+  const numeric = TypedMap.of({ name: "Jane", 42: 6 });
+
+  const readNumeric = (key: string): number | string | undefined => {
+    if (numeric.hasKey(key)) {
+      // @ts-expect-error -- a closed key union includes both the name and numeric key spellings
+      const text: "Jane" = numeric.get(key);
+
+      return text;
+    }
+
+    return undefined;
+  };
+
+  expect([readOpen, readNumeric]).toHaveLength(2);
+};
+
+describe("typedMap delete key lists and default key rules", () => {
+  it("removes one deleted literal key and keeps union-deleted keys", () => {
+    const deleted = TypedMap.of({ a: 1, b: 2 }).delete("a");
+    const expectedDeleted: TypedMap<{ readonly b: 2 }> = deleted;
+
+    expectTypeOf(deleted.get("b")).toEqualTypeOf<2>();
+    expectTypeOf(expectedDeleted.get("b")).toEqualTypeOf<2>();
+
+    expect(deleted.get("b")).toBe(2);
+
+    const key = chooseEntryKey(true);
+    const unionDeleted = TypedMap.of({ a: 1, b: 2 }).delete(key);
+    const keptA: TypedMap<{ readonly a?: 1; readonly b?: 2 }, "a" | "b"> = unionDeleted;
+
+    expectTypeOf(unionDeleted.get("a")).toEqualTypeOf<1 | undefined>();
+    expectTypeOf(unionDeleted.get("b")).toEqualTypeOf<2 | undefined>();
+
+    expect([keptA.hasKey("a"), keptA.hasKey("b")]).toStrictEqual([false, true]);
+
+    const onlyB = unionDeleted.delete("b");
+    const expectedOnlyB: TypedMap<{ readonly a?: 1 }, "a"> = onlyB;
+
+    expectTypeOf(onlyB.get("a")).toEqualTypeOf<1 | undefined>();
+
+    expect([expectedOnlyB.hasKey("a"), onlyB.get("a")]).toStrictEqual([false, undefined]);
+
+    const widened = TypedMap.of({ a: 1, b: 2 }).set(key, 9);
+    const widenedKeys: TypedMap<{ readonly a: 1 | 9; readonly b: 2 | 9 }, "a" | "b"> = widened;
+
+    expectTypeOf(widened.get("a")).toEqualTypeOf<1 | 9>();
+    expectTypeOf(widenedKeys.get("b")).toEqualTypeOf<2 | 9>();
+
+    expect([widenedKeys.get("a"), widenedKeys.get("b")]).toStrictEqual([9, 2]);
+  });
+
+  it("uses one key rule for declared types and factories", () => {
+    const user = { name: "J", age: 3 };
+    const openUser: TypedMap<{ name: string; age: number }> = TypedMap.of(user);
+    const closedUser = TypedMap.of({ name: "J", age: 3 });
+    const widenedUser: TypedMap<{ name: string; age: number }> = closedUser;
+
+    expectTypeOf(openUser.get("name")).toEqualTypeOf<string>();
+    expectTypeOf(openUser.get("age")).toEqualTypeOf<number>();
+    expectTypeOf(widenedUser.get("name")).toEqualTypeOf<string>();
+
+    expect([openUser.get("name"), user.age, widenedUser.get("age")]).toStrictEqual(["J", 3, 3]);
+
+    const adjacency: { a: ("a" | "b")[]; b: ("a" | "b")[] } = {
+      a: ["a", "b"],
+      b: ["a", "b"],
+    };
+
+    const declaredGraph: Graph<{ a: ("a" | "b")[]; b: ("a" | "b")[] }> = Graph.from(adjacency);
+
+    expectTypeOf(declaredGraph.hasVertex("a")).toEqualTypeOf<boolean>();
+
+    expect(declaredGraph.vertices()).toStrictEqual(["a", "b"]);
+
+    interface User {
+      name: string;
+      age: number;
+    }
+
+    const fromParameter = (value: User): TypedMap<User> => TypedMap.of(value);
+    const fromFunction: TypedMap<User> = fromParameter({ name: "Ada", age: 36 });
+
+    class Model {
+      public readonly map = TypedMap.of({ id: 1, label: "x" });
+    }
+
+    const model = new Model();
+
+    expectTypeOf(model.map.get("id")).toEqualTypeOf<1>();
+
+    expect([fromFunction.get("name"), model.map.get("label")]).toStrictEqual(["Ada", "x"]);
   });
 });

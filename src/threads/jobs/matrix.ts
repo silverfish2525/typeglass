@@ -1,7 +1,7 @@
 import { read } from "../../internal/array";
 import { buildMatrix, readMatrix } from "../../persistent/matrix";
 import type { Matrix } from "../../persistent/matrix";
-import { at, check, splitRanges } from "../parallel-protocol";
+import { check, checkViews, sizeAt, splitRanges } from "../parallel-protocol";
 import type { FrameData, Split } from "../parallel-protocol";
 
 export const limit = { value: 8_000_000 };
@@ -11,9 +11,14 @@ interface MatrixInput {
   readonly right: Matrix;
 }
 
+interface MatrixSnapshot {
+  readonly rows: number;
+  readonly cols: number;
+}
+
 let cached: { readonly shared: FrameData; readonly right: Matrix } | null = null;
 
-export const split = (input: MatrixInput, parts: number): Split => {
+export const split = (input: MatrixInput, parts: number): Split<MatrixSnapshot> => {
   const { left, right } = input;
   const inner = left.cols;
   const { cols } = right;
@@ -34,34 +39,43 @@ export const split = (input: MatrixInput, parts: number): Split => {
       floats: [new Float64Array(leftData.subarray(start * inner, (start + count) * inner))],
       texts: [],
     })),
+    snapshot: { rows: left.rows, cols },
   };
 };
 
 export const run = (shared: FrameData, part: FrameData): FrameData => {
+  checkViews(shared, "Parallel matrix shared data", 1, 1, 0);
+  checkViews(part, "Parallel matrix part", 1, 1, 0);
+  const meta = read(shared.ints, 0);
+  const partMeta = read(part.ints, 0);
+  const invalid = "Parallel matrix dimensions are invalid";
+
+  check(meta.length === 2, invalid);
+  const inner = sizeAt(meta, 0, invalid);
+  const cols = sizeAt(meta, 1, invalid);
+  const rightData = read(shared.floats, 0);
+
+  check(rightData.length === inner * cols, "Parallel matrix right data has the wrong length");
+  check(partMeta.length === 1, "Parallel matrix part dimensions are invalid");
+  const count = sizeAt(partMeta, 0, "Parallel matrix part dimensions are invalid");
+  const leftData = read(part.floats, 0);
+
+  check(leftData.length === count * inner, "Parallel matrix left data has the wrong length");
+
   if (cached === null || cached.shared !== shared) {
-    const right = buildMatrix(
-      at(read(shared.ints, 0), 0),
-      at(read(shared.ints, 0), 1),
-      read(shared.floats, 0)
-    );
+    const right = buildMatrix(inner, cols, rightData);
 
     cached = { shared, right };
   }
 
-  const left = buildMatrix(
-    at(read(part.ints, 0), 0),
-    at(read(shared.ints, 0), 0),
-    read(part.floats, 0)
-  );
-
+  const left = buildMatrix(count, inner, leftData);
   const result = left.multiply(cached.right);
 
   return { ints: [], floats: [readMatrix(result)], texts: [] };
 };
 
-export const join = (input: MatrixInput, replies: readonly FrameData[]): Matrix => {
-  const { rows } = input.left;
-  const { cols } = input.right;
+export const join = (snapshot: MatrixSnapshot, replies: readonly FrameData[]): Matrix => {
+  const { rows, cols } = snapshot;
   const data = new Float64Array(rows * cols);
   const ranges = splitRanges(rows, replies.length);
 

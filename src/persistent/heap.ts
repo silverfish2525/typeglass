@@ -1,5 +1,5 @@
 import type { Comparator, Direction, NaturalComparator } from "../comparator";
-import { compareBigInts, compareNumbers, compareStrings } from "../comparator";
+import { compareBigInts, compareNumbers, compareStrings, requireRealOrder } from "../comparator";
 import type { Checked, Meet, Widen } from "../types/literal";
 import type { BuiltInOrder, IsKnownDirection, PossibleOrder, Run, Scalar } from "../types/order";
 
@@ -184,6 +184,8 @@ export class Heap<
   ): Heap<T, false, readonly [], D>;
   static empty<T>(compare: Comparator<T>): Heap<T, false, readonly []>;
   static empty<T>(compare: Comparator<T>): Heap<T, false, readonly []> {
+    requireRealOrder(compare);
+
     return new Heap<T, false, readonly []>(construct, null, compare, 0, false);
   }
 
@@ -234,6 +236,7 @@ export class Heap<
   ): Items extends readonly T[] ? FromItems<T, Items> : Heap<T>;
   static from<T>(items: Iterable<T>, compare: Comparator<T>): Heap<T>;
   static from<T>(items: Iterable<T>, compare: Comparator<T>): Heap<T> {
+    requireRealOrder(compare);
     const forest: (Branch<T> | null)[] = [];
 
     for (const item of items) {

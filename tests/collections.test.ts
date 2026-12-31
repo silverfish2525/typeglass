@@ -1,8 +1,13 @@
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, expectTypeOf, it } from "vite-plus/test";
 
 import {
+  Heap,
+  IndexedHeap,
   MutableDeque,
   MutableHeap,
+  MutableIntervalMap,
+  MutableMultiMap,
+  MutableMultiSet,
   MutableOrderedMap,
   MutableOrderedSet,
   MutableQueue,
@@ -12,6 +17,7 @@ import {
   compareStrings,
   reverseOrder,
 } from "../src";
+import { isSameOrder, requireRealOrder } from "../src/comparator";
 
 const numbers = Array.from({ length: 127 }, (_, i) => (i * 73) % 127);
 const sorted = numbers.toSorted(compareNumbers);
@@ -220,5 +226,41 @@ describe("persistent AVL operations", () => {
     // @ts-expect-error -- the two orders are known to differ
     expect(() => OrderedSet.of(1).union(descending)).toThrow(TypeError);
     expect(() => original.union(widened)).toThrow(TypeError);
+  });
+});
+
+describe("comparator identity", () => {
+  it("rejects copied direction marks across comparator-driven containers", () => {
+    const copied = Object.assign((left: number, right: number) => right - left, {
+      ...compareNumbers,
+    });
+
+    expect(() => OrderedSet.from([1, 2], copied)).toThrow(TypeError);
+    expect(() => OrderedSet.empty(copied)).toThrow(TypeError);
+    expect(() => Heap.from([1, 2], copied)).toThrow(TypeError);
+    expect(() => Heap.empty(copied)).toThrow(TypeError);
+    expect(() => new MutableOrderedMap<number, string>(copied)).toThrow(TypeError);
+    expect(() => new MutableOrderedSet<number>(copied)).toThrow(TypeError);
+    expect(() => new MutableHeap<number>(copied)).toThrow(TypeError);
+    expect(() => new IndexedHeap<number, number>(copied)).toThrow(TypeError);
+    expect(() => new MutableIntervalMap<number, string>(copied)).toThrow(TypeError);
+    expect(() => new MutableMultiMap<number, string>(copied)).toThrow(TypeError);
+    expect(() => new MutableMultiSet<number>(copied)).toThrow(TypeError);
+    expect(() => requireRealOrder(copied)).toThrow(TypeError);
+    expect(() => reverseOrder(copied)).toThrow(TypeError);
+    expect(() => isSameOrder(compareNumbers, copied)).toThrow(TypeError);
+    expect(() => isSameOrder(copied, copied)).toThrow(TypeError);
+
+    const original = Heap.from([2, 1], compareNumbers);
+    const reversed = reverseOrder(reverseOrder(compareNumbers));
+
+    expectTypeOf(original.peek()).toEqualTypeOf<1>();
+    expectTypeOf(Heap.from([1, 2], reversed).peek()).toEqualTypeOf<1>();
+
+    expect([original.peek(), Heap.from([1, 2], reversed).peek()]).toStrictEqual([1, 1]);
+    expect(copied(1, 2)).toBe(1);
+    expect(compareNumbers(1, 2)).toBe(-1);
+    expect(requireRealOrder(compareNumbers)).toBe(true);
+    expect(requireRealOrder((left: number, right: number) => left - right)).toBe(false);
   });
 });

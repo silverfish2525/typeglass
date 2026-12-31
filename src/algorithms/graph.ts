@@ -1,7 +1,8 @@
 import { compareNumbers } from "../comparator";
-import { read } from "../internal/array";
+import { at, read } from "../internal/array";
 import { IndexedHeap } from "../mutable/indexed-heap";
-import type { AnyGraph, AnyVertex, Graph, SharedVertex } from "../persistent/graph";
+import type { AnyGraph, AnyVertex, Graph, IsOpenGraph, VertexArgument } from "../persistent/graph";
+import type { NameLookup } from "../types/fields";
 import type { Acyclic } from "../types/reachability";
 import type { ReachabilityOf, WeightOf } from "./all-distances";
 
@@ -10,15 +11,40 @@ type Adjacency = Readonly<Record<string, readonly string[]>>;
 type VertexOf<G extends Adjacency> = keyof G & string;
 
 type TopologicalSortOf<S> =
-  S extends Graph<infer A, infer _Keys> ? TopologicalSortResult<A> : never;
+  S extends Graph<infer A, infer _Keys>
+    ? IsOpenGraph<S> extends true
+      ? readonly string[] | undefined
+      : TopologicalSortResult<A>
+    : never;
 
-type FindCycleOf<S> = S extends Graph<infer A, infer _Keys> ? FindCycleResult<A> : never;
+type FindCycleOf<S> =
+  S extends Graph<infer A, infer _Keys>
+    ? IsOpenGraph<S> extends true
+      ? CycleTuple<string> | undefined
+      : FindCycleResult<A>
+    : never;
+
+/** Known names keep the exact path type; an open graph widens paths for non-literal names. */
+type NamedPath<S, From extends string, To extends string, Result> =
+  S extends Graph<infer A, infer Keys>
+    ? NameLookup<
+        A,
+        Keys,
+        From,
+        NameLookup<A, Keys, To, Result, PathValue<string> | undefined>,
+        PathValue<string> | undefined
+      >
+    : never;
 
 type ShortestPathOf<S, From extends string, To extends string> =
-  S extends Graph<infer A, infer _Keys> ? ShortestPathResult<A, From, To> : never;
+  S extends Graph<infer A, infer _Keys>
+    ? NamedPath<S, From, To, ShortestPathResult<A, From, To>>
+    : never;
 
 type WeightedShortestPathOf<S, From extends string, To extends string> =
-  S extends Graph<infer A, infer _Keys> ? WeightedShortestPathResult<A, From, To> : never;
+  S extends Graph<infer A, infer _Keys>
+    ? NamedPath<S, From, To, WeightedShortestPathResult<A, From, To>>
+    : never;
 
 type ComponentsOf<S> = readonly (readonly [AnyVertex<S>, ...AnyVertex<S>[]])[];
 
@@ -75,10 +101,6 @@ interface Snapshot<V extends string> {
   readonly next: readonly (readonly number[])[];
 }
 
-const readInt = (values: Int32Array, index: number): number => values[index] ?? 0;
-
-const readByte = (values: Uint8Array, index: number): number => values[index] ?? 0;
-
 const snapshot = (graph: AnyGraph): Snapshot<string> => {
   const names = graph.vertices();
   const ids = new Map<string, number>();
@@ -127,14 +149,14 @@ const kahn = <V extends string>(data: Snapshot<V>): readonly V[] | undefined => 
 
   for (const targets of data.next) {
     for (const target of targets) {
-      indegree[target] = readInt(indegree, target) + 1;
+      indegree[target] = at(indegree, target) + 1;
     }
   }
 
   const queue: number[] = [];
 
   for (let vertex = 0; vertex < count; vertex += 1) {
-    if (readInt(indegree, vertex) === 0) {
+    if (at(indegree, vertex) === 0) {
       queue.push(vertex);
     }
   }
@@ -143,7 +165,7 @@ const kahn = <V extends string>(data: Snapshot<V>): readonly V[] | undefined => 
     const vertex = read(queue, head);
 
     for (const target of read(data.next, vertex)) {
-      const remaining = readInt(indegree, target) - 1;
+      const remaining = at(indegree, target) - 1;
 
       indegree[target] = remaining;
 
@@ -171,7 +193,7 @@ const traceCycle = <V extends string>(
 
   while (current !== target) {
     reversed.push(read(data.names, current));
-    const parent = readInt(parents, current);
+    const parent = at(parents, current);
 
     if (parent === -1) {
       throw new RangeError("Missing DFS parent");
@@ -198,7 +220,7 @@ const findOneCycle = <V extends string>(data: Snapshot<V>): readonly [V, ...V[]]
   const edges: number[] = [];
 
   for (let root = 0; root < count; root += 1) {
-    if (readByte(state, root) !== 0) {
+    if (at(state, root) !== 0) {
       continue;
     }
 
@@ -221,7 +243,7 @@ const findOneCycle = <V extends string>(data: Snapshot<V>): readonly [V, ...V[]]
 
       edges[top] = edge + 1;
       const target = read(targets, edge);
-      const targetState = readByte(state, target);
+      const targetState = at(state, target);
 
       if (targetState === 0) {
         parents[target] = vertex;
@@ -361,10 +383,10 @@ const relaxLow = (
   index: Int32Array,
   onStack: Uint8Array
 ): void => {
-  if (readByte(onStack, target) === 1) {
-    const targetIndex = readInt(index, target);
+  if (at(onStack, target) === 1) {
+    const targetIndex = at(index, target);
 
-    if (targetIndex < readInt(low, vertex)) {
+    if (targetIndex < at(low, vertex)) {
       low[vertex] = targetIndex;
     }
   }
@@ -374,7 +396,7 @@ const propagateLow = (vertices: number[], low: Int32Array, vertexLow: number): v
   if (vertices.length > 0) {
     const parent = read(vertices, vertices.length - 1);
 
-    if (vertexLow < readInt(low, parent)) {
+    if (vertexLow < at(low, parent)) {
       low[parent] = vertexLow;
     }
   }
@@ -393,7 +415,7 @@ const tarjan = <V extends string>(data: Snapshot<V>): TarjanResult => {
   let componentCount = 0;
 
   for (let root = 0; root < count; root += 1) {
-    if (readInt(index, root) !== -1) {
+    if (at(index, root) !== -1) {
       continue;
     }
 
@@ -410,7 +432,7 @@ const tarjan = <V extends string>(data: Snapshot<V>): TarjanResult => {
         edges[top] = edge + 1;
         const target = read(targets, edge);
 
-        if (readInt(index, target) === -1) {
+        if (at(index, target) === -1) {
           pushTarjanVertex(target, discovery, index, low, stack, onStack, vertices, edges);
           discovery += 1;
         } else {
@@ -422,9 +444,9 @@ const tarjan = <V extends string>(data: Snapshot<V>): TarjanResult => {
 
       vertices.pop();
       edges.pop();
-      const vertexLow = readInt(low, vertex);
+      const vertexLow = at(low, vertex);
 
-      if (vertexLow === readInt(index, vertex)) {
+      if (vertexLow === at(index, vertex)) {
         componentCount = closeTarjanComponent(vertex, stack, onStack, component, componentCount);
       }
 
@@ -443,7 +465,7 @@ const groupByComponent = (
   const members: number[][] = Array.from({ length: componentCount }, () => []);
 
   for (let vertex = 0; vertex < count; vertex += 1) {
-    read(members, readInt(component, vertex)).push(vertex);
+    read(members, at(component, vertex)).push(vertex);
   }
 
   return members;
@@ -456,9 +478,9 @@ const addCondensedEdge = (
   seen: Int32Array,
   outgoing: number[][]
 ): void => {
-  const targetComponent = readInt(component, target);
+  const targetComponent = at(component, target);
 
-  if (targetComponent === current || readInt(seen, targetComponent) === current) {
+  if (targetComponent === current || at(seen, targetComponent) === current) {
     return;
   }
 
@@ -498,16 +520,16 @@ const orderComponents = (
     starts[read(read(members, current), 0)] = current;
 
     for (const target of read(outgoing, current)) {
-      indegree[target] = readInt(indegree, target) + 1;
+      indegree[target] = at(indegree, target) + 1;
     }
   }
 
   const order: number[] = [];
 
   for (let vertex = 0; vertex < count; vertex += 1) {
-    const current = readInt(starts, vertex);
+    const current = at(starts, vertex);
 
-    if (current !== -1 && readInt(indegree, current) === 0) {
+    if (current !== -1 && at(indegree, current) === 0) {
       order.push(current);
     }
   }
@@ -516,7 +538,7 @@ const orderComponents = (
     const current = read(order, head);
 
     for (const target of read(outgoing, current)) {
-      const remaining = readInt(indegree, target) - 1;
+      const remaining = at(indegree, target) - 1;
 
       indegree[target] = remaining;
 
@@ -574,20 +596,26 @@ export function findCycle(graph: AnyGraph): readonly [string, ...string[]] | und
  * Find the shortest path from `from` to `to`.
  *
  * Without a weight, breadth-first search treats every edge as cost 1. With a weight, Dijkstra's
- * algorithm uses an indexed heap, throws `RangeError` for a negative or NaN weight, and ignores
- * edges whose weight is `Infinity`. A missing vertex returns `undefined`. Runs in O(V + E) time
- * without a weight, or O((V + E) log V) time with one, and uses O(V + E) space.
+ * algorithm uses an indexed heap, throws `RangeError` when the weight of a visited edge is
+ * negative or NaN, and ignores edges whose weight is `Infinity`. A missing vertex returns
+ * `undefined`. Runs in O(V + E) time without a weight, or O((V + E) log V) time with one, and uses
+ * O(V + E) space.
  */
 export function shortestPath<
   S extends AnyGraph,
-  const From extends SharedVertex<S>,
-  const To extends SharedVertex<S>,
->(graph: S, from: From, to: To): ShortestPathOf<S, From, To>;
+  const From extends string,
+  const To extends string,
+>(graph: S, from: VertexArgument<S, From>, to: VertexArgument<S, To>): ShortestPathOf<S, From, To>;
 export function shortestPath<
   S extends AnyGraph,
-  const From extends SharedVertex<S>,
-  const To extends SharedVertex<S>,
->(graph: S, from: From, to: To, weight: WeightOf<S>): WeightedShortestPathOf<S, From, To>;
+  const From extends string,
+  const To extends string,
+>(
+  graph: S,
+  from: VertexArgument<S, From>,
+  to: VertexArgument<S, To>,
+  weight: WeightOf<S>
+): WeightedShortestPathOf<S, From, To>;
 export function shortestPath(
   graph: AnyGraph,
   from: string,
@@ -621,9 +649,9 @@ export function shortestPath(
  * Dijkstra's algorithm with a weight. A missing vertex returns an empty map. Runs in O(V + E)
  * time without a weight, or O((V + E) log V) time with one, and uses O(V + E) space.
  */
-export function distancesFrom<S extends AnyGraph>(
+export function distancesFrom<S extends AnyGraph, const From extends string>(
   graph: S,
-  from: SharedVertex<S>,
+  from: VertexArgument<S, From>,
   weight?: WeightOf<S>
 ): ReadonlyMap<AnyVertex<S>, number>;
 export function distancesFrom(

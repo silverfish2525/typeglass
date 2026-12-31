@@ -29,14 +29,15 @@ The normal TypeScript hover stays below the drawing.
 3. In the editor, run **Extensions: Install from VSIX…** and choose that file.
 4. Add the library to your project: `npm install typeglass`
 
-It is made for VS Code and editors based on it. So far it was tested in RSCode, so please [report](https://github.com/silverfish2525/typeglass/issues) a problem in another editor.
+It is made for VS Code and editors based on it. It was tested in VS Code and RSCode, so please [report](https://github.com/silverfish2525/typeglass/issues) a problem in another editor.
 
 ## Good to know
 
 - **Data from a network or a file** has no known content in its type. You then see the empty shape and the type of the items, or only the normal hover.
 - The heap is drawn from its sorted values, so its order in memory can differ.
-- Large structures are cut: 8 items, or 8 × 8 cells of a matrix.
-- No drawing? The reason is in the output panel, under "typeglass".
+- Large structures are cut: 8 items, or 8 × 8 cells of a matrix. A drawing is at most 70 characters wide, and long items end with `…`.
+- With [tsrs](https://npmx.dev/package/tsrs) as your compiler, the editor can use it too, on macOS and Linux: set `"js/ts.tsdk.path": "./node_modules/tsrs/tsdk"`.
+- No drawing? Errors are in the output of the "TypeScript 7" extension. A hover that takes too long shows the normal hover.
 - The extension sends nothing over the network.
 
 ## Try it from the source

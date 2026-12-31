@@ -43,27 +43,39 @@ const runPart = (kind: string, shared: FrameData, part: FrameData): FrameData =>
 };
 
 export const attachWorker = (port: EventPort): void => {
-  let shared: FrameData | null = null;
+  let shared: { readonly kind: string; readonly job: number; readonly data: FrameData } | null =
+    null;
+
   port.postMessage(makeFrame("hello", 0, 0), []);
-  listen(port, (raw) => {
-    const frame = parseFrame(raw);
+  listen(port, {
+    message: (raw) => {
+      const frame = parseFrame(raw);
 
-    if (frame.part < 0) {
-      shared = { ints: frame.ints, floats: frame.floats, texts: frame.texts };
+      if (frame.part < 0) {
+        shared = {
+          kind: frame.kind,
+          job: frame.job,
+          data: { ints: frame.ints, floats: frame.floats, texts: frame.texts },
+        };
 
-      return;
-    }
+        return;
+      }
 
-    if (shared === null) {
-      throw new Error("Parallel worker received a part before its shared data");
-    }
+      if (shared === null) {
+        throw new Error("Parallel worker received a part before its shared data");
+      }
 
-    try {
-      const data = runPart(frame.kind, shared, frame);
-      port.postMessage(makeFrame(frame.kind, frame.job, frame.part, data), buffersOf(data));
-    } catch (error) {
-      const reply = { ints: [], floats: [], texts: [describeError(error)] };
-      port.postMessage(makeFrame("error", frame.job, frame.part, reply), []);
-    }
+      if (shared.kind !== frame.kind || shared.job !== frame.job) {
+        throw new TypeError("Parallel part does not match the shared frame");
+      }
+
+      try {
+        const data = runPart(frame.kind, shared.data, frame);
+        port.postMessage(makeFrame(frame.kind, frame.job, frame.part, data), buffersOf(data));
+      } catch (error) {
+        const reply = { ints: [], floats: [], texts: [describeError(error)] };
+        port.postMessage(makeFrame("error", frame.job, frame.part, reply), []);
+      }
+    },
   });
 };

@@ -256,6 +256,59 @@ describe("kdTree", () => {
     expect(runRandomModel()).toStrictEqual([]);
   });
 
+  it("searches a coordinate copy, returns original points and keeps extreme distances finite", () => {
+    const original = [0];
+
+    const tree = KdTree.from([
+      [original, "A"],
+      [[5], "B"],
+    ]);
+
+    original[0] = 10;
+    const hit = tree.nearest([0]);
+
+    expect(hit[1]).toBe("A");
+    expect(hit[2]).toBe(0);
+    expect(hit[0]).toBe(original);
+
+    const scaled = KdTree.from([
+      [[2e180], "far"],
+      [[1e180], "near"],
+    ]);
+
+    const near = scaled.nearest([0]);
+
+    expect(near[1]).toBe("near");
+    expect(Number.isFinite(near[2])).toBe(true);
+    expect(near[2]).toBeGreaterThan(0);
+
+    const hits = scaled.nearestMany([0], 2);
+
+    expect(hits.map((item) => item[1])).toStrictEqual(["near", "far"]);
+    expect(hits.every((item) => Number.isFinite(item[2]))).toBe(true);
+
+    const tiny = KdTree.from([
+      [[0], "zero"],
+      [[1e-200], "tiny"],
+    ]);
+
+    const tinyHits = tiny.nearestMany([1e-200], 2);
+
+    expect(tinyHits[0]?.[1]).toBe("tiny");
+    expect(tinyHits[1]?.[2]).toBeGreaterThan(0);
+    expect(tinyHits[1]?.[2]).toBeLessThan(2e-200);
+    expect(tiny.within([1e-200], 5e-201).map((item) => item[1])).toStrictEqual(["tiny"]);
+
+    const pruned = KdTree.from([
+      [[2e180], "far"],
+      [[1e180], "near"],
+      [[-2e180], "neg"],
+    ]);
+
+    expect(pruned.within([0], 1.5e180).map((item) => item[1])).toStrictEqual(["near"]);
+    expect(pruned.within([0], 3e180).map((item) => item[1])).toStrictEqual(["near", "far", "neg"]);
+  });
+
   it("keeps literal point and value types, and rejects mixed lengths", () => {
     const tree = KdTree.from([[[1, 2], "a"]]);
 
@@ -297,5 +350,47 @@ describe("kdTree", () => {
     >();
 
     expect([invalidEntries, invalidQuery, invalidBox]).toHaveLength(3);
+  });
+});
+
+describe("kdTree mutable tuple inputs", () => {
+  it("does not promise a guaranteed hit after a mutable tuple can shrink", () => {
+    const mutable: [[[number], string]] = [[[1], "one"]];
+    const unpopped = KdTree.from(mutable);
+
+    expectTypeOf(unpopped.nearest([1])).toEqualTypeOf<
+      readonly [readonly number[], string, number] | undefined
+    >();
+
+    expect(unpopped.nearest([1])?.[1]).toBe("one");
+
+    // @ts-expect-error -- a mutable tuple may already be empty
+    const promisedBeforePop: readonly [readonly [number], string, number] = unpopped.nearest([1]);
+
+    expect(promisedBeforePop[1]).toBe("one");
+
+    mutable.pop();
+
+    const popped = KdTree.from(mutable);
+
+    // @ts-expect-error -- the popped tuple is empty
+    const kdHit: readonly [readonly [number], string, number] = popped.nearest([1]);
+
+    expect(kdHit).toBeUndefined();
+    expect(popped.nearest([1])).toBeUndefined();
+
+    expectTypeOf(popped.nearest([1])).toEqualTypeOf<
+      readonly [readonly number[], string, number] | undefined
+    >();
+
+    const readonlyTuple: readonly [readonly [readonly [number], string]] = [[[1], "one"]];
+    const exact = KdTree.from(readonlyTuple);
+
+    expectTypeOf(exact.nearest([1])).toEqualTypeOf<readonly [readonly [number], string, number]>();
+
+    const hit: readonly [readonly [number], string, number] = exact.nearest([1]);
+
+    expect(hit[1]).toBe("one");
+    expect(hit[2]).toBe(0);
   });
 });

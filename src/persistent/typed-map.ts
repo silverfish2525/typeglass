@@ -1,6 +1,13 @@
 import { FieldTable } from "../internal/field-table";
 import { plainKeys } from "../internal/record";
-import type { IsOpenKey, IsUnion, IsUntyped, Meet, Settle, Simplify } from "../types/literal";
+import type {
+  AcceptsName,
+  FieldKeys,
+  IsClosedKeys,
+  NameLookup,
+  SourceFields,
+} from "../types/fields";
+import type { IsOpenKey, IsUnion, IsUntyped, Settle, Simplify } from "../types/literal";
 
 type StringKeyOf<Fields> = Extract<keyof Fields, string>;
 
@@ -64,45 +71,92 @@ const readField = <Fields extends object, Key extends keyof Fields>(
   key: Key
 ): Fields[Key] | undefined => (Object.hasOwn(entries, key) ? entries[key] : undefined);
 
-/** The keys that every possible map has. */
-type MapKey<S> = string & Meet<S extends TypedMap<infer F, infer _Keys> ? [StringKeyOf<F>] : never>;
-
 /** The keys that any possible map has. */
 type AnyMapKey<S> = S extends TypedMap<infer F, infer _Keys> ? StringKeyOf<F> : never;
 
-type MapHas<S, Key> =
-  S extends TypedMap<infer F, infer _Keys>
-    ? Key extends StringKeyOf<F>
-      ? IsPresent<F, Key>
-      : never
+type DynamicValue<Fields extends object> =
+  HasStringIndex<Fields> extends true ? Fields[StringKeyOf<Fields>] | undefined : unknown;
+
+type ExactMapValue<Fields, Key extends string> =
+  Key extends StringKeyOf<Fields> ? LookupValue<Fields, Key> : never;
+
+type ExactMapHas<Fields, Key extends string> =
+  Key extends StringKeyOf<Fields> ? IsPresent<Fields, Key> : never;
+
+type MapFieldsOf<S> = S extends TypedMap<infer F, infer _Keys> ? F : never;
+
+type AcceptsRead<S, Key extends string> =
+  S extends TypedMap<infer F, infer MapKeys> ? AcceptsName<F, MapKeys, Key> : false;
+
+/** A dynamic name can only be written when an index signature gives it a value type. */
+type AcceptsWrite<S, Key extends string> =
+  S extends TypedMap<infer F, infer MapKeys>
+    ? AcceptsName<F, MapKeys, Key> extends true
+      ? true extends IsOpenKey<Key>
+        ? HasStringIndex<F>
+        : true
+      : false
+    : false;
+
+/**
+ * A declared name, or another accepted name. The declared names of several possible maps are the
+ * shared ones, and listing them first reports a typo against the real choices.
+ */
+type MapReadKey<S, Key extends string> =
+  | StringKeyOf<MapFieldsOf<S>>
+  | (false extends AcceptsRead<S, Key> ? never : Key);
+
+type MapWriteKey<S, Key extends string> =
+  | StringKeyOf<MapFieldsOf<S>>
+  | (false extends AcceptsWrite<S, Key> ? never : Key);
+
+type MapHas<S, Key extends string> =
+  S extends TypedMap<infer F, infer MapKeys>
+    ? IsClosedKeys<MapKeys> extends true
+      ? ExactMapHas<F, Key>
+      : NameLookup<F, MapKeys, Key, ExactMapHas<F, Key>, boolean>
     : never;
 
-type MapGet<S, Key> =
-  S extends TypedMap<infer F, infer _Keys>
-    ? Key extends StringKeyOf<F>
-      ? LookupValue<F, Key>
-      : never
+type MapGet<S, Key extends string> =
+  S extends TypedMap<infer F, infer MapKeys>
+    ? IsClosedKeys<MapKeys> extends true
+      ? ExactMapValue<F, Key>
+      : NameLookup<F, MapKeys, Key, ExactMapValue<F, Key>, DynamicValue<F>>
     : never;
 
-type MapSelected<S, Keys extends readonly unknown[]> =
-  S extends TypedMap<infer F, infer _Keys>
-    ? { readonly [I in keyof Keys]: MapGet<TypedMap<F>, Keys[I]> }
+type MapSelected<S, Keys extends readonly string[]> =
+  S extends TypedMap<infer _F, infer _Keys>
+    ? { readonly [I in keyof Keys]: MapGet<S, Keys[I]> }
     : never;
 
-type MapDelete<S, Key> =
-  S extends TypedMap<infer F, infer _Keys>
-    ? TypedMap<Removed<F, Settle<Key & StringKeyOf<F>, StringKeyOf<F>>>>
+type RemovedKeyList<MapKeys extends PropertyKey, Key extends PropertyKey> =
+  IsClosedKeys<MapKeys> extends true
+    ? true extends IsUnion<Key>
+      ? MapKeys
+      : Exclude<MapKeys, Key>
+    : MapKeys;
+
+type MapSettledKey<Fields, Key extends string> = Settle<
+  Key & StringKeyOf<Fields>,
+  StringKeyOf<Fields>
+>;
+
+type MapDelete<S, Key extends string> =
+  S extends TypedMap<infer F, infer MapKeys>
+    ? TypedMap<Removed<F, MapSettledKey<F, Key>>, RemovedKeyList<MapKeys, MapSettledKey<F, Key>>>
     : never;
 
-type MapSet<S, Key, Value> =
-  S extends TypedMap<infer F, infer _Keys>
-    ? TypedMap<UpdatedFields<F, Settle<Key & StringKeyOf<F>, StringKeyOf<F>>, Value>>
+type MapSet<S, Key extends string, Value> =
+  S extends TypedMap<infer F, infer MapKeys>
+    ? TypedMap<UpdatedFields<F, MapSettledKey<F, Key>, Value>, MapKeys>
     : never;
 
 type MapGuard<S, Key extends string> =
-  IsOpenKeySet<AnyMapKey<S>> extends false
-    ? IsOpenKeySet<Key> extends true
-      ? unknown
+  S extends TypedMap<object, infer MapKeys>
+    ? IsClosedKeys<MapKeys> extends true
+      ? IsOpenKeySet<Key> extends true
+        ? unknown
+        : never
       : never
     : never;
 
@@ -171,7 +225,7 @@ const tableFromRecord = <Fields extends object>(
  *
  * @typeParam Fields - Object whose string keys and value types define the map.
  */
-export class TypedMap<Fields extends object, Keys extends PropertyKey = keyof Fields> {
+export class TypedMap<Fields extends object, Keys extends PropertyKey = FieldKeys<Fields>> {
   declare readonly "~evidence"?: readonly [Fields, Keys];
   readonly #source: Fields | undefined;
   readonly #reader: FieldReader<Fields> | undefined;
@@ -235,14 +289,18 @@ export class TypedMap<Fields extends object, Keys extends PropertyKey = keyof Fi
    * @param source - Source plain record with string keys.
    * @returns An immutable map over the copied own properties of `source`.
    */
-  static of<const Fields extends object>(source: Fields): TypedMap<Fields> {
+  static of<const Fields extends object>(
+    source: Fields
+  ): TypedMap<SourceFields<Fields>, FieldKeys<SourceFields<Fields>>>;
+  static of<Fields extends object>(source: Fields): TypedMap<object, PropertyKey> {
     const keys = plainKeys(source, "TypedMap");
 
-    return new TypedMap<Fields>(token, { ...source }, keys.length, undefined);
+    return new TypedMap<object, PropertyKey>(token, { ...source }, keys.length, undefined);
   }
 
   /**
-   * Test whether an own property exists, including one whose stored value is `undefined`.
+   * Test whether an own property exists, including one whose stored value is `undefined`. Known
+   * literal keys keep their answer; a non-literal string on an open map returns `boolean`.
    *
    * Runs in O(1) time.
    *
@@ -250,9 +308,9 @@ export class TypedMap<Fields extends object, Keys extends PropertyKey = keyof Fi
    * @param key - Property name to test.
    * @returns `true` when the map owns `key`.
    */
-  has<S extends TypedMap<object, PropertyKey>, const Key extends MapKey<S>>(
+  has<S extends TypedMap<object, PropertyKey>, const Key extends string>(
     this: S,
-    key: Key
+    key: MapReadKey<S, Key>
   ): MapHas<S, Key>;
   has(key: StringKeyOf<Fields>): boolean {
     return this.#present(key);
@@ -281,28 +339,28 @@ export class TypedMap<Fields extends object, Keys extends PropertyKey = keyof Fi
   /**
    * Look up an own property's value.
    *
-   * Required literal keys return their exact inferred type. Optional keys include `undefined`,
-   * and unproven keys in open dictionaries widen to `Value | undefined` because a dynamic key
-   * may be absent. Unknown keys and broad dynamic keys on a finite source are rejected at compile
-   * time. Runs in O(1) expected time; use {@link TypedMap.has} to distinguish a stored `undefined`
-   * from an absent optional key.
+   * Required literal keys return their exact inferred type. Optional keys include `undefined`.
+   * Open dictionaries widen a non-literal key to `Value | undefined`; a finite open map returns
+   * `unknown` because a hidden field can have any type. Unknown literal keys are rejected at
+   * compile time, and closed maps also reject broad dynamic keys. Runs in O(1) expected time; use
+   * {@link TypedMap.has} to distinguish a stored `undefined` from an absent optional key.
    *
    * @typeParam Key - String key of the inferred source.
    * @param key - Property name to read.
    * @returns The stored value, or `undefined` when an optional or dynamic key is absent.
    */
-  get<S extends TypedMap<object, PropertyKey>, const Key extends MapKey<S>>(
+  get<S extends TypedMap<object, PropertyKey>, const Key extends string>(
     this: S,
-    key: Key
+    key: MapReadKey<S, Key>
   ): MapGet<S, Key>;
   get(key: StringKeyOf<Fields>): Fields[StringKeyOf<Fields>] | undefined {
     return this.#read(key);
   }
 
   /** Read a tuple of values in caller order, including repeated keys. O(k) time and space. */
-  getMany<S extends TypedMap<object, PropertyKey>, const Keys extends readonly MapKey<S>[]>(
+  getMany<S extends TypedMap<object, PropertyKey>, const Keys extends readonly string[]>(
     this: S,
-    ...keys: Keys
+    ...keys: { readonly [I in keyof Keys]: MapReadKey<S, Keys[I]> }
   ): MapSelected<S, Keys>;
   getMany(...keys: StringKeyOf<Fields>[]): readonly (Fields[StringKeyOf<Fields>] | undefined)[] {
     return Object.freeze(keys.map((key) => this.#read(key)));
@@ -310,11 +368,13 @@ export class TypedMap<Fields extends object, Keys extends PropertyKey = keyof Fi
 
   /**
    * Remove a field. Copies the property table in O(n) on small maps; on a large map copies one
-   * radix path in O(1) time and keeps the shared key index, marking the slot empty.
+   * radix path in O(1) time and keeps the shared key index, marking the slot empty. Deleting one
+   * literal key from a closed key list removes it from that list. A dynamic key is accepted only
+   * when the record has a string index signature.
    */
-  delete<S extends TypedMap<object, PropertyKey>, const Key extends MapKey<S>>(
+  delete<S extends TypedMap<object, PropertyKey>, const Key extends string>(
     this: S,
-    key: Key
+    key: MapWriteKey<S, Key>
   ): MapDelete<S, Key>;
   delete(key: StringKeyOf<Fields>): TypedMap<DynamicFields> {
     const source = this.#source;
@@ -341,7 +401,8 @@ export class TypedMap<Fields extends object, Keys extends PropertyKey = keyof Fi
    * For a single literal key the result narrows that key to the new value's const-inferred type.
    * A union of keys widens every affected key to its old type or the new value type, and a
    * literal key written into an open dictionary becomes required while the index signature
-   * includes the new value type. Unknown keys are rejected at compile time. Small maps copy the
+   * includes the new value type. Unknown keys are rejected at compile time; a dynamic key is
+   * accepted only when the record has a string index signature. Small maps copy the
    * property table in O(n); large maps copy one radix path in O(1) time and copy the key index
    * only when adding a new key.
    *
@@ -351,9 +412,9 @@ export class TypedMap<Fields extends object, Keys extends PropertyKey = keyof Fi
    * @param value - Replacement value.
    * @returns A new map with the updated fields.
    */
-  set<S extends TypedMap<object, PropertyKey>, const Key extends MapKey<S>, const Value>(
+  set<S extends TypedMap<object, PropertyKey>, const Key extends string, const Value>(
     this: S,
-    key: Key,
+    key: MapWriteKey<S, Key>,
     value: Value
   ): MapSet<S, Key, Value>;
   set<Value>(key: StringKeyOf<Fields>, value: Value): TypedMapEvidence | never {

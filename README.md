@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <img alt="TypeScript 5.6 or later" src="https://img.shields.io/badge/TypeScript-5.6%2B-3178c6?logo=typescript&logoColor=white">
+  <img alt="TypeScript 6.0 or later" src="https://img.shields.io/badge/TypeScript-6.0%2B-3178c6?logo=typescript&logoColor=white">
   <img alt="Tested in Node, Deno, Bun, Chrome, Firefox and Safari" src="https://img.shields.io/badge/tested_in-Node_%C2%B7_Deno_%C2%B7_Bun_%C2%B7_browsers-0a7ea4">
   <img alt="No dependencies" src="https://img.shields.io/badge/dependencies-0-2ea44f">
   <img alt="A Stack is 0.8 KB" src="https://img.shields.io/badge/Stack-0.8_KB_gzip-8250df">
@@ -88,7 +88,7 @@ Can you trust the types? Every change runs thousands of random programs and comp
 - 🧵 **Up to 7.9× as fast on 8 threads.** Hand a heavy job to [a pool](#-work-on-several-threads). You write no worker code.
 - ⚡ **A queue 7× as fast as in Immutable.js.** [All benchmarks](docs/benchmarks.md) are published, with [the cases that we lose](docs/benchmarks.md#where-typeglass-loses).
 - 🪶 **No dependencies.** A `Stack` is 0.8 KB, a `List` 1.5 KB, everything in the main import under 25 KB.
-- 🌍 **Runs everywhere.** Tested in Node, Deno, Bun, Chrome, Firefox and Safari.
+- 🌍 **Runs everywhere.** Tested in Node 22.3 or later, Deno, Bun, Chrome, Firefox and Safari.
 
 ## ⚖️ How it compares
 
@@ -109,7 +109,7 @@ Sizes measured with Rolldown on 2026-12-30, with Immutable.js 5.2.1, data-struct
 | -------------------------- | --------: | -----------: | ----- |
 | Queue: add all, remove all |    **22** |          163 | 🚀 7× |
 | List: add all, remove all  |    **51** |           93 | 1.8×  |
-| Dictionary: add all        |   **110** |          163 | 1.5×  |
+| Dictionary: add all        |   **124** |          163 | 1.3×  |
 | Dictionary: read           |    **24** |           33 | 1.4×  |
 | List: change items         |        96 |          103 | same  |
 | Stack: add all, remove all |        11 |           10 | same  |
@@ -140,7 +140,7 @@ pool.close();
 Small jobs stay on the calling thread. A single `push` or `get` takes nanoseconds, so threads do not help there.
 
 <details>
-<summary><b>Your own workers:</b> send typed records 10× as fast as objects</summary>
+<summary><b>Your own workers:</b> send typed records 7× as fast as objects</summary>
 
 For your own workers, `recordCodec` hands typed records to other threads. JavaScript normally sends them as unchecked `any`; here a schema checks every value on both sides.
 
@@ -158,8 +158,8 @@ const [first] = orders.unpack(received); // { kind: "buy" | "sell"; id: number; 
 
 | Send 1,000 records at a time | Time for each record | Types on the other side |
 | ---------------------------- | -------------------: | ----------------------- |
-| `recordCodec`                |            **16 ns** | exact and checked       |
-| `postMessage` with objects   |               163 ns | `any`                   |
+| `recordCodec`                |            **22 ns** | exact and checked       |
+| `postMessage` with objects   |               155 ns | `any`                   |
 
 | Work for each record | 2 threads | 4 threads | 8 threads |
 | -------------------- | --------: | --------: | --------: |
@@ -170,7 +170,7 @@ const [first] = orders.unpack(received); // { kind: "buy" | "sell"; id: number; 
 
 ## 📦 Install
 
-Needs TypeScript 5.6 or later and ES modules. Bundlers drop what you do not import. Without a bundler, load one structure at a time: `import { LruCache } from "typeglass/lru-cache"`.
+Needs TypeScript 6.0 or later and ES modules. Bundlers drop what you do not import. Without a bundler, load one structure at a time: `import { LruCache } from "typeglass/lru-cache"`.
 
 ## 🗂️ What is in it
 

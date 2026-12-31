@@ -1,5 +1,5 @@
 import { read } from "../internal/array";
-import type { Rejected, Widen } from "../types/literal";
+import type { Rejected, Widen, Writes } from "../types/literal";
 
 /** Marks the end of a list. No slot has this number. */
 const NONE = -1;
@@ -157,6 +157,7 @@ export class LruCache<
    * @remarks Time O(1) expected, Space O(1) plus one tuple when an entry is evicted. Updating an
    * existing key never evicts.
    */
+  set(this: Writes<[K, V]>, key: K, value: V): readonly [K, V] | undefined;
   set(key: K, value: V): readonly [K, V] | undefined {
     const existing = this.#slots.get(key);
 

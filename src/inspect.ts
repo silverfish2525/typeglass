@@ -2,15 +2,26 @@ import * as structures from "./index";
 import { readTypedMap } from "./persistent/typed-map";
 import { readWords } from "./persistent/word-matcher";
 
-interface Options {
-  readonly colors?: boolean;
-  readonly depth?: number | null;
-  readonly maxArrayLength?: number | null;
-  readonly maxStringLength?: number | null;
+/** @internal */
+export interface InspectOptions {
+  readonly colors?: boolean | undefined;
+  readonly depth?: number | null | undefined;
+  readonly maxArrayLength?: number | null | undefined;
+  readonly maxStringLength?: number | null | undefined;
 }
 
+/** @internal */
 // oxlint-disable-next-line anti-slop/no-unknown-parameters -- Node passes any stored value to inspect.
-type Inspector = (value: unknown, options: Options) => string;
+export type Inspector = (value: unknown, options: InspectOptions) => string;
+
+/** @internal */
+export type InspectMethod = (
+  // oxlint-disable-next-line anti-slop/no-object-parameters -- Node calls a custom inspect method with the inspected object as this.
+  this: object,
+  depth: number | null,
+  options: InspectOptions,
+  inspect: Inspector
+) => string;
 
 type Value = object | string | number | boolean | bigint | symbol | null | undefined;
 
@@ -28,7 +39,7 @@ interface HeapLike {
 interface Context {
   readonly name: string;
   readonly limit: number;
-  readonly options: Options;
+  readonly options: InspectOptions;
   readonly inspect: Inspector;
   readonly depth: number | null;
 }
@@ -36,7 +47,8 @@ interface Context {
 interface Row {
   readonly type: { readonly prototype: object };
   readonly name: string;
-  readonly content: (value: never, context: Context) => Result;
+  // oxlint-disable-next-line typescript/method-signature-style, anti-slop/no-object-parameters -- Method parameters compare bivariantly so each row keeps its class type.
+  content(value: object, context: Context): Result;
 }
 
 const symbol = Symbol.for("nodejs.util.inspect.custom");
@@ -47,10 +59,12 @@ const row = <Type extends object>(
   type: { readonly prototype: Type },
   name: string,
   content: (value: Type, context: Context) => Result
-) => ({
+): Row => ({
   type,
   name,
-  content: (value: Type, context: Context) => content(value, context),
+  content(value: Type, context: Context): Result {
+    return content(value, context);
+  },
 });
 
 const collect = <Item>(items: Iterable<Item>, limit: number) => {
@@ -74,7 +88,7 @@ const block = (name: string, size: number, parts: readonly string[], more: numbe
   return `${name}(${size}) {${tail.length > 0 ? ` ${tail} ` : ""}}`;
 };
 
-const childOptions = (context: Context) => ({
+const childInspectOptions = (context: Context) => ({
   ...context.options,
   depth: context.depth === null ? null : context.depth - 1,
 });
@@ -88,7 +102,7 @@ const list = (value: ListLike, context: Context): Result => {
 
 const setValue = (value: ListLike, context: Context, total: number = value.size) => {
   const shown = collect(value, context.limit);
-  const child = childOptions(context);
+  const child = childInspectOptions(context);
   const parts = shown.map((item) => context.inspect(item, child));
 
   return block(context.name, value.size, parts, total - shown.length);
@@ -96,7 +110,7 @@ const setValue = (value: ListLike, context: Context, total: number = value.size)
 
 const mapValue = (value: MapLike, context: Context) => {
   const shown = collect(value, context.limit);
-  const child = childOptions(context);
+  const child = childInspectOptions(context);
 
   const parts = shown.map((entry) => {
     const key = entry.length === 3 ? [entry[0], entry[1]] : entry[0];
@@ -108,7 +122,7 @@ const mapValue = (value: MapLike, context: Context) => {
   return block(context.name, value.size, parts, value.size - shown.length);
 };
 
-const keyText = (key: string, child: Options, inspect: Inspector) => {
+const keyText = (key: string, child: InspectOptions, inspect: Inspector) => {
   if (key === "__proto__") {
     return "['__proto__']";
   }
@@ -133,7 +147,7 @@ const record = (
     return [size, Object.fromEntries(shown)];
   }
 
-  const child = childOptions(context);
+  const child = childInspectOptions(context);
 
   const parts = shown.map(
     ([key, item]) => `${keyText(key, child, context.inspect)}: ${context.inspect(item, child)}`
@@ -234,7 +248,7 @@ const matrix = (
     return `${label} []`;
   }
 
-  const child = childOptions(context);
+  const child = childInspectOptions(context);
 
   const values = Array.from({ length: rows }, (_item, matrixRow) =>
     Array.from({ length: cols }, (_cell, col) => value.tryGet(matrixRow, col))
@@ -342,7 +356,8 @@ for (const entry of table) {
     configurable: true,
     enumerable: false,
     writable: true,
-    value(this: never, depth: number | null, options: Options, inspect: Inspector) {
+    // oxlint-disable-next-line anti-slop/no-object-parameters -- Node calls the hook with the inspected instance as this.
+    value(this: object, depth: number | null, options: InspectOptions, inspect: Inspector): string {
       if (depth !== null && depth < 0) {
         return `[${entry.name}]`;
       }

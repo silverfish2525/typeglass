@@ -1,6 +1,6 @@
 import { read } from "../internal/array";
 import type { SizeOf, ValidBoundary, ValidRange, ValidSlot } from "../types/bounds";
-import type { Checked, Widen } from "../types/literal";
+import type { Checked, Widen, Writes } from "../types/literal";
 
 interface LazyTreeRules<T, U> {
   readonly combine: (left: T, right: T) => T;
@@ -128,6 +128,7 @@ export class LazySegmentTree<in out T, in out U, out N extends number = number> 
    * @remarks Pending updates on the path are pushed before the value is replaced.
    */
   set<const Index extends number>(
+    this: Writes<T>,
     index: Checked<ValidSlot<"LazySegmentTree", N, Index>, Index>,
     value: T
   ): this;
@@ -147,6 +148,7 @@ export class LazySegmentTree<in out T, in out U, out N extends number = number> 
    * range throw RangeError.
    */
   update<const Start extends number, const End extends number>(
+    this: Writes<[T, U]>,
     start: Checked<ValidBoundary<"LazySegmentTree", N, Start>, Start>,
     end: Checked<
       ValidBoundary<"LazySegmentTree", N, End> | ValidRange<"LazySegmentTree", Start, End>,

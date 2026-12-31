@@ -18,6 +18,7 @@ export default defineConfig({
       "tests/lint-plugin.test.ts",
       "tests/messages.test.ts",
       "tests/package.test.ts",
+      "tests/parallel-node.test.ts",
       "tests/record-codec-worker.test.ts",
     ],
     include: ["tests/**/*.test.ts"],

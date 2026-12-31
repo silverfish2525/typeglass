@@ -227,6 +227,7 @@ interface WorkerState {
   busy: PartTask | undefined;
   disposed: boolean;
   job: number;
+  dispose: () => void;
 }
 
 class Pool implements ParallelPool {
@@ -289,6 +290,7 @@ class Pool implements ParallelPool {
   #stopWorkers(): void {
     for (const worker of this.#workers ?? []) {
       worker.disposed = true;
+      worker.dispose();
       void worker.item.terminate?.();
     }
 
@@ -300,7 +302,16 @@ class Pool implements ParallelPool {
     this.#workers = created;
 
     for (let index = 0; index < this.#threads; index += 1) {
+      if (this.#stopped()) {
+        break;
+      }
+
       const item = this.#makeWorker();
+
+      if (this.#stopped()) {
+        void item.terminate?.();
+        break;
+      }
 
       const state: WorkerState = {
         item,
@@ -308,20 +319,33 @@ class Pool implements ParallelPool {
         busy: undefined,
         disposed: false,
         job: -1,
+        dispose: noop,
       };
 
       created.push(state);
-      listen(
-        item,
-        (raw) => {
+
+      const dispose = listen(item, {
+        message: (raw) => {
           this.#message(state, raw);
         },
-        (reason) => {
+        error: (reason) => {
           this.#error(state, reason);
-        }
-      );
+        },
+        exit: (code) => {
+          this.#error(state, `worker exited with code ${describeError(code)}`);
+        },
+        messageerror: () => {
+          this.#messageError(state);
+        },
+      });
 
-      if (this.#fatal !== null) {
+      state.dispose = dispose;
+
+      if (state.disposed || this.#stopped()) {
+        dispose();
+      }
+
+      if (this.#stopped()) {
         break;
       }
     }
@@ -331,7 +355,28 @@ class Pool implements ParallelPool {
   #error(state: WorkerState, reason: unknown): void {
     if (!this.#closed && !state.disposed) {
       state.disposed = true;
+      state.dispose();
       this.#fail(describeError(reason));
+    }
+  }
+
+  #messageError(state: WorkerState): void {
+    this.#error(state, "a worker message could not be deserialized");
+  }
+
+  #stopped(): boolean {
+    return this.#closed || this.#fatal !== null;
+  }
+
+  #ready(signal: AbortSignalLike | undefined): void {
+    throwIfAborted(signal);
+
+    if (this.#closed) {
+      throw new Error("Parallel pool is closed");
+    }
+
+    if (this.#fatal !== null) {
+      throw this.#fatal;
     }
   }
 
@@ -442,26 +487,17 @@ class Pool implements ParallelPool {
   }
 
   // oxlint-disable-next-line oxc/no-async-await -- The pool settles promises from worker messages instead of awaiting inside callers.
-  async #run<Input, Result>(
+  async #run<Input, Snapshot, Result>(
     kind: string,
-    split: (input: Input, parts: number) => Split,
-    join: (input: Input, replies: readonly FrameData[]) => Result,
+    split: (input: Input, parts: number) => Split<Snapshot>,
+    join: (snapshot: Snapshot, replies: readonly FrameData[]) => Result,
     input: Input,
     options?: JobOptions
   ): Promise<Result> {
     const signal = options?.signal;
+    const { shared, parts, snapshot } = split(input, this.#threads * 2);
 
-    if (this.#closed) {
-      throw new Error("Parallel pool is closed");
-    }
-
-    if (this.#fatal !== null) {
-      throw this.#fatal;
-    }
-
-    const { shared, parts } = split(input, this.#threads * 2);
-
-    throwIfAborted(options?.signal);
+    this.#ready(signal);
 
     const { promise, resolve, reject } = Promise.withResolvers<Result>();
     const replies: (FrameData | null)[] = parts.map(() => null);
@@ -508,7 +544,7 @@ class Pool implements ParallelPool {
             return reply;
           });
 
-          resolve(join(input, ordered));
+          resolve(join(snapshot, ordered));
         } catch (error) {
           reject(errorOf(error));
         }
@@ -565,7 +601,7 @@ class Pool implements ParallelPool {
   ): Promise<MatrixMultiply<S, Other>>;
   // oxlint-disable-next-line oxc/no-async-await -- The pool API returns promises settled by worker messages.
   async multiply(left: Matrix, right: Matrix, options?: JobOptions): Promise<Matrix> {
-    throwIfAborted(options?.signal);
+    this.#ready(options?.signal);
 
     const { rows } = left;
     const inner = left.cols;
@@ -608,7 +644,7 @@ class Pool implements ParallelPool {
     const options =
       typeof weightOrOptions === "function" ? maybeOptions : (maybeOptions ?? weightOrOptions);
 
-    throwIfAborted(options?.signal);
+    this.#ready(options?.signal);
 
     const names = graph.vertices();
     const count = names.length;
@@ -636,7 +672,7 @@ class Pool implements ParallelPool {
     texts: readonly string[],
     options?: JobOptions
   ): Promise<readonly (readonly WordMatch<string>[])[]> {
-    throwIfAborted(options?.signal);
+    this.#ready(options?.signal);
 
     let total = 0;
 
@@ -666,7 +702,7 @@ class Pool implements ParallelPool {
     count: number,
     options?: JobOptions
   ): Promise<readonly (readonly Hit[])[]> {
-    throwIfAborted(options?.signal);
+    this.#ready(options?.signal);
 
     if (!Number.isInteger(count) || count < 0) {
       throw new RangeError("Count must be a nonnegative integer");

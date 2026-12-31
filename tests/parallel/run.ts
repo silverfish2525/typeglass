@@ -1,36 +1,91 @@
-// oxlint-disable import/no-nodejs-modules, node/no-sync, node/no-top-level-await, no-console, vitest/require-hook, typescript/no-unsafe-assignment, typescript/no-unsafe-member-access, typescript/no-unsafe-call, typescript/no-unsafe-return, typescript/no-unsafe-argument -- This standalone Node test reads package.json and reports its result.
+/** Standalone Node integration check of the built parallel pool and its worker jobs. */
 import { readFileSync } from "node:fs";
 import { setTimeout as delay } from "node:timers/promises";
 
 import { distancesFrom, shortestPath } from "../../dist/graph-algorithms.js";
 import { Graph, KdTree, Matrix, WordMatcher } from "../../dist/index.js";
 import { createPool } from "../../dist/parallel.js";
-import * as graphJob from "../../dist/threads/jobs/graph.js";
-import * as matrixJob from "../../dist/threads/jobs/matrix.js";
-import * as nearestJob from "../../dist/threads/jobs/nearest.js";
-import * as wordsJob from "../../dist/threads/jobs/words.js";
-import { PARALLEL_VERSION } from "../../dist/threads/parallel-protocol.js";
 
-const parsed = JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf-8"));
+const setJobLimit = async (specifier: string): Promise<void> => {
+  const loaded: unknown = await import(specifier);
+
+  if (typeof loaded !== "object" || loaded === null || !("limit" in loaded)) {
+    throw new Error(`${specifier} has no limit`);
+  }
+
+  const { limit } = loaded;
+
+  if (
+    typeof limit !== "object" ||
+    limit === null ||
+    !("value" in limit) ||
+    typeof limit.value !== "number"
+  ) {
+    throw new Error(`${specifier} has an invalid limit`);
+  }
+
+  limit.value = 1;
+};
+
+const loadParallelVersion = async (specifier: string): Promise<string> => {
+  const loaded: unknown = await import(specifier);
+
+  if (
+    typeof loaded !== "object" ||
+    loaded === null ||
+    !("PARALLEL_VERSION" in loaded) ||
+    typeof loaded.PARALLEL_VERSION !== "string"
+  ) {
+    throw new Error(`${specifier} has no PARALLEL_VERSION`);
+  }
+
+  return loaded.PARALLEL_VERSION;
+};
+
+const PARALLEL_VERSION = await loadParallelVersion("../../dist/threads/parallel-protocol.js");
+
+const parsed: unknown = JSON.parse(
+  readFileSync(new URL("../../package.json", import.meta.url), "utf-8")
+);
+
+if (
+  typeof parsed !== "object" ||
+  parsed === null ||
+  !("version" in parsed) ||
+  typeof parsed.version !== "string"
+) {
+  throw new Error("package.json has no version");
+}
+
 const { version } = parsed;
 
 if (version !== PARALLEL_VERSION) {
   throw new Error(`Parallel version ${PARALLEL_VERSION} does not match package.json ${version}`);
 }
 
-const same = (left, right, label) => {
+const same = <Value>(left: Value, right: Value, label: string): void => {
   if (JSON.stringify(left) !== JSON.stringify(right)) {
     throw new Error(`${label}: ${JSON.stringify(left)} !== ${JSON.stringify(right)}`);
   }
 };
 
-matrixJob.limit.value = 1;
+const itemAt = <Item>(items: readonly Item[], index: number): Item => {
+  const item = items[index];
 
-graphJob.limit.value = 1;
+  if (item === undefined) {
+    throw new Error(`Missing item at ${String(index)}`);
+  }
 
-wordsJob.limit.value = 1;
+  return item;
+};
 
-nearestJob.limit.value = 1;
+await setJobLimit("../../dist/threads/jobs/matrix.js");
+
+await setJobLimit("../../dist/threads/jobs/graph.js");
+
+await setJobLimit("../../dist/threads/jobs/words.js");
+
+await setJobLimit("../../dist/threads/jobs/nearest.js");
 
 const start = performance.now();
 const pool = createPool();
@@ -63,13 +118,13 @@ const names = Array.from({ length: 360 }, (_value, index) => `v${index}`);
 const adjacency = Object.fromEntries(
   names.map((name, index) => [
     name,
-    [names[(index + 1) % names.length], names[(index * 7 + 3) % names.length]],
+    [itemAt(names, (index + 1) % names.length), itemAt(names, (index * 7 + 3) % names.length)],
   ])
 );
 
 const graph = Graph.from(adjacency);
 const table = await pool.allDistances(graph);
-const weight = (from, to) => ((from.length * 3 + to.length) % 5) + 1;
+const weight = (from: string, to: string): number => ((from.length * 3 + to.length) % 5) + 1;
 const weighted = await pool.allDistances(graph, weight);
 
 for (const source of names.filter((_name, index) => index % 31 === 0)) {
@@ -106,8 +161,8 @@ const texts = Array.from(
 const found = await pool.findWords(words, texts);
 
 for (let index = 0; index < texts.length; index += 1) {
-  const expected = [...words.matches(texts[index])].map((hit) => hit.word);
-  const actual = found[index].map((hit) => hit.word);
+  const expected = [...words.matches(itemAt(texts, index))].map((hit) => hit.word);
+  const actual = itemAt(found, index).map((hit) => hit.word);
 
   if (actual.length !== expected.length || actual.some((word, at) => word !== expected[at])) {
     throw new Error("word mismatch");
@@ -120,20 +175,23 @@ const points = Array.from({ length: 6000 }, (_value, index) => [
   (index * 41) % 83,
 ]);
 
-const tree = KdTree.from(points.map((point, index) => [point, index]));
+const tree = KdTree.from(points.map((point, index) => [point, index] as const));
 const queries = points.slice(0, 480);
 const nearest = await pool.nearest(tree, queries, 4);
 
 for (let index = 0; index < queries.length; index += 1) {
-  const expected = tree.nearestMany(queries[index], 4);
-  const actual = nearest[index];
+  const expected = tree.nearestMany(itemAt(queries, index), 4);
+  const actual = itemAt(nearest, index);
 
   if (actual.length !== expected.length) {
     throw new Error("nearest count mismatch");
   }
 
   for (let hit = 0; hit < expected.length; hit += 1) {
-    if (actual[hit][1] !== expected[hit][1] || Math.abs(actual[hit][2] - expected[hit][2]) > 1e-9) {
+    const actualHit = itemAt(actual, hit);
+    const expectedHit = itemAt(expected, hit);
+
+    if (actualHit[1] !== expectedHit[1] || Math.abs(actualHit[2] - expectedHit[2]) > 1e-9) {
       throw new Error("nearest mismatch");
     }
   }
@@ -144,7 +202,7 @@ const abortReason = { cancelled: true };
 
 alreadyAborted.abort(abortReason);
 
-let alreadyAbortedError = null;
+let alreadyAbortedError: unknown = null;
 
 try {
   await pool.multiply(Matrix.from([[1]]), Matrix.from([[2]]), { signal: alreadyAborted.signal });
@@ -185,7 +243,7 @@ await delay(5);
 
 runningController.abort(runningReason);
 
-let runningError = null;
+let runningError: unknown = null;
 
 try {
   await running;
@@ -222,4 +280,5 @@ if (elapsed >= 15_000) {
   throw new Error(`Parallel program took ${elapsed.toFixed(0)}ms`);
 }
 
+// oxlint-disable-next-line no-console -- Reports completion of the standalone parallel check.
 console.log(`parallel ok in ${elapsed.toFixed(0)}ms`);

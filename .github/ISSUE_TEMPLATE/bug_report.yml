@@ -14,7 +14,7 @@ body:
     attributes:
       label: typeglass version
       description: The version in your package.json, and the TypeScript version.
-      placeholder: e.g. typeglass 0.0.0, TypeScript 5.9.3
+      placeholder: e.g. typeglass 0.4.0, TypeScript 7.1.2
     validations:
       required: true
 

@@ -219,3 +219,46 @@ describe("wordMatcher types", () => {
 });
 
 const dynamicWords = (): string[] => ["he"];
+
+describe("wordMatcher mutable inputs", () => {
+  it("does not promise membership for mutable tuples or arrays", () => {
+    const mutable: ["apple"] = ["apple"];
+    const unpopped = WordMatcher.from(mutable);
+
+    expectTypeOf(unpopped.has("apple")).toEqualTypeOf<boolean>();
+
+    // @ts-expect-error -- a mutable tuple may already be empty
+    const unpoppedGuarantee: true = unpopped.has("apple");
+
+    expect(unpoppedGuarantee).toBe(true);
+    expect(unpopped.has("apple")).toBe(true);
+
+    mutable.pop();
+
+    const popped = WordMatcher.from(mutable);
+
+    // @ts-expect-error -- the popped tuple is empty
+    const hasApple: true = popped.has("apple");
+
+    expect(hasApple).toBe(false);
+    expect(popped.has("apple")).toBe(false);
+
+    expectTypeOf(popped.has("apple")).toEqualTypeOf<boolean>();
+
+    const readonlyTuple: readonly ["apple"] = ["apple"];
+    const exact = WordMatcher.from(readonlyTuple);
+
+    expectTypeOf(exact.has("apple")).toEqualTypeOf<true>();
+
+    const guaranteed: true = exact.has("apple");
+
+    expect(guaranteed).toBe(true);
+
+    const mutableArray: string[] = ["apple"];
+    const fromArray = WordMatcher.from(mutableArray);
+
+    expectTypeOf(fromArray.has("apple")).toEqualTypeOf<boolean>();
+
+    expect(fromArray.has("apple")).toBe(true);
+  });
+});
