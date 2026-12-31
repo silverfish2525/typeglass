@@ -67,7 +67,7 @@ const age = TypedMap.of({ name: "Ada", age: 36 }).set("age", 37).get("age"); // 
 **These drawings need the typeglass extension** for VS Code and editors based on it. Without it, you see the same answers as plain types.
 
 1. Install Microsoft's [TypeScript 7 extension](https://marketplace.visualstudio.com/items?itemName=TypeScriptTeam.native-preview) and switch it on.
-2. Download [typeglass-hover-0.2.0.vsix](https://github.com/silverfish2525/typeglass/releases/download/extension-v0.2.0/typeglass-hover-0.2.0.vsix).
+2. Download [typeglass-hover-0.1.1.vsix](https://github.com/silverfish2525/typeglass/releases/download/extension-v0.1.1/typeglass-hover-0.1.1.vsix).
 3. In the editor, run **Extensions: Install from VSIX…** and choose that file.
 
 Then hover over a stack, queue, heap, graph, matrix, list, set, typed map, trie or bits. [More about the extension](extension/README.md).
