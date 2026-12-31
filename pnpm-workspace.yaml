@@ -12,7 +12,9 @@ minimumReleaseAgeIgnoreMissingTime: false
 blockExoticSubdeps: true
 strictDepBuilds: true
 trustPolicy: no-downgrade
-allowBuilds: {}
+# Only signs or verifies marketplace packages, which this repository does not do.
+allowBuilds:
+  "@vscode/vsce-sign": false
 # The largest package unpacks to far less than this.
 maxTarballUnpackedSize: 268435456
 

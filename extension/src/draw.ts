@@ -1,58 +1,57 @@
-export interface Item {
-  readonly text: string;
-}
+import stringWidth from "string-width";
 
 export interface GraphVertex {
   readonly name: string;
   readonly targets: readonly string[];
 }
 
-interface SequenceItems {
-  readonly items: readonly Item[];
-  readonly more: number;
-}
-
-interface SequenceUnknown {
-  readonly itemType: string;
-}
+export type Contents =
+  | { readonly items: readonly string[]; readonly more: number }
+  | { readonly itemType: string };
 
 export type HeapOrder = "smallest" | "largest";
 
-type StackModel = { readonly kind: "stack"; readonly label?: string } & (
-  | SequenceItems
-  | SequenceUnknown
-);
+interface StackModel {
+  readonly kind: "stack";
+  readonly label?: string;
+  readonly contents: Contents;
+}
 
-type QueueModel = { readonly kind: "queue"; readonly label?: string } & (
-  | SequenceItems
-  | SequenceUnknown
-);
+interface QueueModel {
+  readonly kind: "queue";
+  readonly label?: string;
+  readonly contents: Contents;
+}
 
-type HeapModel = { readonly kind: "heap"; readonly order: HeapOrder } & SequenceItems;
+interface HeapModel {
+  readonly kind: "heap";
+  readonly order: HeapOrder;
+  readonly contents: Contents;
+}
 
-type ListModel = { readonly kind: "list" } & (SequenceItems | SequenceUnknown);
+interface ListModel {
+  readonly kind: "list";
+  readonly contents: Contents;
+}
 
-type OrderedSetModel = { readonly kind: "ordered-set"; readonly order: HeapOrder } & (
-  | SequenceItems
-  | SequenceUnknown
-);
+interface OrderedSetModel {
+  readonly kind: "ordered-set";
+  readonly order: HeapOrder;
+  readonly contents: Contents;
+}
 
-type TypedMapModel =
-  | {
-      readonly kind: "typed-map";
-      readonly entries: readonly { readonly name: string; readonly value: string }[];
-      readonly more: number;
-    }
-  | { readonly kind: "typed-map"; readonly itemType: string };
+interface TypedMapModel {
+  readonly kind: "typed-map";
+  readonly entries: readonly { readonly name: string; readonly value: string }[];
+  readonly more: number;
+}
 
-type TrieModel =
-  | { readonly kind: "trie"; readonly words: readonly string[]; readonly more: number }
-  | {
-      readonly kind: "trie";
-      readonly words: readonly string[];
-      readonly more: number;
-      readonly mayAlsoHold: string;
-    };
+interface TrieModel {
+  readonly kind: "trie";
+  readonly words: readonly string[];
+  readonly more: number;
+  readonly mayAlsoHold?: string;
+}
 
 interface BitsModel {
   readonly kind: "bits";
@@ -70,13 +69,8 @@ type MatrixModel =
       readonly kind: "matrix";
       readonly rows: number;
       readonly cols: number;
-      readonly cells: readonly (readonly string[])[];
-    }
-  | {
-      readonly kind: "matrix";
-      readonly rows: number;
-      readonly cols: number;
-      readonly sizeOnly: true;
+      /** `null` when calculating the cells would take too long. */
+      readonly cells: readonly (readonly string[])[] | null;
     }
   | {
       readonly kind: "matrix";
@@ -99,45 +93,10 @@ export type StructureModel =
 
 const graphemeSegmenter = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 
-const widePattern =
-  /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Extended_Pictographic}\u{1F1E6}-\u{1F1FF}\u1100-\u115F\u2E80-\uA4CF\uAC00-\uD7A3\uF900-\uFAFF\uFE10-\uFE19\uFE30-\uFE6F\uFF00-\uFF60\uFFE0-\uFFE6\u{20000}-\u{3FFFD}]/u;
-
-const zeroPattern = /^(?:\p{Mark}|\p{Cf}|\uFE00-\uFE0F|\u20E3)+$/u;
-
-const graphemeWidth = (segment: string): number => {
-  if (segment === "\u200D" || zeroPattern.test(segment)) {
-    return 0;
-  }
-
-  if (widePattern.test(segment) || segment.includes("\u20E3")) {
-    return 2;
-  }
-
-  let width = 0;
-
-  for (const character of segment) {
-    if (!zeroPattern.test(character)) {
-      width += 1;
-    }
-  }
-
-  return width;
-};
-
-export const displayWidth = (text: string): number => {
-  let width = 0;
-
-  for (const { segment } of graphemeSegmenter.segment(text)) {
-    width += graphemeWidth(segment);
-  }
-
-  return width;
-};
-
 export const escapeText = (text: string): string => text.replaceAll("```", "\\`\\`\\`");
 
 const truncateText = (text: string, limit: number): string => {
-  if (displayWidth(text) <= limit) {
+  if (stringWidth(text) <= limit) {
     return text;
   }
 
@@ -146,7 +105,7 @@ const truncateText = (text: string, limit: number): string => {
   let width = 0;
 
   for (const { segment } of graphemeSegmenter.segment(text)) {
-    const segmentWidth = graphemeWidth(segment);
+    const segmentWidth = stringWidth(segment);
 
     if (width + segmentWidth > target) {
       break;
@@ -160,13 +119,13 @@ const truncateText = (text: string, limit: number): string => {
 };
 
 const centerText = (text: string, width: number): string => {
-  const remaining = Math.max(0, width - displayWidth(text));
+  const remaining = Math.max(0, width - stringWidth(text));
   const left = Math.floor(remaining / 2);
 
   return `${" ".repeat(left)}${text}${" ".repeat(remaining - left)}`;
 };
 
-const formatItem = (item: Item): string => escapeText(truncateText(item.text, 16));
+const formatItem = (text: string): string => escapeText(truncateText(text, 16));
 
 const pushMore = (lines: string[], more: number, indent: string): void => {
   if (more > 0) {
@@ -181,10 +140,10 @@ const placeCentered = (
   let cursor = 0;
 
   for (const entry of entries) {
-    const start = Math.max(cursor, entry.center - Math.floor(displayWidth(entry.text) / 2));
+    const start = Math.max(cursor, entry.center - Math.floor(stringWidth(entry.text) / 2));
 
     line += `${" ".repeat(start - cursor)}${entry.text}`;
-    cursor = start + displayWidth(entry.text);
+    cursor = start + stringWidth(entry.text);
   }
 
   return line;
@@ -197,7 +156,7 @@ const renderBoxRow = (
 ) => {
   if (mode === "open") {
     const core = labels.join("  │  ");
-    const innerWidth = labels.length === 0 ? 9 : displayWidth(core) + 2;
+    const innerWidth = labels.length === 0 ? 9 : stringWidth(core) + 2;
 
     const border = (left: string, right: string): string =>
       `${left}${"─".repeat(innerWidth)}${right}`;
@@ -212,7 +171,7 @@ const renderBoxRow = (
   }
 
   if (mode === "separate") {
-    const innerWidths = labels.map((label) => displayWidth(label) + 2);
+    const innerWidths = labels.map((label) => stringWidth(label) + 2);
 
     const box = (label: string, index: number, left: string, right: string): string =>
       left === "│"
@@ -235,11 +194,11 @@ const renderBoxRow = (
       middle,
       bottom: labels.map((label, index) => box(label, index, "└", "┘")).join(gap),
       centers: [],
-      width: displayWidth(top),
+      width: stringWidth(top),
     };
   }
 
-  const slotWidth = Math.max(1, ...labels.map((label) => displayWidth(label))) + 2;
+  const slotWidth = Math.max(1, ...labels.map((label) => stringWidth(label))) + 2;
   const segment = "─".repeat(slotWidth);
 
   return {
@@ -283,21 +242,22 @@ const emptyBoxLines = (baseIndent: string): string[] => gridBoxLines([""], baseI
 const drawStack = (model: StackModel): string => {
   const lines: string[] = [];
   const name = model.label ?? "Stack";
-  const hasItems = "items" in model;
-  const items = hasItems ? model.items.map(formatItem) : [];
-  const more = hasItems ? model.more : 0;
+  const { contents } = model;
+  const hasItems = "items" in contents;
+  const items = hasItems ? contents.items.map(formatItem) : [];
+  const more = hasItems ? contents.more : 0;
 
   lines.push(
-    hasItems ? `${name}, last in is first out:` : `${name}, holds ${escapeText(model.itemType)}:`
+    hasItems ? `${name}, last in is first out:` : `${name}, holds ${escapeText(contents.itemType)}:`
   );
 
   const innerWidth =
-    items.length === 0 ? 9 : Math.max(...items.map((text) => displayWidth(text))) + 2;
+    items.length === 0 ? 9 : Math.max(...items.map((text) => stringWidth(text))) + 2;
 
   const boxIndent = 5;
   const control = "push ↓  ↑ pop";
   const boxWidth = innerWidth + 2;
-  const controlWidth = displayWidth(control);
+  const controlWidth = stringWidth(control);
 
   const controlIndent =
     boxWidth >= controlWidth
@@ -324,15 +284,16 @@ const drawStack = (model: StackModel): string => {
 const drawQueue = (model: QueueModel): string => {
   const lines: string[] = [];
   const name = model.label ?? "Queue";
-  const hasItems = "items" in model;
-  const items = hasItems ? model.items.map(formatItem) : [];
-  const more = hasItems ? model.more : 0;
+  const { contents } = model;
+  const hasItems = "items" in contents;
+  const items = hasItems ? contents.items.map(formatItem) : [];
+  const more = hasItems ? contents.more : 0;
   const row = renderBoxRow(items, "open");
   const prefix = "  out ←  ";
   const indent = " ".repeat(prefix.length);
 
   lines.push(
-    hasItems ? `${name}:` : `${name}, holds ${escapeText(model.itemType)}:`,
+    hasItems ? `${name}:` : `${name}, holds ${escapeText(contents.itemType)}:`,
     `${indent}${row.top}`,
     `${prefix} ${row.middle}   ← in`,
     `${indent}${row.bottom}`
@@ -343,7 +304,7 @@ const drawQueue = (model: QueueModel): string => {
 };
 
 const layoutHeap = (labels: readonly string[]) => {
-  const unit = Math.max(1, ...labels.map((label) => displayWidth(label))) + 3;
+  const unit = Math.max(1, ...labels.map((label) => stringWidth(label))) + 3;
   const positions: number[] = [];
   let nextLeaf = 0;
 
@@ -431,11 +392,13 @@ const renderHeapConnectors = (
 const drawHeap = (model: HeapModel): string => {
   const title = model.order === "smallest" ? "Heap, smallest first" : "Heap, largest first";
   const lines: string[] = [`${title}:`];
-  const labels = model.items.map(formatItem);
+  const { contents } = model;
+  const items = "items" in contents ? contents : { items: [], more: 0 };
+  const labels = items.items.map(formatItem);
   const baseIndent = "      ";
 
   if (labels.length === 0) {
-    pushMore(lines, model.more, baseIndent);
+    pushMore(lines, items.more, baseIndent);
 
     return lines.join("\n");
   }
@@ -458,7 +421,7 @@ const drawHeap = (model: HeapModel): string => {
     }
   }
 
-  pushMore(lines, model.more, baseIndent);
+  pushMore(lines, items.more, baseIndent);
 
   return lines.join("\n");
 };
@@ -466,21 +429,22 @@ const drawHeap = (model: HeapModel): string => {
 const drawList = (model: ListModel): string => {
   const baseIndent = "  ";
   const lines: string[] = [];
+  const { contents } = model;
 
-  if ("itemType" in model) {
-    lines.push(`List, holds ${escapeText(model.itemType)}:`, ...emptyBoxLines(baseIndent));
+  if ("itemType" in contents) {
+    lines.push(`List, holds ${escapeText(contents.itemType)}:`, ...emptyBoxLines(baseIndent));
 
     return lines.join("\n");
   }
 
   lines.push("List:");
 
-  if (model.items.length === 0) {
+  if (contents.items.length === 0) {
     return lines.join("\n");
   }
 
-  lines.push(...gridBoxLines(model.items.map(formatItem), baseIndent, true));
-  pushMore(lines, model.more, baseIndent);
+  lines.push(...gridBoxLines(contents.items.map(formatItem), baseIndent, true));
+  pushMore(lines, contents.more, baseIndent);
 
   return lines.join("\n");
 };
@@ -492,46 +456,45 @@ const drawOrderedSet = (model: OrderedSetModel): string => {
     model.order === "smallest" ? "OrderedSet, smallest first" : "OrderedSet, largest first";
 
   const lines: string[] = [];
+  const { contents } = model;
 
-  if ("itemType" in model) {
-    lines.push(`${title}, holds ${escapeText(model.itemType)}:`, ...emptyBoxLines(baseIndent));
+  if ("itemType" in contents) {
+    lines.push(`${title}, holds ${escapeText(contents.itemType)}:`, ...emptyBoxLines(baseIndent));
 
     return lines.join("\n");
   }
 
   lines.push(`${title}:`);
 
-  if (model.items.length === 0) {
+  if (contents.items.length === 0) {
     return lines.join("\n");
   }
 
-  lines.push(...gridBoxLines(model.items.map(formatItem), baseIndent, false));
-  pushMore(lines, model.more, baseIndent);
+  lines.push(...gridBoxLines(contents.items.map(formatItem), baseIndent, false));
+  pushMore(lines, contents.more, baseIndent);
 
   return lines.join("\n");
 };
 
 const drawTypedMap = (model: TypedMapModel): string => {
-  if ("itemType" in model) {
-    return `TypedMap, holds ${escapeText(model.itemType)}:`;
-  }
+  const { entries, more } = model;
 
-  if (model.entries.length === 0) {
+  if (entries.length === 0) {
     return "TypedMap, empty:";
   }
 
-  const names = model.entries.map((entry) => escapeText(truncateText(entry.name, 16)));
-  const values = model.entries.map((entry) => escapeText(truncateText(entry.value, 16)));
-  const nameWidth = Math.max(...names.map((name) => displayWidth(name)));
+  const names = entries.map((entry) => escapeText(truncateText(entry.name, 16)));
+  const values = entries.map((entry) => escapeText(truncateText(entry.value, 16)));
+  const nameWidth = Math.max(...names.map((name) => stringWidth(name)));
   const lines = ["TypedMap:"];
 
   for (const [index, name] of names.entries()) {
-    const paddedName = `${name}${" ".repeat(Math.max(0, nameWidth - displayWidth(name)))}`;
+    const paddedName = `${name}${" ".repeat(Math.max(0, nameWidth - stringWidth(name)))}`;
 
     lines.push(`  ${paddedName} │ ${values[index] ?? ""}`);
   }
 
-  pushMore(lines, model.more, "  ");
+  pushMore(lines, more, "  ");
 
   return lines.join("\n");
 };
@@ -594,7 +557,7 @@ const drawTrie = (model: TrieModel): string => {
   const title = "Trie (· marks the end of a word):";
   const lines = [title];
 
-  if ("mayAlsoHold" in model) {
+  if (model.mayAlsoHold !== undefined) {
     lines.push(`  may also hold ${escapeText(model.mayAlsoHold)}`);
   }
 
@@ -718,14 +681,16 @@ const drawGraph = (model: GraphModel): string => {
     return `Graph, holds ${escapeText(model.itemType)}:`;
   }
 
-  const edges = model.vertices.flatMap((vertex) =>
+  const { vertices, more } = model;
+
+  const edges = vertices.flatMap((vertex) =>
     vertex.targets.map((target) => ({ from: vertex.name, to: target }))
   );
 
-  const path = longestSimplePath(model.vertices);
+  const path = longestSimplePath(vertices);
 
-  if (model.more > 0 || model.vertices.length > 6 || edges.length > 8 || path.length < 3) {
-    return drawGraphList(model.vertices, model.more);
+  if (more > 0 || vertices.length > 6 || edges.length > 8 || path.length < 3) {
+    return drawGraphList(vertices, more);
   }
 
   const edgeSet = new Set(edges.map((edge) => edgeKey(edge.from, edge.to)));
@@ -754,7 +719,7 @@ const drawGraph = (model: GraphModel): string => {
   const row = renderBoxRow(path.map(formatVertexName), "separate", connectors);
 
   if (2 + row.width > 70) {
-    return drawGraphList(model.vertices, model.more);
+    return drawGraphList(vertices, more);
   }
 
   const lines = ["Graph:", `  ${row.top}`, `  ${row.middle}`, `  ${row.bottom}`];
@@ -770,7 +735,7 @@ const drawGraph = (model: GraphModel): string => {
 
   const connected = new Set(edges.flatMap((edge) => [edge.from, edge.to]));
 
-  const unconnected = model.vertices.flatMap((vertex) =>
+  const unconnected = vertices.flatMap((vertex) =>
     connected.has(vertex.name) ? [] : [formatVertexName(vertex.name)]
   );
 
@@ -782,23 +747,22 @@ const drawGraph = (model: GraphModel): string => {
 };
 
 const drawMatrix = (model: MatrixModel): string => {
+  const title = `Matrix ${model.rows ?? "?"} × ${model.cols ?? "?"}`;
+
   if ("itemType" in model) {
-    const rows = model.rows === null ? "?" : String(model.rows);
-    const cols = model.cols === null ? "?" : String(model.cols);
-
-    return `Matrix ${rows} × ${cols}, holds ${escapeText(model.itemType)}:`;
+    return `${title}, holds ${escapeText(model.itemType)}:`;
   }
 
-  if ("sizeOnly" in model) {
-    return `Matrix ${model.rows} × ${model.cols}`;
+  if (model.cells === null) {
+    return title;
   }
 
-  const lines = [`Matrix ${model.rows} × ${model.cols}:`];
+  const lines = [`${title}:`];
   const cells = model.cells.map((row) => row.map(escapeText));
   const columnCount = Math.max(0, ...cells.map((row) => row.length));
 
   const columnWidths = Array.from({ length: columnCount }, (_, column) =>
-    Math.max(1, ...cells.map((row) => displayWidth(row[column] ?? "·")))
+    Math.max(1, ...cells.map((row) => stringWidth(row[column] ?? "·")))
   );
 
   const innerWidth =
@@ -813,7 +777,7 @@ const drawMatrix = (model: MatrixModel): string => {
       const text = row[column] ?? "·";
       const width = columnWidths[column] ?? 1;
 
-      return `${" ".repeat(Math.max(0, width - displayWidth(text)))}${text}`;
+      return `${" ".repeat(Math.max(0, width - stringWidth(text)))}${text}`;
     });
 
     lines.push(`  │ ${formatted.join("  ")} │`);

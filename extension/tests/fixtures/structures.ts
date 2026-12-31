@@ -193,3 +193,5 @@ export const bigintHeap = Heap.of(3n, 1n, 2n);
 export const bigintDescendingHeap = Heap.from([1n, 2n, 3n], reverseOrder(compareBigInts));
 
 export const bigintTypedMap = TypedMap.of({ count: 1n, age: 3n });
+
+export declare const mutableArrayStack: Stack<number[]>;

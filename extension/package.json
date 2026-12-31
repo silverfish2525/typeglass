@@ -1,7 +1,7 @@
 {
   "name": "typeglass-hover",
   "displayName": "typeglass",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "description": "Draws typeglass stack, queue, heap, graph, matrix, list, ordered set, typed map, trie and bits values above TypeScript hovers.",
   "categories": [
@@ -31,10 +31,13 @@
     "icon.png",
     "images"
   ],
-  "main": "./dist/extension.cjs",
+  "type": "module",
+  "main": "./dist/extension.js",
   "devDependencies": {
-    "@types/vscode": "1.150.0",
-    "typescript": "7.1.2"
+    "@types/vscode": "1.125.0",
+    "@vscode/vsce": "4.1.1",
+    "string-width": "9.0.0",
+    "tsrs": "7.1.0"
   },
   "contributes": {},
   "activationEvents": [

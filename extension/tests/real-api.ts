@@ -2,22 +2,28 @@ import { readFileSync } from "node:fs";
 import Path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { API } from "typescript/async";
-import type { Project, Snapshot } from "typescript/async";
+import { API } from "tsrs/async";
+import type { Project, Snapshot } from "tsrs/async";
 
 export const fixturePath = fileURLToPath(new URL("fixtures/structures.ts", import.meta.url));
 export const fixtureText = readFileSync(fixturePath, "utf-8");
 
-export const positionOfExport = (source: string, name: string): number => {
-  const marker = `export const ${name}`;
+const positionOfMember = (source: string, prefix: string, name: string): number => {
+  const marker = `${prefix} ${name}`;
   const start = source.indexOf(marker);
 
   if (start === -1) {
     throw new Error(`Missing export ${name}`);
   }
 
-  return start + "export const ".length + 1;
+  return start + prefix.length + 1;
 };
+
+export const positionOfExport = (source: string, name: string): number =>
+  positionOfMember(source, "export const", name);
+
+export const positionOfDeclaredExport = (source: string, name: string): number =>
+  positionOfMember(source, "export declare const", name);
 
 export interface RealProjectSession {
   readonly api: API;
@@ -25,7 +31,6 @@ export interface RealProjectSession {
   readonly project: Project;
 }
 
-// oxlint-disable-next-line oxc/no-async-await -- The TypeScript preview API returns promises.
 export const startRealProject = async (): Promise<RealProjectSession> => {
   const repositoryRoot = Path.dirname(Path.dirname(Path.dirname(Path.dirname(fixturePath))));
   const api = new API({ cwd: repositoryRoot });

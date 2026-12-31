@@ -103,13 +103,10 @@ const checked = (command: string): RunTask => ({
 export default defineConfig({
   run: {
     tasks: {
-      build: ["vp pack", "tsrs -p tsconfig.dist.json"],
-      "build:extension": [
-        "(cd extension && vp pack)",
-        "vp pack extension/src/extension.ts --no-config --format cjs --out-dir extension/dist --no-clean --deps.never-bundle vscode --minify --no-dts",
-      ],
+      build: ["vp pack -F typeglass", "tsrs -p tsconfig.dist.json"],
+      "build:extension": "vp pack -F typeglass-hover",
       "package:extension": {
-        command: "vpx ./extension/tools/package-vsix.ts",
+        command: "cd extension && vp exec vsce package --no-dependencies",
         dependsOn: ["build:extension"],
         cache: false,
       },
@@ -125,8 +122,7 @@ export default defineConfig({
       "knip:strict": checked("knip --strict --treat-config-hints-as-errors"),
       knip: { command: [], dependsOn: ["knip:all", "knip:strict"] },
       "test:unit": { command: "vp test run --coverage", dependsOn: ["build"] },
-      "test:extension": "vp test run --config extension/vitest.config.ts",
-      test: { command: [], dependsOn: ["check", "knip", "test:unit", "test:extension"] },
+      test: { command: [], dependsOn: ["check", "knip", "test:unit"] },
       ...soundness,
       ...assignability,
       "test:soundness": { command: [], dependsOn: Object.keys(soundness) },
@@ -271,7 +267,6 @@ export default defineConfig({
           "tools/type-soundness.ts",
           "extension/tests/read.test.ts",
           "extension/tests/real-api.ts",
-          "extension/tools/package-vsix.ts",
         ],
         rules: {
           "import/no-nodejs-modules": "off",
@@ -293,6 +288,15 @@ export default defineConfig({
         ],
         rules: {
           "no-bitwise": "off",
+        },
+      },
+      {
+        // The TypeScript API answers one question at a time through promises.
+        files: ["extension/**/*.ts"],
+        rules: {
+          "no-await-in-loop": "off",
+          "oxc/no-async-await": "off",
+          "typescript/promise-function-async": "off",
         },
       },
       {
@@ -338,40 +342,61 @@ export default defineConfig({
       "no-comments/directive-reason": "error",
     },
   },
-  pack: {
-    attw: { level: "error", profile: "esm-only" },
-    // Use the same compiler for declaration generation and type checking.
-    dts: { generator: "tsrs" },
-    // Public subpaths mirror the exported names, not every source file name.
-    entry: publicEntries,
-    exports: {
-      customExports(entries) {
-        const { "./node": _node, ...rest } = entries;
+  pack: [
+    {
+      name: "typeglass",
+      attw: { level: "error", profile: "esm-only" },
+      // Use the same compiler for declaration generation and type checking.
+      dts: { generator: "tsrs" },
+      // Public subpaths mirror the exported names, not every source file name.
+      entry: publicEntries,
+      exports: {
+        customExports(entries) {
+          const { "./node": _node, ...rest } = entries;
 
-        return {
-          ...rest,
-          ".": {
-            module: "./dist/index.js",
-            node: "./dist/node.js",
-            default: "./dist/index.js",
-          },
-        };
+          return {
+            ...rest,
+            ".": {
+              module: "./dist/index.js",
+              node: "./dist/node.js",
+              default: "./dist/index.js",
+            },
+          };
+        },
       },
+      failOnWarn: "ci-only",
+      // The editor reads the documentation from the `.d.ts` files.
+      outputOptions: { comments: { jsdoc: false } },
+      platform: "neutral",
+      publint: { strict: true },
+      target: "esnext",
+      // One file for each module, so that `sideEffects: false` lets a bundler drop the unused ones.
+      treeshake: {
+        moduleSideEffects: [{ test: /[\\/]src[\\/]inspect\.ts$/u, sideEffects: true }],
+      },
+      unbundle: true,
     },
-    failOnWarn: "ci-only",
-    // The editor reads the documentation from the `.d.ts` files.
-    outputOptions: { comments: { jsdoc: false } },
-    platform: "neutral",
-    publint: { strict: true },
-    target: "esnext",
-    // One file for each module, so that `sideEffects: false` lets a bundler drop the unused ones.
-    treeshake: {
-      moduleSideEffects: [{ test: /[\\/]src[\\/]inspect\.ts$/u, sideEffects: true }],
+    {
+      name: "typeglass-hover",
+      entry: { extension: "extension/src/extension.ts" },
+      outDir: "extension/dist",
+      tsconfig: "extension/tsconfig.json",
+      // The editor loads one minified file, which includes the TypeScript client.
+      deps: {
+        alwaysBundle: ["tsrs", "string-width"],
+        neverBundle: ["vscode"],
+        onlyBundle: ["tsrs", "string-width", "strip-ansi", "ansi-regex", "get-east-asian-width"],
+      },
+      dts: false,
+      failOnWarn: "ci-only",
+      fixedExtension: false,
+      minify: true,
+      platform: "node",
+      target: "esnext",
     },
-    unbundle: true,
-  },
+  ],
   test: {
-    include: ["tests/**/*.test.ts"],
+    include: ["{tests,extension/tests}/**/*.test.ts"],
     // Shared CI machines are several times slower than a laptop.
     testTimeout: 15_000,
     coverage: {

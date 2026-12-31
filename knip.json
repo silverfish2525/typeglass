@@ -11,8 +11,14 @@
       "entry": ["tests/typescript-versions/consumer.ts"]
     },
     "extension": {
-      "entry": ["tests/**/*.test.ts", "sample/demo.ts", "tools/package-vsix.ts"],
-      "project": ["src/**/*.ts", "tests/**/*.ts", "sample/**/*.ts", "tools/**/*.ts"]
+      "entry": ["tests/**/*.test.ts", "sample/demo.ts"],
+      "project": ["src/**/*.ts!", "tests/**/*.ts", "sample/**/*.ts"],
+      "ignoreExportsUsedInFile": true,
+      "ignoreIssues": {
+        "src/draw.ts": ["unlisted"],
+        "src/extension.ts": ["unlisted"],
+        "src/read.ts": ["unlisted"]
+      }
     }
   }
 }

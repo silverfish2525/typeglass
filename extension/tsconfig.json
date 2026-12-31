@@ -5,5 +5,5 @@
     "isolatedDeclarations": false,
     "declaration": false
   },
-  "include": ["src", "tests", "sample", "tools"]
+  "include": ["src", "tests", "sample"]
 }

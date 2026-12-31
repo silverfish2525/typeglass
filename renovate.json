@@ -22,6 +22,11 @@
       "labels": ["needs-review"],
       "reviewers": ["silverfish2525"],
       "groupName": "TypeScript and Vite+"
+    },
+    {
+      "description": "The editor types must not be newer than the oldest editor the extension supports.",
+      "matchPackageNames": ["@types/vscode"],
+      "enabled": false
     }
   ],
   "lockFileMaintenance": {

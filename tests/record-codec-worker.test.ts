@@ -13,10 +13,12 @@ interface Row {
 }
 
 const workerSource = `
-  const { parentPort } = require("node:worker_threads");
+  import { parentPort } from "node:worker_threads";
 
   parentPort.on("message", (message) => parentPort.postMessage(message, [message.buffer]));
 `;
+
+const workerUrl = new URL(`data:text/javascript,${encodeURIComponent(workerSource)}`);
 
 describe("record codec worker", () => {
   // oxlint-disable-next-line oxc/no-async-await -- The test waits for the worker reply.
@@ -38,7 +40,7 @@ describe("record codec worker", () => {
     const start = performance.now();
     const packed = codec.pack(records);
 
-    const worker = new Worker(workerSource, { eval: true });
+    const worker = new Worker(workerUrl);
 
     try {
       // oxlint-disable-next-line promise/avoid-new -- Worker replies arrive as events.
