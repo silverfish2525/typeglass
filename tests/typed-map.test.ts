@@ -682,15 +682,15 @@ describe("typedMap open keys and key spellings", () => {
       "Jane",
     ]);
 
-    const proto = TypedMap.of({ __proto__: 5, a: 2 });
+    const proto = TypedMap.of({ __proto__: null, a: 2 });
     const computed = TypedMap.of({ ["__proto__"]: 9, a: 2 });
 
-    expectTypeOf(proto.get("__proto__")).toEqualTypeOf<5 | undefined>();
+    expectTypeOf(proto.get("__proto__")).toEqualTypeOf<null | undefined>();
     expectTypeOf(proto.has("__proto__")).toEqualTypeOf<boolean>();
     expectTypeOf(computed.get("__proto__")).toEqualTypeOf<9 | undefined>();
 
     // @ts-expect-error -- a noncomputed __proto__ creates no own field
-    const wrongProto: 5 = TypedMap.of({ __proto__: 5, a: 2 }).get("__proto__");
+    const wrongProto: null = TypedMap.of({ __proto__: null, a: 2 }).get("__proto__");
 
     expect([wrongProto, proto.has("__proto__"), proto.get("a")]).toStrictEqual([
       undefined,
