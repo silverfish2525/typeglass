@@ -1,8 +1,9 @@
-import type { Checker, IntersectionType, Type } from "typescript/async";
+import { isClassDeclaration } from "tsrs/ast/is";
+import { ElementFlags } from "tsrs/async";
+import type { Checker, IntersectionType, Type } from "tsrs/async";
 
-import type { GraphVertex, HeapOrder, Item, StructureModel } from "./draw";
+import type { Contents, GraphVertex, HeapOrder, StructureModel } from "./draw";
 
-const classDeclarationKind = 264;
 const itemLimit = 8;
 const multiplicationLimit = 100_000;
 
@@ -61,17 +62,15 @@ const orderByDirection = new Map<string, HeapOrder>([
   ["descending", "largest"],
 ]);
 
-const quoteString = (value: string): string =>
-  `"${value
-    .replaceAll("\\", "\\\\")
-    .replaceAll('"', '\\"')
-    .replaceAll("\n", "\\n")
-    .replaceAll("\r", "\\r")
-    .replaceAll("\t", "\\t")}"`;
+const literalString = (type: Type): string | undefined =>
+  type.isStringLiteralType() ? type.value : undefined;
 
-const literalText = (type: Type): string | undefined => {
+const literalNumber = (type: Type): number | undefined =>
+  type.isNumberLiteralType() ? type.value : undefined;
+
+const formatValueText = async (type: Type, checker: Checker): Promise<string> => {
   if (type.isStringLiteralType()) {
-    return quoteString(type.value);
+    return JSON.stringify(type.value);
   }
 
   if (type.isNumberLiteralType()) {
@@ -86,27 +85,9 @@ const literalText = (type: Type): string | undefined => {
     return String(type.value);
   }
 
-  return undefined;
-};
-
-const literalString = (type: Type): string | undefined =>
-  type.isStringLiteralType() ? type.value : undefined;
-
-const literalNumber = (type: Type): number | undefined =>
-  type.isNumberLiteralType() ? type.value : undefined;
-
-// oxlint-disable-next-line oxc/no-async-await -- The TypeScript preview API returns promises.
-const formatValueText = async (type: Type, checker: Checker): Promise<string> => {
-  const literal = literalText(type);
-
-  if (literal !== undefined) {
-    return literal;
-  }
-
   return await checker.typeToString(type);
 };
 
-// oxlint-disable-next-line oxc/no-async-await -- The TypeScript preview API returns promises.
 const typeglassClassInfo = async (type: Type): Promise<ClassInfo | undefined> => {
   if (type.isUnionType()) {
     return undefined;
@@ -125,13 +106,9 @@ const typeglassClassInfo = async (type: Type): Promise<ClassInfo | undefined> =>
   }
 
   for (const declaration of symbol.declarations) {
-    // oxlint-disable-next-line no-await-in-loop -- The TypeScript preview API returns promises.
     const node = await declaration.resolve();
 
-    // oxlint-disable-next-line typescript/no-unsafe-enum-comparison -- ClassDeclaration is the preview API's numeric SyntaxKind.
-    const isClassDeclaration = node?.kind === classDeclarationKind;
-
-    if (isClassDeclaration) {
+    if (node !== undefined && isClassDeclaration(node)) {
       const parts = node.getSourceFile().fileName.replaceAll("\\", "/").toLowerCase().split("/");
       const baseName = parts.at(-1) ?? "";
 
@@ -152,19 +129,8 @@ const typeglassClassInfo = async (type: Type): Promise<ClassInfo | undefined> =>
   return undefined;
 };
 
-type SequenceContent =
-  | { readonly items: readonly Item[]; readonly more: number }
-  | { readonly itemType: string };
-
-// oxlint-disable-next-line oxc/no-async-await -- The TypeScript preview API returns promises.
 const arrayElementType = async (type: Type, checker: Checker): Promise<Type | undefined> => {
-  if (!type.isTypeReference()) {
-    return undefined;
-  }
-
-  const symbol = await type.getSymbol();
-
-  if (symbol?.name !== "ReadonlyArray" && symbol?.name !== "Array") {
+  if (!type.isTypeReference() || !(await checker.isArrayType(type))) {
     return undefined;
   }
 
@@ -173,11 +139,9 @@ const arrayElementType = async (type: Type, checker: Checker): Promise<Type | un
   return elementType;
 };
 
-// oxlint-disable-next-line oxc/no-async-await -- The TypeScript preview API returns promises.
 const sequenceItemTypeText = async (itemsType: Type, checker: Checker): Promise<string> => {
   if (itemsType.isTupleType()) {
     const elements = await checker.getTypeArguments(itemsType);
-    // oxlint-disable-next-line typescript/promise-function-async -- The TypeScript preview API returns promises.
     const texts = await Promise.all(elements.map((element) => checker.typeToString(element)));
     const uniqueTexts = [...new Set(texts)];
 
@@ -195,17 +159,15 @@ const sequenceItemTypeText = async (itemsType: Type, checker: Checker): Promise<
   return await checker.typeToString(itemsType);
 };
 
-// oxlint-disable-next-line oxc/no-async-await -- The TypeScript preview API returns promises.
 const parseSequence = async (
   itemsType: Type,
   checker: Checker,
   keepLast: boolean
-): Promise<SequenceContent> => {
+): Promise<Contents> => {
   if (itemsType.isTupleType()) {
     const { elementFlags } = await itemsType.getTarget();
 
-    // oxlint-disable-next-line typescript/no-unsafe-enum-comparison -- ElementFlags.Required is 1 in the preview API.
-    if (elementFlags.every((flag) => flag === 1)) {
+    if (elementFlags.every((flag) => flag === ElementFlags.Required)) {
       const elements = await checker.getTypeArguments(itemsType);
       const total = elements.length;
 
@@ -213,17 +175,15 @@ const parseSequence = async (
         ? elements.slice(Math.max(0, total - itemLimit))
         : elements.slice(0, itemLimit);
 
-      // oxlint-disable-next-line typescript/promise-function-async -- The TypeScript preview API returns promises.
-      const texts = await Promise.all(shown.map((element) => formatValueText(element, checker)));
+      const items = await Promise.all(shown.map((element) => formatValueText(element, checker)));
 
-      return { items: texts.map((text) => ({ text })), more: total - shown.length };
+      return { items, more: total - shown.length };
     }
   }
 
   return { itemType: await sequenceItemTypeText(itemsType, checker) };
 };
 
-// oxlint-disable-next-line oxc/no-async-await -- The TypeScript preview API returns promises.
 const parseLinear = async (
   kind: "stack" | "queue",
   argumentsList: readonly Type[],
@@ -236,20 +196,9 @@ const parseLinear = async (
     return null;
   }
 
-  const content = await parseSequence(itemsType, checker, keepLast);
-
-  if ("itemType" in content) {
-    return kind === "stack"
-      ? { kind: "stack", itemType: content.itemType }
-      : { kind: "queue", itemType: content.itemType };
-  }
-
-  return kind === "stack"
-    ? { kind: "stack", items: content.items, more: content.more }
-    : { kind: "queue", items: content.items, more: content.more };
+  return { kind, contents: await parseSequence(itemsType, checker, keepLast) };
 };
 
-// oxlint-disable-next-line oxc/no-async-await -- The TypeScript preview API returns promises.
 const parseHeap = async (
   argumentsList: readonly Type[],
   checker: Checker
@@ -267,14 +216,13 @@ const parseHeap = async (
     return null;
   }
 
-  const content = await parseSequence(valuesType, checker, false);
+  const contents = await parseSequence(valuesType, checker, false);
 
-  return "items" in content && content.items.length > 0
-    ? { kind: "heap", order, items: content.items, more: content.more }
+  return "items" in contents && contents.items.length > 0
+    ? { kind: "heap", order, contents }
     : null;
 };
 
-// oxlint-disable-next-line oxc/no-async-await -- The TypeScript preview API returns promises.
 const parseGraphTargets = async (type: Type, checker: Checker): Promise<readonly string[]> => {
   if (!type.isTupleType()) {
     return [];
@@ -285,14 +233,12 @@ const parseGraphTargets = async (type: Type, checker: Checker): Promise<readonly
 
   for (const element of elements) {
     const literal = literalString(element);
-    // oxlint-disable-next-line no-await-in-loop -- The TypeScript preview API returns promises.
     targets.push(literal ?? (await checker.typeToString(element)));
   }
 
   return targets;
 };
 
-// oxlint-disable-next-line oxc/no-async-await -- The TypeScript preview API returns promises.
 const parseGraph = async (
   argumentsList: readonly Type[],
   checker: Checker
@@ -316,9 +262,7 @@ const parseGraph = async (
   const vertices: GraphVertex[] = [];
 
   for (const property of shown) {
-    // oxlint-disable-next-line no-await-in-loop -- The TypeScript preview API returns promises.
     const propertyType = await checker.getTypeOfSymbol(property);
-    // oxlint-disable-next-line no-await-in-loop -- The TypeScript preview API returns promises.
     const targets = await parseGraphTargets(propertyType, checker);
     vertices.push({ name: property.name, targets });
   }
@@ -326,7 +270,6 @@ const parseGraph = async (
   return { kind: "graph", vertices, more: properties.length - shown.length };
 };
 
-// oxlint-disable-next-line oxc/no-async-await -- The TypeScript preview API returns promises.
 const parseList = async (
   argumentsList: readonly Type[],
   checker: Checker
@@ -337,21 +280,16 @@ const parseList = async (
     return null;
   }
 
-  const content = await parseSequence(itemsType, checker, false);
-
-  return "itemType" in content
-    ? { kind: "list", itemType: content.itemType }
-    : { kind: "list", items: content.items, more: content.more };
+  return { kind: "list", contents: await parseSequence(itemsType, checker, false) };
 };
 
-// oxlint-disable-next-line oxc/no-async-await -- The TypeScript preview API returns promises.
 const parseOrderedSet = async (
   argumentsList: readonly Type[],
   checker: Checker
 ): Promise<StructureModel | null> => {
-  const [itemTypeArgument, valuesType, orderType] = argumentsList;
+  const [itemType, valuesType, orderType] = argumentsList;
 
-  if (itemTypeArgument === undefined || valuesType === undefined || orderType === undefined) {
+  if (itemType === undefined || valuesType === undefined || orderType === undefined) {
     return null;
   }
 
@@ -362,14 +300,15 @@ const parseOrderedSet = async (
     return null;
   }
 
-  const content = await parseSequence(valuesType, checker, false);
+  const contents = await parseSequence(valuesType, checker, false);
 
-  return "itemType" in content
-    ? { kind: "ordered-set", order, itemType: await checker.typeToString(itemTypeArgument) }
-    : { kind: "ordered-set", order, items: content.items, more: content.more };
+  return {
+    kind: "ordered-set",
+    order,
+    contents: "items" in contents ? contents : { itemType: await checker.typeToString(itemType) },
+  };
 };
 
-// oxlint-disable-next-line oxc/no-async-await -- The TypeScript preview API returns promises.
 const parseTypedMap = async (
   argumentsList: readonly Type[],
   checker: Checker
@@ -390,16 +329,13 @@ const parseTypedMap = async (
   const entries: { name: string; value: string }[] = [];
 
   for (const property of shown) {
-    // oxlint-disable-next-line no-await-in-loop -- The TypeScript preview API returns promises.
     const propertyType = await checker.getTypeOfSymbol(property);
-    // oxlint-disable-next-line no-await-in-loop -- The TypeScript preview API returns promises.
     entries.push({ name: property.name, value: await formatValueText(propertyType, checker) });
   }
 
   return { kind: "typed-map", entries, more: properties.length - shown.length };
 };
 
-// oxlint-disable-next-line oxc/no-async-await -- The TypeScript preview API returns promises.
 const stringLiteralValues = async (type: Type): Promise<string[]> => {
   if (type.isUnionType()) {
     const parts = await type.getTypes();
@@ -421,7 +357,6 @@ const stringLiteralValues = async (type: Type): Promise<string[]> => {
   return value === undefined ? [] : [value];
 };
 
-// oxlint-disable-next-line oxc/no-async-await -- The TypeScript preview API returns promises.
 const parseTrie = async (
   argumentsList: readonly Type[],
   checker: Checker
@@ -457,14 +392,14 @@ const parseTrie = async (
       const extra = literals.filter((value) => !known.includes(value)).toSorted();
 
       if (extra.length > 0) {
-        mayAlsoHold = extra.map(quoteString).join(", ");
+        mayAlsoHold = extra.map((value) => JSON.stringify(value)).join(", ");
       }
     } else {
       mayAlsoHold = await checker.typeToString(wordsType);
     }
   } else if (wordsType.isStringLiteralType()) {
     if (!known.includes(wordsType.value)) {
-      mayAlsoHold = quoteString(wordsType.value);
+      mayAlsoHold = JSON.stringify(wordsType.value);
     }
   } else {
     const possibleText = await checker.typeToString(wordsType);
@@ -481,7 +416,6 @@ const parseTrie = async (
   return { kind: "trie", words: shown, more, mayAlsoHold };
 };
 
-// oxlint-disable-next-line oxc/no-async-await -- The TypeScript preview API returns promises.
 const parseBits = async (
   argumentsList: readonly Type[],
   checker: Checker
@@ -516,7 +450,6 @@ const parseBits = async (
   return { kind: "bits", on, offCount: 32 - on.length - unknown.length, unknown };
 };
 
-// oxlint-disable-next-line oxc/no-async-await -- The TypeScript preview API returns promises.
 const parseMutable = async (
   kind: "stack" | "queue",
   label: string,
@@ -529,11 +462,11 @@ const parseMutable = async (
     return null;
   }
 
-  const itemTypeText = await checker.typeToString(itemType);
-
-  return kind === "stack"
-    ? { kind: "stack", label, itemType: itemTypeText }
-    : { kind: "queue", label, itemType: itemTypeText };
+  return {
+    kind,
+    label,
+    contents: { itemType: await checker.typeToString(itemType) },
+  };
 };
 
 type MatrixExpression =
@@ -549,7 +482,6 @@ type MatrixExpression =
       readonly right: MatrixExpression;
     };
 
-// oxlint-disable-next-line oxc/no-async-await -- The TypeScript preview API returns promises.
 const isZerosArray = async (type: Type, checker: Checker): Promise<boolean> => {
   const innerType = await arrayElementType(type, checker);
 
@@ -562,7 +494,6 @@ const isZerosArray = async (type: Type, checker: Checker): Promise<boolean> => {
   return cellType !== undefined && literalNumber(cellType) === 0;
 };
 
-// oxlint-disable-next-line oxc/no-async-await -- The TypeScript preview API returns promises.
 const parseMatrixOperation = async (
   operationType: Type,
   checker: Checker
@@ -602,13 +533,11 @@ const parseMatrixOperation = async (
   return { kind: "unknown" };
 };
 
-// oxlint-disable-next-line oxc/no-async-await -- The TypeScript preview API returns promises.
 const formulaOperation = async (
   dataType: IntersectionType,
   checker: Checker
 ): Promise<Type | undefined> => {
   const parts = await dataType.getTypes();
-  // oxlint-disable-next-line typescript/promise-function-async -- The TypeScript preview API returns promises.
   const propertyLists = await Promise.all(parts.map((part) => part.getProperties()));
 
   const expressionProperty = propertyLists
@@ -620,7 +549,6 @@ const formulaOperation = async (
     : await checker.getTypeOfSymbol(expressionProperty);
 };
 
-// oxlint-disable-next-line oxc/no-async-await -- The TypeScript preview API returns promises.
 const parseMatrixExpression = async (
   dataType: Type,
   checker: Checker
@@ -642,7 +570,6 @@ const parseMatrixExpression = async (
         return { kind: "unknown" };
       }
 
-      // oxlint-disable-next-line no-await-in-loop -- The TypeScript preview API returns promises.
       const cells = await checker.getTypeArguments(rowType);
       values.push(cells.map((cellType) => literalNumber(cellType)));
     }
@@ -722,7 +649,6 @@ const evaluateCell = (
 
 const formatMatrixNumber = (value: number): string => (Object.is(value, -0) ? "-0" : String(value));
 
-// oxlint-disable-next-line oxc/no-async-await -- The TypeScript preview API returns promises.
 const parseMatrix = async (
   argumentsList: readonly Type[],
   checker: Checker
@@ -753,7 +679,7 @@ const parseMatrix = async (
   const totalCost = rows * cols * expressionCost(expression);
 
   if (!Number.isFinite(totalCost) || totalCost > multiplicationLimit) {
-    return { kind: "matrix", rows, cols, sizeOnly: true };
+    return { kind: "matrix", rows, cols, cells: null };
   }
 
   const shownRows = Math.min(rows, itemLimit);
@@ -773,9 +699,7 @@ const parseMatrix = async (
 type Parser = (argumentsList: readonly Type[], checker: Checker) => Promise<StructureModel | null>;
 
 const parserByKind: Readonly<Record<ClassKind, Parser>> = {
-  // oxlint-disable-next-line typescript/promise-function-async -- The TypeScript preview API returns promises.
   Stack: (argumentsList, checker) => parseLinear("stack", argumentsList, checker, true),
-  // oxlint-disable-next-line typescript/promise-function-async -- The TypeScript preview API returns promises.
   Queue: (argumentsList, checker) => parseLinear("queue", argumentsList, checker, false),
   Heap: parseHeap,
   Graph: parseGraph,
@@ -785,15 +709,12 @@ const parserByKind: Readonly<Record<ClassKind, Parser>> = {
   TypedMap: parseTypedMap,
   Trie: parseTrie,
   Bits: parseBits,
-  // oxlint-disable-next-line typescript/promise-function-async -- The TypeScript preview API returns promises.
   MutableStack: (argumentsList, checker) =>
     parseMutable("stack", "MutableStack", argumentsList, checker),
-  // oxlint-disable-next-line typescript/promise-function-async -- The TypeScript preview API returns promises.
   MutableQueue: (argumentsList, checker) =>
     parseMutable("queue", "MutableQueue", argumentsList, checker),
 };
 
-// oxlint-disable-next-line oxc/no-async-await -- The TypeScript preview API returns promises.
 export const readModel = async (type: Type, checker: Checker): Promise<StructureModel | null> => {
   const info = await typeglassClassInfo(type);
 

@@ -1,6 +1,7 @@
+import stringWidth from "string-width";
 import { describe, expect, it } from "vite-plus/test";
 
-import { displayWidth, draw, escapeText } from "../src/draw";
+import { draw, escapeText } from "../src/draw";
 import type { GraphVertex, StructureModel } from "../src/draw";
 
 interface RandomGraphCase {
@@ -184,8 +185,10 @@ describe("draw", () => {
   it("draws the stack example", () => {
     const model: StructureModel = {
       kind: "stack",
-      items: [{ text: "1" }, { text: "2" }, { text: '"three"' }],
-      more: 0,
+      contents: {
+        items: ["1", "2", '"three"'],
+        more: 0,
+      },
     };
 
     expect(draw(model)).toBe(
@@ -201,7 +204,7 @@ describe("draw", () => {
   });
 
   it("draws an empty stack", () => {
-    const model: StructureModel = { kind: "stack", items: [], more: 0 };
+    const model: StructureModel = { kind: "stack", contents: { items: [], more: 0 } };
 
     expect(draw(model)).toBe(
       [
@@ -214,7 +217,7 @@ describe("draw", () => {
   });
 
   it("draws one stack item", () => {
-    const model: StructureModel = { kind: "stack", items: [{ text: "1" }], more: 0 };
+    const model: StructureModel = { kind: "stack", contents: { items: ["1"], more: 0 } };
 
     expect(draw(model)).toBe(
       ["Stack, last in is first out:", "push ↓  ↑ pop", "     │ 1 │ ← top", "     └───┘"].join("\n")
@@ -224,8 +227,10 @@ describe("draw", () => {
   it("draws the queue example", () => {
     const model: StructureModel = {
       kind: "queue",
-      items: [{ text: "1" }, { text: "2" }, { text: "3" }],
-      more: 0,
+      contents: {
+        items: ["1", "2", "3"],
+        more: 0,
+      },
     };
 
     expect(draw(model)).toBe(
@@ -239,7 +244,7 @@ describe("draw", () => {
   });
 
   it("draws an empty queue", () => {
-    const model: StructureModel = { kind: "queue", items: [], more: 0 };
+    const model: StructureModel = { kind: "queue", contents: { items: [], more: 0 } };
 
     expect(draw(model)).toBe(
       ["Queue:", "         ┌─────────┐", "  out ←               ← in", "         └─────────┘"].join(
@@ -249,7 +254,7 @@ describe("draw", () => {
   });
 
   it("draws one queue item", () => {
-    const model: StructureModel = { kind: "queue", items: [{ text: "x" }], more: 0 };
+    const model: StructureModel = { kind: "queue", contents: { items: ["x"], more: 0 } };
 
     expect(draw(model)).toBe(
       ["Queue:", "         ┌───┐", "  out ←    x    ← in", "         └───┘"].join("\n")
@@ -260,8 +265,10 @@ describe("draw", () => {
     const model: StructureModel = {
       kind: "heap",
       order: "smallest",
-      items: [{ text: "1" }, { text: "3" }, { text: "5" }],
-      more: 0,
+      contents: {
+        items: ["1", "3", "5"],
+        more: 0,
+      },
     };
 
     expect(draw(model)).toBe(
@@ -273,8 +280,10 @@ describe("draw", () => {
     const model: StructureModel = {
       kind: "heap",
       order: "largest",
-      items: [{ text: "5" }, { text: "3" }, { text: "1" }],
-      more: 0,
+      contents: {
+        items: ["5", "3", "1"],
+        more: 0,
+      },
     };
 
     expect(draw(model)).toBe(
@@ -283,7 +292,11 @@ describe("draw", () => {
   });
 
   it("draws an empty heap", () => {
-    const model: StructureModel = { kind: "heap", order: "smallest", items: [], more: 0 };
+    const model: StructureModel = {
+      kind: "heap",
+      order: "smallest",
+      contents: { items: [], more: 0 },
+    };
 
     expect(draw(model)).toBe("Heap, smallest first:");
   });
@@ -391,14 +404,16 @@ describe("draw", () => {
   });
 
   it("draws sizes only when the multiplication limit is exceeded", () => {
-    expect(draw({ kind: "matrix", rows: 200, cols: 200, sizeOnly: true })).toBe("Matrix 200 × 200");
+    expect(draw({ kind: "matrix", rows: 200, cols: 200, cells: null })).toBe("Matrix 200 × 200");
   });
 
   it("draws limits with more items and more cells", () => {
     const stack: StructureModel = {
       kind: "stack",
-      items: [1, 2, 3, 4, 5, 6, 7, 8].map((value) => ({ text: String(value) })),
-      more: 40,
+      contents: {
+        items: [1, 2, 3, 4, 5, 6, 7, 8].map(String),
+        more: 40,
+      },
     };
 
     expect(draw(stack)).toBe(
@@ -437,8 +452,10 @@ describe("draw", () => {
 
     const queue: StructureModel = {
       kind: "queue",
-      items: [{ text: "a" }],
-      more: 40,
+      contents: {
+        items: ["a"],
+        more: 40,
+      },
     };
 
     expect(draw(queue)).toBe(
@@ -462,8 +479,10 @@ describe("draw", () => {
     const heap: StructureModel = {
       kind: "heap",
       order: "smallest",
-      items: [{ text: "1" }],
-      more: 40,
+      contents: {
+        items: ["1"],
+        more: 40,
+      },
     };
 
     expect(draw(heap)).toBe(["Heap, smallest first:", "      1", "      … 40 more"].join("\n"));
@@ -472,8 +491,10 @@ describe("draw", () => {
   it("shortens one item to 16 display columns", () => {
     const model: StructureModel = {
       kind: "stack",
-      items: [{ text: "abcdefghijklmnopqrstuvwxyz" }],
-      more: 0,
+      contents: {
+        items: ["abcdefghijklmnopqrstuvwxyz"],
+        more: 0,
+      },
     };
 
     expect(draw(model)).toBe(
@@ -489,8 +510,10 @@ describe("draw", () => {
   it("keeps borders straight for wide characters and emoji", () => {
     const model: StructureModel = {
       kind: "stack",
-      items: [{ text: "界" }, { text: "😀" }],
-      more: 0,
+      contents: {
+        items: ["界", "😀"],
+        more: 0,
+      },
     };
 
     expect(draw(model)).toBe(
@@ -502,18 +525,18 @@ describe("draw", () => {
         "     └────┘",
       ].join("\n")
     );
-    expect(displayWidth("界")).toBe(2);
-    expect(displayWidth("😀")).toBe(2);
-    expect(displayWidth("a")).toBe(1);
+    expect(stringWidth("界")).toBe(2);
+    expect(stringWidth("😀")).toBe(2);
+    expect(stringWidth("a")).toBe(1);
   });
 
   it("draws unknown content with the item type", () => {
-    expect(draw({ kind: "stack", itemType: "number" })).toBe(
+    expect(draw({ kind: "stack", contents: { itemType: "number" } })).toBe(
       ["Stack, holds number:", "   push ↓  ↑ pop", "     │         │", "     └─────────┘"].join(
         "\n"
       )
     );
-    expect(draw({ kind: "queue", itemType: "string" })).toBe(
+    expect(draw({ kind: "queue", contents: { itemType: "string" } })).toBe(
       [
         "Queue, holds string:",
         "         ┌─────────┐",
@@ -527,8 +550,10 @@ describe("draw", () => {
   it("draws a list with numbered slots", () => {
     const model: StructureModel = {
       kind: "list",
-      items: [{ text: '"a"' }, { text: '"b"' }, { text: '"c"' }],
-      more: 0,
+      contents: {
+        items: ['"a"', '"b"', '"c"'],
+        more: 0,
+      },
     };
 
     expect(draw(model)).toBe(
@@ -546,8 +571,10 @@ describe("draw", () => {
     const model: StructureModel = {
       kind: "ordered-set",
       order: "smallest",
-      items: [{ text: "1" }, { text: "2" }, { text: "3" }],
-      more: 0,
+      contents: {
+        items: ["1", "2", "3"],
+        more: 0,
+      },
     };
 
     expect(draw(model)).toBe(
@@ -559,8 +586,10 @@ describe("draw", () => {
       draw({
         kind: "ordered-set",
         order: "largest",
-        items: [{ text: "3" }, { text: "2" }, { text: "1" }],
-        more: 0,
+        contents: {
+          items: ["3", "2", "1"],
+          more: 0,
+        },
       })
     ).toBe(
       ["OrderedSet, largest first:", "  ┌───┬───┬───┐", "  │ 3 │ 2 │ 1 │", "  └───┴───┴───┘"].join(
@@ -573,16 +602,20 @@ describe("draw", () => {
     expect(
       draw({
         kind: "stack",
-        items: [{ text: "1n" }, { text: "2n" }, { text: "3n" }],
-        more: 0,
+        contents: {
+          items: ["1n", "2n", "3n"],
+          more: 0,
+        },
       })
     ).toContain("│ 3n │ ← top");
     expect(
       draw({
         kind: "ordered-set",
         order: "smallest",
-        items: [{ text: "1n" }, { text: "2n" }, { text: "3n" }],
-        more: 0,
+        contents: {
+          items: ["1n", "2n", "3n"],
+          more: 0,
+        },
       })
     ).toBe(
       [
@@ -596,8 +629,10 @@ describe("draw", () => {
       draw({
         kind: "heap",
         order: "largest",
-        items: [{ text: "3n" }, { text: "2n" }, { text: "1n" }],
-        more: 0,
+        contents: {
+          items: ["3n", "2n", "1n"],
+          more: 0,
+        },
       })
     ).toBe(["Heap, largest first:", "       3n", "      ┌─┴──┐", "      2n  1n"].join("\n"));
   });
@@ -652,7 +687,7 @@ describe("draw", () => {
   });
 
   it("draws empty shapes for mutable structures", () => {
-    expect(draw({ kind: "stack", label: "MutableStack", itemType: "number" })).toBe(
+    expect(draw({ kind: "stack", label: "MutableStack", contents: { itemType: "number" } })).toBe(
       [
         "MutableStack, holds number:",
         "   push ↓  ↑ pop",
@@ -660,7 +695,7 @@ describe("draw", () => {
         "     └─────────┘",
       ].join("\n")
     );
-    expect(draw({ kind: "queue", label: "MutableQueue", itemType: "number" })).toBe(
+    expect(draw({ kind: "queue", label: "MutableQueue", contents: { itemType: "number" } })).toBe(
       [
         "MutableQueue, holds number:",
         "         ┌─────────┐",
@@ -750,7 +785,7 @@ describe("draw", () => {
 
     expect(escaped).toBe("\\`\\`\\`");
     expect(escaped).not.toContain("```");
-    expect(draw({ kind: "stack", items: [{ text: '"```"' }], more: 0 })).not.toContain("```");
+    expect(draw({ kind: "stack", contents: { items: ['"```"'], more: 0 } })).not.toContain("```");
   });
 
   it("shows unconnected vertices under drawn graphs", () => {

@@ -1,21 +1,26 @@
 import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import Path from "node:path";
 
-import type { Type } from "typescript/async";
+import type { Type } from "tsrs/async";
 import { afterAll, describe, expect, it } from "vite-plus/test";
 
 import { Matrix } from "../../src/index";
 import type { Matrix as MatrixType } from "../../src/index";
 import { readModel } from "../src/read";
-import { fixturePath, fixtureText, positionOfExport, startRealProject } from "./real-api";
+import {
+  fixturePath,
+  fixtureText,
+  positionOfDeclaredExport,
+  positionOfExport,
+  startRealProject,
+} from "./real-api";
 
 // oxlint-disable-next-line node/no-top-level-await -- The test module starts the shared TypeScript API.
 const { api, snapshot, project } = await startRealProject();
 const { checker } = project;
 
-// oxlint-disable-next-line oxc/no-async-await -- The TypeScript preview API returns promises.
-const typeFor = async (name: string): Promise<Type> => {
-  const type = await checker.getTypeAtPosition(fixturePath, positionOfExport(fixtureText, name));
+const typeAt = async (position: number, name: string): Promise<Type> => {
+  const type = await checker.getTypeAtPosition(fixturePath, position);
 
   if (type === undefined) {
     throw new Error(`Missing type for ${name}`);
@@ -24,7 +29,8 @@ const typeFor = async (name: string): Promise<Type> => {
   return type;
 };
 
-// oxlint-disable-next-line oxc/no-async-await -- The TypeScript preview API returns promises.
+const typeFor = (name: string): Promise<Type> => typeAt(positionOfExport(fixtureText, name), name);
+
 const buildRandomMatrixComparison = async (): Promise<{
   readonly actual: (readonly (readonly string[])[])[];
   readonly expected: string[][][];
@@ -104,7 +110,6 @@ const buildRandomMatrixComparison = async (): Promise<{
     const actual: (readonly (readonly string[])[])[] = [];
 
     for (let index = 0; index < 200; index += 1) {
-      // oxlint-disable-next-line no-await-in-loop -- The TypeScript preview API returns promises.
       const type = await generatedProject.checker.getTypeAtPosition(
         generatedPath,
         positionOfExport(generatedSource, `case${index}`)
@@ -114,10 +119,9 @@ const buildRandomMatrixComparison = async (): Promise<{
         throw new Error(`Missing type for case${index}`);
       }
 
-      // oxlint-disable-next-line no-await-in-loop -- The TypeScript preview API returns promises.
       const model = await readModel(type, generatedChecker);
 
-      if (model?.kind !== "matrix" || !("cells" in model)) {
+      if (model?.kind !== "matrix" || !("cells" in model) || model.cells === null) {
         actual.push([["invalid"]]);
       } else {
         actual.push(model.cells);
@@ -132,35 +136,42 @@ const buildRandomMatrixComparison = async (): Promise<{
 };
 
 describe("readModel with the real TypeScript 7.1 API", () => {
-  // oxlint-disable-next-line vitest/no-hooks, oxc/no-async-await -- The real TypeScript API server is shared by the assertions.
+  // oxlint-disable-next-line vitest/no-hooks -- The real TypeScript API server is shared by the assertions.
   afterAll(async () => {
     await snapshot.dispose();
     await api.close();
   });
 
-  // oxlint-disable-next-line oxc/no-async-await -- The TypeScript preview API returns promises.
   it("reads stack, queue, heap and graph models", async () => {
     await expect(readModel(await typeFor("stack"), checker)).resolves.toStrictEqual({
       kind: "stack",
-      items: [{ text: "1" }, { text: "2" }, { text: '"three"' }],
-      more: 0,
+      contents: {
+        items: ["1", "2", '"three"'],
+        more: 0,
+      },
     });
     await expect(readModel(await typeFor("queue"), checker)).resolves.toStrictEqual({
       kind: "queue",
-      items: [{ text: "1" }, { text: "2" }, { text: "3" }],
-      more: 0,
+      contents: {
+        items: ["1", "2", "3"],
+        more: 0,
+      },
     });
     await expect(readModel(await typeFor("heap"), checker)).resolves.toStrictEqual({
       kind: "heap",
       order: "smallest",
-      items: [{ text: "1" }, { text: "3" }, { text: "5" }],
-      more: 0,
+      contents: {
+        items: ["1", "3", "5"],
+        more: 0,
+      },
     });
     await expect(readModel(await typeFor("descendingHeap"), checker)).resolves.toStrictEqual({
       kind: "heap",
       order: "largest",
-      items: [{ text: "5" }, { text: "3" }, { text: "1" }],
-      more: 0,
+      contents: {
+        items: ["5", "3", "1"],
+        more: 0,
+      },
     });
     await expect(readModel(await typeFor("graph"), checker)).resolves.toStrictEqual({
       kind: "graph",
@@ -196,30 +207,50 @@ describe("readModel with the real TypeScript 7.1 API", () => {
     });
   });
 
-  // oxlint-disable-next-line oxc/no-async-await -- The TypeScript preview API returns promises.
   it("reads stack limits, wide text and dynamic content", async () => {
     await expect(readModel(await typeFor("bigStack"), checker)).resolves.toStrictEqual({
       kind: "stack",
-      items: [3, 4, 5, 6, 7, 8, 9, 10].map((value) => ({ text: String(value) })),
-      more: 2,
+      contents: {
+        items: [3, 4, 5, 6, 7, 8, 9, 10].map(String),
+        more: 2,
+      },
     });
     await expect(readModel(await typeFor("wideStack"), checker)).resolves.toStrictEqual({
       kind: "stack",
-      items: [{ text: '"界"' }, { text: '"😀"' }],
-      more: 0,
+      contents: {
+        items: ['"界"', '"😀"'],
+        more: 0,
+      },
     });
     await expect(readModel(await typeFor("longStack"), checker)).resolves.toStrictEqual({
       kind: "stack",
-      items: [{ text: '"abcdefghijklmnopqrstuvwxyz"' }],
-      more: 0,
+      contents: {
+        items: ['"abcdefghijklmnopqrstuvwxyz"'],
+        more: 0,
+      },
     });
     await expect(readModel(await typeFor("dynamicStack"), checker)).resolves.toStrictEqual({
       kind: "stack",
-      itemType: "number",
+
+      contents: { itemType: "number" },
+    });
+    await expect(
+      readModel(
+        await typeAt(
+          positionOfDeclaredExport(fixtureText, "mutableArrayStack"),
+          "mutableArrayStack"
+        ),
+        checker
+      )
+    ).resolves.toStrictEqual({
+      kind: "stack",
+
+      contents: { itemType: "number" },
     });
     await expect(readModel(await typeFor("dynamicQueue"), checker)).resolves.toStrictEqual({
       kind: "queue",
-      itemType: "string",
+
+      contents: { itemType: "string" },
     });
     await expect(readModel(await typeFor("dynamicMatrix"), checker)).resolves.toBeNull();
     await expect(readModel(await typeFor("oneSidedMatrix"), checker)).resolves.toStrictEqual({
@@ -231,13 +262,11 @@ describe("readModel with the real TypeScript 7.1 API", () => {
     await expect(readModel(await typeFor("dynamicHeap"), checker)).resolves.toBeNull();
   });
 
-  // oxlint-disable-next-line oxc/no-async-await -- The TypeScript preview API returns promises.
   it("ignores unions and other types", async () => {
     await expect(readModel(await typeFor("unionStack"), checker)).resolves.toBeNull();
     await expect(readModel(await typeFor("plain"), checker)).resolves.toBeNull();
   });
 
-  // oxlint-disable-next-line oxc/no-async-await -- The TypeScript preview API returns promises.
   it("reads plain, zero and formula matrices", async () => {
     await expect(readModel(await typeFor("matrix"), checker)).resolves.toStrictEqual({
       kind: "matrix",
@@ -316,42 +345,51 @@ describe("readModel with the real TypeScript 7.1 API", () => {
       kind: "matrix",
       rows: 8,
       cols: 8,
-      sizeOnly: true,
+      cells: null,
     });
   });
 
-  // oxlint-disable-next-line oxc/no-async-await -- The TypeScript preview API returns promises.
   it("reads lists, ordered sets, typed maps, tries, bits and mutable structures", async () => {
     await expect(readModel(await typeFor("list"), checker)).resolves.toStrictEqual({
       kind: "list",
-      items: [{ text: '"a"' }, { text: '"b"' }, { text: '"c"' }],
-      more: 0,
+      contents: {
+        items: ['"a"', '"b"', '"c"'],
+        more: 0,
+      },
     });
     await expect(readModel(await typeFor("emptyList"), checker)).resolves.toStrictEqual({
       kind: "list",
-      items: [],
-      more: 0,
+      contents: {
+        items: [],
+        more: 0,
+      },
     });
     await expect(readModel(await typeFor("dynamicList"), checker)).resolves.toStrictEqual({
       kind: "list",
-      itemType: "number",
+
+      contents: { itemType: "number" },
     });
     await expect(readModel(await typeFor("orderedSet"), checker)).resolves.toStrictEqual({
       kind: "ordered-set",
       order: "smallest",
-      items: [{ text: "1" }, { text: "2" }, { text: "3" }],
-      more: 0,
+      contents: {
+        items: ["1", "2", "3"],
+        more: 0,
+      },
     });
     await expect(readModel(await typeFor("orderedDescending"), checker)).resolves.toStrictEqual({
       kind: "ordered-set",
       order: "largest",
-      items: [{ text: "3" }, { text: "2" }, { text: "1" }],
-      more: 0,
+      contents: {
+        items: ["3", "2", "1"],
+        more: 0,
+      },
     });
     await expect(readModel(await typeFor("dynamicSet"), checker)).resolves.toStrictEqual({
       kind: "ordered-set",
       order: "smallest",
-      itemType: "number",
+
+      contents: { itemType: "number" },
     });
     await expect(readModel(await typeFor("typedMap"), checker)).resolves.toStrictEqual({
       kind: "typed-map",
@@ -399,56 +437,71 @@ describe("readModel with the real TypeScript 7.1 API", () => {
     await expect(readModel(await typeFor("mutableStack"), checker)).resolves.toStrictEqual({
       kind: "stack",
       label: "MutableStack",
-      itemType: "number",
+
+      contents: { itemType: "number" },
     });
     await expect(readModel(await typeFor("mutableQueue"), checker)).resolves.toStrictEqual({
       kind: "queue",
       label: "MutableQueue",
-      itemType: "number",
+
+      contents: { itemType: "number" },
     });
     await expect(readModel(await typeFor("mutableHeap"), checker)).resolves.toBeNull();
   });
 
-  // oxlint-disable-next-line oxc/no-async-await -- The TypeScript preview API returns promises.
   it("reads bigint literals with order and direction", async () => {
     await expect(readModel(await typeFor("bigintStack"), checker)).resolves.toStrictEqual({
       kind: "stack",
-      items: [{ text: "1n" }, { text: "2n" }, { text: "3n" }],
-      more: 0,
+      contents: {
+        items: ["1n", "2n", "3n"],
+        more: 0,
+      },
     });
     await expect(readModel(await typeFor("bigintQueue"), checker)).resolves.toStrictEqual({
       kind: "queue",
-      items: [{ text: "1n" }, { text: "2n" }, { text: "3n" }],
-      more: 0,
+      contents: {
+        items: ["1n", "2n", "3n"],
+        more: 0,
+      },
     });
     await expect(readModel(await typeFor("bigintList"), checker)).resolves.toStrictEqual({
       kind: "list",
-      items: [{ text: "1n" }, { text: "2n" }, { text: "3n" }],
-      more: 0,
+      contents: {
+        items: ["1n", "2n", "3n"],
+        more: 0,
+      },
     });
     await expect(readModel(await typeFor("bigintOrderedSet"), checker)).resolves.toStrictEqual({
       kind: "ordered-set",
       order: "smallest",
-      items: [{ text: "1n" }, { text: "2n" }, { text: "3n" }],
-      more: 0,
+      contents: {
+        items: ["1n", "2n", "3n"],
+        more: 0,
+      },
     });
     await expect(readModel(await typeFor("bigintDescendingSet"), checker)).resolves.toStrictEqual({
       kind: "ordered-set",
       order: "largest",
-      items: [{ text: "3n" }, { text: "2n" }, { text: "1n" }],
-      more: 0,
+      contents: {
+        items: ["3n", "2n", "1n"],
+        more: 0,
+      },
     });
     await expect(readModel(await typeFor("bigintHeap"), checker)).resolves.toStrictEqual({
       kind: "heap",
       order: "smallest",
-      items: [{ text: "1n" }, { text: "2n" }, { text: "3n" }],
-      more: 0,
+      contents: {
+        items: ["1n", "2n", "3n"],
+        more: 0,
+      },
     });
     await expect(readModel(await typeFor("bigintDescendingHeap"), checker)).resolves.toStrictEqual({
       kind: "heap",
       order: "largest",
-      items: [{ text: "3n" }, { text: "2n" }, { text: "1n" }],
-      more: 0,
+      contents: {
+        items: ["3n", "2n", "1n"],
+        more: 0,
+      },
     });
     await expect(readModel(await typeFor("bigintTypedMap"), checker)).resolves.toStrictEqual({
       kind: "typed-map",
@@ -460,7 +513,6 @@ describe("readModel with the real TypeScript 7.1 API", () => {
     });
   });
 
-  // oxlint-disable-next-line oxc/no-async-await -- The TypeScript preview API returns promises.
   it("matches 200 random matrix formulas with the real library", async () => {
     const { actual, expected } = await buildRandomMatrixComparison();
 
