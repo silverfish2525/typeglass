@@ -6,6 +6,7 @@ import { readKdTree } from "../persistent/kd-tree";
 import type { KdTree } from "../persistent/kd-tree";
 import type { Matrix, MatrixMultiply, MultiplyPairGuard } from "../persistent/matrix";
 import type { WordMatcher } from "../persistent/word-matcher";
+import type { IsPlainNumberLiteral } from "../types/integer";
 import type { Checked, IsUntyped } from "../types/literal";
 import * as graphJob from "./jobs/graph";
 import * as matrixJob from "./jobs/matrix";
@@ -30,8 +31,10 @@ type ValidThreads<Count extends number> =
     ? unknown
     : number extends Count
       ? unknown
-      : `${Count}` extends `-${string}` | `${string}.${string}` | `${string}e-${string}`
-        ? "Pool threads must be a nonnegative integer"
+      : IsPlainNumberLiteral<Count> extends true
+        ? `${Count}` extends `-${string}` | `${string}.${string}` | `${string}e-${string}`
+          ? "Pool threads must be a nonnegative integer"
+          : unknown
         : unknown;
 
 /** The parts of a standard `AbortSignal` that a job uses. */
@@ -270,17 +273,19 @@ class Pool implements ParallelPool {
   }
 
   #pending(): Set<OpenJob> {
-    const jobs = new Set<OpenJob>();
+    return new Set([...this.#queue, ...this.#openParts.values()].map((task) => task.job));
+  }
 
-    for (const task of this.#queue) {
-      jobs.add(task.job);
+  #failJobs(reason: Error): void {
+    const jobs = this.#pending();
+    this.#queue.length = 0;
+    this.#openParts.clear();
+
+    for (const job of jobs) {
+      job.fail(reason);
     }
 
-    for (const task of this.#openParts.values()) {
-      jobs.add(task.job);
-    }
-
-    return jobs;
+    this.#stopWorkers();
   }
 
   #fail(reason: string): void {
@@ -289,15 +294,7 @@ class Pool implements ParallelPool {
     }
 
     this.#fatal = new Error(`Parallel worker failed: ${reason}. Check the createWorker option.`);
-    const jobs = this.#pending();
-    this.#queue.length = 0;
-    this.#openParts.clear();
-
-    for (const job of jobs) {
-      job.fail(this.#fatal);
-    }
-
-    this.#stopWorkers();
+    this.#failJobs(this.#fatal);
   }
 
   #stopWorkers(): void {
@@ -400,9 +397,9 @@ class Pool implements ParallelPool {
   }
 
   #done(state: WorkerState, task: PartTask): void {
+    state.item.unref?.();
     state.busy = undefined;
     this.#openParts.delete(task.id);
-    state.item.unref?.();
   }
 
   #schedule(): void {
@@ -418,7 +415,14 @@ class Pool implements ParallelPool {
       const task = this.#queue.shift();
 
       if (task === undefined) {
-        state.item.unref?.();
+        try {
+          state.item.unref?.();
+        } catch (error) {
+          this.#fail(describeError(error));
+
+          return;
+        }
+
         continue;
       }
 
@@ -580,45 +584,57 @@ class Pool implements ParallelPool {
       },
     };
 
-    for (let index = 0; index < parts.length; index += 1) {
-      const taskId = this.#nextPartId;
-      this.#nextPartId += 1;
-
-      const task: PartTask = {
-        id: taskId,
-        index,
-        job: open,
-        data: read(parts, index),
-      };
-
-      open.tasks.push(task);
-      this.#openParts.set(task.id, task);
-      this.#queue.push(task);
-    }
-
     if (signal !== undefined) {
       const onAbort = (): void => {
         open.fail(signal.reason);
       };
 
       detach = (): void => {
-        signal.removeEventListener("abort", onAbort);
+        try {
+          signal.removeEventListener("abort", onAbort);
+        } catch {
+          // A user signal's removal may throw; settling jobs and stopping workers still must finish.
+        }
       };
 
-      signal.addEventListener("abort", onAbort);
-    }
-
-    if (this.#workers === null) {
       try {
-        this.#startWorkers();
-      } catch (error) {
-        this.#fail(describeError(error));
+        signal.addEventListener("abort", onAbort);
 
-        return await promise;
+        if (signal.aborted) {
+          open.fail(signal.reason);
+        }
+      } catch (error) {
+        open.fail(error);
       }
     }
 
-    this.#schedule();
+    if (!open.done) {
+      for (let index = 0; index < parts.length; index += 1) {
+        const taskId = this.#nextPartId;
+        this.#nextPartId += 1;
+
+        const task: PartTask = {
+          id: taskId,
+          index,
+          job: open,
+          data: read(parts, index),
+        };
+
+        open.tasks.push(task);
+        this.#openParts.set(task.id, task);
+        this.#queue.push(task);
+      }
+
+      if (this.#workers === null) {
+        try {
+          this.#startWorkers();
+        } catch (error) {
+          this.#fail(describeError(error));
+        }
+      }
+
+      this.#schedule();
+    }
 
     return await promise;
   }
@@ -769,16 +785,7 @@ class Pool implements ParallelPool {
     }
 
     this.#closed = true;
-    const jobs = this.#pending();
-    this.#queue.length = 0;
-    this.#openParts.clear();
-    const error = new Error("Parallel pool is closed");
-
-    for (const job of jobs) {
-      job.fail(error);
-    }
-
-    this.#stopWorkers();
+    this.#failJobs(new Error("Parallel pool is closed"));
   }
 
   [Symbol.dispose](): void {

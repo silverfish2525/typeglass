@@ -1,4 +1,4 @@
-import type { CanonicalDigits, UnsignedIntegerLess } from "./integer";
+import type { CanonicalDigits, IsPlainNumberLiteral, UnsignedIntegerLess } from "./integer";
 import type { IsMutableInput, IsUnion, IsUntyped } from "./literal";
 
 /** A number literal that cannot be a nonnegative safe integer. */
@@ -6,13 +6,13 @@ type BadNumberLiteral<Value extends number> =
   IsUntyped<Value> extends true
     ? false
     : Value extends number
-      ? number extends Value
-        ? false
-        : `${Value}` extends `-${string}` | `${string}.${string}` | `${string}e${string}`
+      ? IsPlainNumberLiteral<Value> extends true
+        ? `${Value}` extends `-${string}` | `${string}.${string}` | `${string}e${string}`
           ? true
           : [CanonicalDigits<`${Value}`>] extends [never]
             ? true
             : UnsignedIntegerLess<"9007199254740991", CanonicalDigits<`${Value}`>>
+        : false
       : never;
 
 /** Whether a size is a single valid literal, so its bounds are known. */
@@ -23,9 +23,11 @@ type HasLiteralBounds<Size extends number> =
       ? false
       : true extends IsUnion<Size>
         ? false
-        : true extends BadNumberLiteral<Size>
-          ? false
-          : true;
+        : IsPlainNumberLiteral<Size> extends true
+          ? true extends BadNumberLiteral<Size>
+            ? false
+            : true
+          : false;
 
 type InvalidSize<N extends number> = true extends BadNumberLiteral<N> ? true : false;
 
@@ -46,11 +48,11 @@ export type SizeOf<Items extends readonly unknown[]> =
           : Items["length"];
 
 type CompareSlot<Size extends number, Index extends number> = Index extends number
-  ? number extends Index
-    ? false
-    : UnsignedIntegerLess<CanonicalDigits<`${Index}`>, CanonicalDigits<`${Size}`>> extends true
+  ? IsPlainNumberLiteral<Index> extends true
+    ? UnsignedIntegerLess<CanonicalDigits<`${Index}`>, CanonicalDigits<`${Size}`>> extends true
       ? false
       : true
+    : false
   : never;
 
 type SlotOutOfRange<Size extends number, Index extends number> =
@@ -65,11 +67,11 @@ type SlotOutOfRange<Size extends number, Index extends number> =
         : false;
 
 type CompareBoundary<Size extends number, Index extends number> = Index extends number
-  ? number extends Index
-    ? false
-    : UnsignedIntegerLess<CanonicalDigits<`${Size}`>, CanonicalDigits<`${Index}`>> extends true
+  ? IsPlainNumberLiteral<Index> extends true
+    ? UnsignedIntegerLess<CanonicalDigits<`${Size}`>, CanonicalDigits<`${Index}`>> extends true
       ? true
       : false
+    : false
   : never;
 
 type BoundaryOutOfRange<Size extends number, Index extends number> =
@@ -83,12 +85,16 @@ type BoundaryOutOfRange<Size extends number, Index extends number> =
           : false
         : false;
 
-type CompareReversed<Start extends number, End extends number> = End extends number
-  ? Start extends number
-    ? UnsignedIntegerLess<CanonicalDigits<`${End}`>, CanonicalDigits<`${Start}`>> extends true
-      ? true
-      : false
-    : never
+type CompareReversed<Start extends number, End extends number> = Start extends number
+  ? IsPlainNumberLiteral<Start> extends true
+    ? End extends number
+      ? IsPlainNumberLiteral<End> extends true
+        ? UnsignedIntegerLess<CanonicalDigits<`${End}`>, CanonicalDigits<`${Start}`>> extends true
+          ? true
+          : false
+        : false
+      : never
+    : false
   : never;
 
 type ReversedRange<Start extends number, End extends number> =

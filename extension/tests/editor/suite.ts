@@ -96,6 +96,26 @@ export const run = async (): Promise<void> => {
   assert.match(stackHover, /Stack, last in is first out:/u, "stack drawing in hover");
   assert.match(stackHover, /│ "three" │ ← top/u, "stack top in hover");
 
+  const drawings: readonly (readonly [string, RegExp, string])[] = [
+    ["queue", /Queue:/u, "queue drawing in hover"],
+    ["heap", /Heap, smallest first:/u, "heap drawing in hover"],
+    ["graph", /Graph:/u, "graph drawing in hover"],
+    ["multiplied", /Matrix 2 × 2:/u, "matrix drawing in hover"],
+    ["list", /List:/u, "list drawing in hover"],
+    ["orderedSet", /OrderedSet, smallest first:/u, "ordered set drawing in hover"],
+    ["typedMap", /TypedMap:/u, "typed map drawing in hover"],
+    ["trie", /Trie \(· marks the end of a word\):/u, "trie drawing in hover"],
+    ["bits", /Bits:/u, "bits drawing in hover"],
+    ["mutableStack", /MutableStack, holds number:/u, "mutable stack drawing in hover"],
+    ["mutableQueue", /MutableQueue, holds number:/u, "mutable queue drawing in hover"],
+  ];
+
+  for (const [name, pattern, message] of drawings) {
+    const hover = await hoverAt(uri, positionOf(source, name));
+
+    assert.match(hover, pattern, message);
+  }
+
   const plainHover = await hoverAt(uri, positionOf(source, "plain"));
 
   assert.equal(plainHover.includes("```text"), false, "no drawing on a plain number");

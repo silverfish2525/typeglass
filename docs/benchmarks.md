@@ -1,6 +1,6 @@
 # Benchmarks
 
-Nanoseconds per item, lower is better. Measured on 2026-12-30 with Node 26.15.1 on an Apple laptop. The dictionary and the threads were measured again for version 0.4.0. Differences below about 20% are noise.
+Nanoseconds per item, lower is better. Measured on 2026-12-30 with Node 26.15.1 on an Apple laptop. The dictionary, the threads and the updates of a map were measured again for version 0.4.0. Differences below about 20% are noise.
 
 Every library runs in its own process, and all of them must return the same result for a case. Run them yourself with `vp run build`, then `npm install --ignore-scripts` and `node run.mjs [items]` in `benchmarks`.
 
@@ -21,7 +21,7 @@ Every library runs in its own process, and all of them must return the same resu
 | Immutable list: change items | **96** | immutable 103 |
 | Immutable dictionary: add all | **124** | immutable 163 |
 | Immutable dictionary: read | **24** | immutable 33 |
-| Immutable map of 1,000 fields: update | **67** | immutable 99 |
+| Immutable map of 1,000 fields: update | **68** | immutable 103 |
 | Immutable map of 1,000 fields: read | 29 | immutable **21** |
 
 ## 1,000 items
@@ -41,7 +41,7 @@ Every library runs in its own process, and all of them must return the same resu
 | Immutable list: change items | **42** | immutable 51 |
 | Immutable dictionary: add all | **66** | immutable 68 |
 | Immutable dictionary: read | **10** | immutable 18 |
-| Immutable map of 1,000 fields: update | 64 | immutable **34** |
+| Immutable map of 1,000 fields: update | **65** | immutable 95 |
 | Immutable map of 1,000 fields: read | 33 | immutable **21** |
 
 js-sdsl counts positions in its sorted map only when asked. The other libraries that offer positions always count them, so it does here too.
@@ -81,5 +81,5 @@ Copying the data and building the results stays on the calling thread, so 8 thre
 ## Where typeglass loses
 
 - **Deque:** denque is about 1.3 times as fast when a large deque is filled and then emptied. With a steady flow they are level.
-- **`TypedMap` with 1,000 fields:** immutable is up to twice as fast for a short run of updates, and about 1.5 times as fast for reads. `Dictionary` does not have this problem, but has no type for each field.
+- **`TypedMap` with 1,000 fields:** immutable is about 1.5 times as fast for reads. `Dictionary` does not have this problem, but has no type for each field.
 - **Heap with 1,000 items:** js-sdsl is about 1.2 times as fast.

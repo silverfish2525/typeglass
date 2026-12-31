@@ -21,6 +21,19 @@ const brandedNumber = (value: number): number & { readonly brand?: "id" } => val
 const accept = <T>(value: T): T => value;
 const numberInput = (value: number): number => value;
 
+type BrandNumber = number & { readonly index: unique symbol };
+
+const isBrandNumber = (value: number): value is BrandNumber =>
+  Number.isInteger(value) && value >= 0 && value <= 4_294_967_295;
+
+const checkedBrandNumber = (value: number): BrandNumber => {
+  if (!isBrandNumber(value)) {
+    throw new RangeError("Invalid value");
+  }
+
+  return value;
+};
+
 type BrandedNumber = ReturnType<typeof brandedNumber>;
 
 type AnyNumber = ReturnType<typeof untyped>;
@@ -673,5 +686,17 @@ describe("bits against a Set model", () => {
       expect(step.bits.count).toBe(step.model.size);
       expect(step.bits.toArray()).toStrictEqual([...step.model].toSorted((a, b) => a - b));
     }
+  });
+
+  it("accepts validated branded values and keeps unions with invalid literals errors", () => {
+    const bits = Bits.from(checkedBrandNumber(13));
+    const brand = checkedBrandNumber(1);
+
+    expectTypeOf(bits).toEqualTypeOf<Bits>();
+    expectTypeOf(bits.value).toEqualTypeOf<number>();
+
+    expect(bits.value).toBe(13);
+
+    expectTypeOf(Bits.from(brand)).toEqualTypeOf<Bits>();
   });
 });

@@ -2,6 +2,7 @@ import { describe, expect, expectTypeOf, it } from "vite-plus/test";
 
 import { Graph } from "../src";
 import {
+  allDistances,
   distancesFrom,
   findCycle,
   shortestPath,
@@ -864,6 +865,39 @@ describe("graph algorithms", () => {
     expect(components[count - 1]).toStrictEqual([last]);
   });
 
+  it("reads adjacency array positions instead of their iterators", () => {
+    const edges: readonly ["b"] = ["b"];
+    Object.assign(edges, {
+      [Symbol.iterator]() {
+        return [].values();
+      },
+    });
+    const graph = Graph.from({ a: edges, b: [] });
+
+    expect([
+      graph.hasEdge("a", "b"),
+      graph.canReach("a", "b"),
+      graph.neighbors("a"),
+      topologicalSort(graph),
+      findCycle(graph),
+      shortestPath(graph, "a", "b"),
+      [...distancesFrom(graph, "a")],
+      allDistances(graph).distance("a", "b"),
+    ]).toStrictEqual([
+      true,
+      true,
+      ["b"],
+      ["a", "b"],
+      undefined,
+      { path: ["a", "b"], distance: 1 },
+      [
+        ["a", 0],
+        ["b", 1],
+      ],
+      1,
+    ]);
+  });
+
   it("handles a 200,000-vertex cycle without recursion", () => {
     const count = 200_000;
     const graph = Graph.from(cycleAdjacency(count));
@@ -1353,7 +1387,49 @@ describe("union graph algorithms", () => {
     expect(distancesFrom(closedFirst, "a").get("b")).toBe(1);
     expect(stronglyConnectedComponents(closedFirst)).toStrictEqual([["a"], ["b"]]);
   });
+
+  it("widens algorithm answers for an empty graph but rejects unknown literals", () => {
+    const empty = Graph.from({});
+    const table = allDistances(empty);
+
+    expectTypeOf(topologicalSort(empty)).toEqualTypeOf<readonly string[] | undefined>();
+    expectTypeOf(findCycle(empty)).toEqualTypeOf<readonly [string, ...string[]] | undefined>();
+    expectTypeOf(shortestPath(empty, textValue("a"), textValue("b"))).toEqualTypeOf<
+      | {
+          readonly path: readonly [string, ...string[]];
+          readonly distance: number;
+        }
+      | undefined
+    >();
+    expectTypeOf(distancesFrom(empty, textValue("a"))).toEqualTypeOf<ReadonlyMap<string, number>>();
+    expectTypeOf(stronglyConnectedComponents(empty)).toEqualTypeOf<
+      readonly (readonly [string, ...string[]])[]
+    >();
+    expectTypeOf(table.vertices).toEqualTypeOf<readonly string[]>();
+    expectTypeOf(table.distance(textValue("a"), textValue("b"))).toEqualTypeOf<
+      number | undefined
+    >();
+    expectTypeOf(table.distancesFrom(textValue("a"))).toEqualTypeOf<ReadonlyMap<string, number>>();
+
+    expect(topologicalSort(empty)).toStrictEqual([]);
+    expect(findCycle(empty)).toBeUndefined();
+    expect(shortestPath(empty, textValue("a"), textValue("b"))).toBeUndefined();
+    expect([...distancesFrom(empty, textValue("a"))]).toStrictEqual([]);
+    expect(stronglyConnectedComponents(empty)).toStrictEqual([]);
+    expect(table.vertices).toStrictEqual([]);
+    expect(table.distance(textValue("a"), textValue("b"))).toBeUndefined();
+    expect([...table.distancesFrom(textValue("a"))]).toStrictEqual([]);
+  });
 });
+
+export const rejectedEmptyGraph = (): void => {
+  const empty = Graph.from({});
+
+  // @ts-expect-error -- an empty graph has no known source literal
+  shortestPath(empty, "a", textValue("b"));
+  // @ts-expect-error -- an empty graph has no known vertex literal
+  empty.neighbors("missing");
+};
 
 /** Results stay usable while the graph type is still a parameter. */
 export const usableInGenericCode = <S extends AnyGraph>(

@@ -136,7 +136,12 @@ export function findPath<State>(
       throw new RangeError("Missing state distance");
     }
 
-    for (const [next, cost] of options.neighbors(current)) {
+    for (const edge of options.neighbors(current)) {
+      // oxlint-disable-next-line eslint/prefer-destructuring -- Reading positions must not run an edge's iterator.
+      const next = edge[0];
+      // oxlint-disable-next-line eslint/prefer-destructuring -- Reading positions must not run an edge's iterator.
+      const cost = edge[1];
+
       if (!(cost >= 0)) {
         throw new RangeError("Edge cost must be a non-negative number");
       }

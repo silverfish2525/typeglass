@@ -1,4 +1,4 @@
-import type { CanonicalDigits, UnsignedIntegerLess } from "../types/integer";
+import type { CanonicalDigits, IsPlainNumberLiteral, UnsignedIntegerLess } from "../types/integer";
 import type { Checked, IsUnion, IsUntyped } from "../types/literal";
 
 interface BloomOptions {
@@ -13,15 +13,17 @@ type BadCapacity<N extends number> =
       ? false
       : true extends IsUnion<N>
         ? false
-        : `${N}` extends `-${string}` | `${string}.${string}` | `${string}e${string}`
-          ? true
-          : [CanonicalDigits<`${N}`>] extends [never]
+        : IsPlainNumberLiteral<N> extends true
+          ? `${N}` extends `-${string}` | `${string}.${string}` | `${string}e${string}`
             ? true
-            : true extends UnsignedIntegerLess<`${N}`, "1">
+            : [CanonicalDigits<`${N}`>] extends [never]
               ? true
-              : true extends UnsignedIntegerLess<"9007199254740991", `${N}`>
+              : true extends UnsignedIntegerLess<`${N}`, "1">
                 ? true
-                : false;
+                : true extends UnsignedIntegerLess<"9007199254740991", `${N}`>
+                  ? true
+                  : false
+          : false;
 
 type BadErrorRate<R extends number> =
   IsUntyped<R> extends true
@@ -30,11 +32,13 @@ type BadErrorRate<R extends number> =
       ? false
       : true extends IsUnion<R>
         ? false
-        : `${R}` extends `-${string}` | "0"
-          ? true
-          : `${R}` extends `0.${string}` | `${string}e-${string}`
-            ? false
-            : true;
+        : IsPlainNumberLiteral<R> extends true
+          ? `${R}` extends `-${string}` | "0"
+            ? true
+            : `${R}` extends `0.${string}` | `${string}e-${string}`
+              ? false
+              : true
+          : false;
 
 type CapacityProblem<Options extends BloomOptions> =
   IsUntyped<Options> extends true

@@ -59,36 +59,6 @@ type ClassKind =
   | "MutableStack"
   | "MutableQueue";
 
-interface ClassInfo {
-  readonly kind: ClassKind;
-  readonly files: readonly string[];
-}
-
-const persistentClass = (kind: ClassKind, file: string): ClassInfo => ({
-  kind,
-  files: [`src/persistent/${file}.ts`, `dist/${file}.d.ts`],
-});
-
-const mutableClass = (kind: ClassKind, source: string, packageName: string): ClassInfo => ({
-  kind,
-  files: [`src/mutable/${source}.ts`, `dist/${packageName}.d.ts`],
-});
-
-const classInfoByName = new Map<string, ClassInfo>([
-  ["Stack", persistentClass("Stack", "stack")],
-  ["Queue", persistentClass("Queue", "queue")],
-  ["Heap", persistentClass("Heap", "heap")],
-  ["Graph", persistentClass("Graph", "graph")],
-  ["Matrix", persistentClass("Matrix", "matrix")],
-  ["List", persistentClass("List", "list")],
-  ["OrderedSet", persistentClass("OrderedSet", "ordered-set")],
-  ["TypedMap", persistentClass("TypedMap", "typed-map")],
-  ["Trie", persistentClass("Trie", "trie")],
-  ["Bits", persistentClass("Bits", "bits")],
-  ["MutableStack", mutableClass("MutableStack", "stack", "mutable-stack")],
-  ["MutableQueue", mutableClass("MutableQueue", "queue", "mutable-queue")],
-]);
-
 const orderByDirection = new Map<string, HeapOrder>([
   ["ascending", "smallest"],
   ["descending", "largest"],
@@ -99,6 +69,27 @@ const literalString = (type: Type): string | undefined =>
 
 const literalNumber = (type: Type): number | undefined =>
   type.isNumberLiteralType() ? type.value : undefined;
+
+const isNeverType = (type: Type | undefined): boolean =>
+  type !== undefined && type.isIntrinsicType() && type.intrinsicName === "never";
+
+const isClosedKeySet = async (keysType: Type | undefined): Promise<boolean> => {
+  if (keysType === undefined || isNeverType(keysType)) {
+    return true;
+  }
+
+  if (keysType.isStringLiteralType()) {
+    return true;
+  }
+
+  if (keysType.isUnionType()) {
+    const parts = await keysType.getTypes();
+
+    return parts.every((part) => part.isStringLiteralType());
+  }
+
+  return false;
+};
 
 interface ContentsValue {
   readonly name: string;
@@ -142,7 +133,12 @@ const formatModelValue = (model: StructureModel): string | null => {
 
     const entries = model.entries.map((entry) => `${entry.name}: ${entry.value}`);
 
-    return `TypedMap { ${withMore(entries, model.more).join(", ")} }`;
+    const parts =
+      model.maybeMore === true
+        ? [...withMore(entries, model.more), "… maybe more"]
+        : withMore(entries, model.more);
+
+    return `TypedMap { ${parts.join(", ")} }`;
   }
 
   if (model.kind === "matrix") {
@@ -191,58 +187,30 @@ const packageNameFor = (fileName: string): string | null => {
     return cached;
   }
 
-  const manifestPath = Path.join(directory, "package.json");
+  let current = directory;
   let name: string | null = null;
 
-  // oxlint-disable-next-line node/no-sync -- Class identity needs the nearest package name synchronously.
-  if (existsSync(manifestPath)) {
-    name = readPackageName(manifestPath);
-  } else {
-    const parent = Path.dirname(directory);
+  for (;;) {
+    const manifestPath = Path.join(current, "package.json");
 
-    if (parent !== directory) {
-      name = packageNameFor(parent);
+    // oxlint-disable-next-line node/no-sync -- Class identity needs the nearest package name synchronously.
+    if (existsSync(manifestPath)) {
+      name = readPackageName(manifestPath);
+      break;
     }
+
+    const parent = Path.dirname(current);
+
+    if (parent === current) {
+      break;
+    }
+
+    current = parent;
   }
 
   packageNames.set(directory, name);
 
   return name;
-};
-
-const typeglassClassInfo = async (type: Type): Promise<ClassInfo | undefined> => {
-  if (type.isUnionType()) {
-    return undefined;
-  }
-
-  const symbol = await type.getSymbol();
-
-  if (symbol === undefined) {
-    return undefined;
-  }
-
-  const info = classInfoByName.get(symbol.name);
-
-  if (info === undefined) {
-    return undefined;
-  }
-
-  for (const declaration of symbol.declarations) {
-    const node = await declaration.resolve();
-
-    if (node !== undefined && isClassDeclaration(node)) {
-      const fileName = node.getSourceFile().fileName.replaceAll("\\", "/");
-
-      if (
-        packageNameFor(fileName) === "typeglass" &&
-        info.files.some((file) => fileName.toLowerCase().endsWith(`/${file}`))
-      ) {
-        return info;
-      }
-    }
-  }
-
-  return undefined;
 };
 
 const arrayElementType = async (type: Type, checker: Checker): Promise<Type | undefined> => {
@@ -382,9 +350,7 @@ const parseHeap = async (
 
   const contents = await parseSequence(valuesType, checker, false, context);
 
-  return "items" in contents && contents.items.length > 0
-    ? { kind: "heap", order, contents }
-    : null;
+  return "items" in contents ? { kind: "heap", order, contents } : null;
 };
 
 interface GraphTargets {
@@ -427,12 +393,22 @@ const parseGraph = async (
 
   context.signal.throwIfAborted();
   const properties = await adjacencyType.getProperties();
+  const openKeys = !(await isClosedKeySet(keysType));
 
   if (properties.length === 0) {
-    return {
-      kind: "graph",
-      itemType: keysType === undefined ? "vertex" : await checker.typeToString(keysType),
-    };
+    if (isNeverType(keysType)) {
+      return { kind: "graph", vertices: [], more: 0 };
+    }
+
+    let itemType = "vertex";
+
+    if (openKeys) {
+      itemType = "unknown";
+    } else if (keysType !== undefined) {
+      itemType = await checker.typeToString(keysType);
+    }
+
+    return { kind: "graph", itemType };
   }
 
   const shown = properties.slice(0, itemLimit);
@@ -447,7 +423,11 @@ const parseGraph = async (
     vertices.push(moreTargets > 0 ? { ...vertex, moreTargets } : vertex);
   }
 
-  return { kind: "graph", vertices, more: properties.length - shown.length };
+  const more = properties.length - shown.length;
+
+  return openKeys
+    ? { kind: "graph", vertices, more, maybeMore: true }
+    : { kind: "graph", vertices, more };
 };
 
 const parseList = async (
@@ -496,7 +476,7 @@ const parseTypedMap = async (
   checker: Checker,
   context: ReadContext
 ): Promise<StructureModel | null> => {
-  const [fieldsType] = argumentsList;
+  const [fieldsType, keysType] = argumentsList;
 
   if (fieldsType === undefined || fieldsType.isUnionType()) {
     return null;
@@ -504,6 +484,7 @@ const parseTypedMap = async (
 
   context.signal.throwIfAborted();
   const properties = await fieldsType.getProperties();
+  const openKeys = !(await isClosedKeySet(keysType));
 
   if (properties.length === 0) {
     const stringIndex = await fieldsType.getStringIndexType();
@@ -526,7 +507,9 @@ const parseTypedMap = async (
       };
     }
 
-    return { kind: "typed-map", entries: [], more: 0 };
+    return isNeverType(keysType)
+      ? { kind: "typed-map", entries: [], more: 0 }
+      : { kind: "typed-map", keyType: "unknown", itemType: "unknown" };
   }
 
   const shown = properties.slice(0, itemLimit);
@@ -541,7 +524,11 @@ const parseTypedMap = async (
     });
   }
 
-  return { kind: "typed-map", entries, more: properties.length - shown.length };
+  const more = properties.length - shown.length;
+
+  return openKeys
+    ? { kind: "typed-map", entries, more, maybeMore: true }
+    : { kind: "typed-map", entries, more };
 };
 
 const stringLiteralValues = async (type: Type, context: ReadContext): Promise<string[]> => {
@@ -1001,21 +988,49 @@ const parserByKind: Readonly<Record<ClassKind, Parser>> = {
     parseMutable("queue", "MutableQueue", argumentsList, checker),
 };
 
+const isClassKind = (name: string): name is ClassKind => Object.hasOwn(parserByKind, name);
+
+const typeglassClassKind = async (type: Type): Promise<ClassKind | undefined> => {
+  if (type.isUnionType()) {
+    return undefined;
+  }
+
+  const symbol = await type.getSymbol();
+
+  if (symbol === undefined || !isClassKind(symbol.name)) {
+    return undefined;
+  }
+
+  for (const declaration of symbol.declarations) {
+    const node = await declaration.resolve();
+
+    if (node !== undefined && isClassDeclaration(node)) {
+      const fileName = node.getSourceFile().fileName.replaceAll("\\", "/");
+
+      if (packageNameFor(fileName) === "typeglass") {
+        return symbol.name;
+      }
+    }
+  }
+
+  return undefined;
+};
+
 const readModelFromType = async (
   type: Type,
   checker: Checker,
   context: ReadContext
 ): Promise<StructureModel | null> => {
   context.signal.throwIfAborted();
-  const info = await typeglassClassInfo(type);
+  const kind = await typeglassClassKind(type);
 
-  if (info === undefined || !type.isTypeReference()) {
+  if (kind === undefined || !type.isTypeReference()) {
     return null;
   }
 
   const argumentsList = await checker.getTypeArguments(type);
 
-  return await parserByKind[info.kind](argumentsList, checker, context);
+  return await parserByKind[kind](argumentsList, checker, context);
 };
 
 export const readModel = async (

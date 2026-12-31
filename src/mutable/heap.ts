@@ -8,7 +8,8 @@ import type { Writes } from "../types/literal";
  *
  * The comparator receives two items and returns a negative number when the left item should
  * come out first, zero when they are equivalent, and a positive number otherwise. The smallest
- * item under that order sits at the root, making `peek` O(1) and `push`/`pop` O(log n).
+ * item under that order sits at the root, making `peek` O(1) and `push`/`pop` O(log n). A given
+ * function must not change the collection while it runs.
  */
 export class MutableHeap<in out T> implements Iterable<T> {
   /** Phantom write evidence, never set at runtime. */

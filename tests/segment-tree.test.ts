@@ -19,6 +19,19 @@ const sameMatrix = (left: Matrix2, right: Matrix2): boolean =>
 
 const asNumber = (value: number): number => value;
 
+type BrandIndex = number & { readonly index: unique symbol };
+
+const isBrandIndex = (value: number): value is BrandIndex =>
+  Number.isInteger(value) && value >= 0 && value <= 3;
+
+const checkedBrandIndex = (value: number): BrandIndex => {
+  if (!isBrandIndex(value)) {
+    throw new RangeError("Invalid index");
+  }
+
+  return value;
+};
+
 const wordAccept = (value: string): boolean => value < "d";
 
 const combineOptional = (
@@ -375,5 +388,26 @@ describe("segment tree", () => {
     expect(() => empty.get(zero)).toThrow(RangeError);
     expect(() => empty.set(zero, 1)).toThrow(RangeError);
     expect(empty.findEnd(0, () => true)).toBe(0);
+  });
+
+  it("accepts validated branded bounds", () => {
+    const tree = SegmentTree.from([1, 2, 3], (left, right) => left + right, 0);
+    const index = checkedBrandIndex(1);
+    const start = checkedBrandIndex(0);
+    const end = checkedBrandIndex(2);
+
+    expectTypeOf(tree.get(index)).toEqualTypeOf<number>();
+    expectTypeOf(tree.query(start)).toEqualTypeOf<number>();
+    expectTypeOf(tree.query(start, end)).toEqualTypeOf<number>();
+    expectTypeOf(tree.findEnd(start, () => true)).toEqualTypeOf<number>();
+
+    expect(tree.get(index)).toBe(2);
+    expect(tree.query(start, end)).toBe(3);
+    expect(tree.findEnd(start, () => true)).toBe(3);
+
+    expectTypeOf(tree.set(index, 4)).toEqualTypeOf<typeof tree>();
+
+    expect(tree.set(index, 4).get(index)).toBe(4);
+    expect(tree.query(start, end)).toBe(5);
   });
 });

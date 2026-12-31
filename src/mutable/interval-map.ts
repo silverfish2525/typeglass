@@ -21,7 +21,8 @@ interface Fragment<K, V> {
  * always form the shortest representation: touching ranges with values equal by `Object.is` are
  * joined. `get`, `has`, and `entryAt` run in O(log n) time. `set` and `delete` touch `k` stored
  * ranges and run in O((k + 1) log n) time. Iteration is lazy and follows ascending range order.
- * Mutating the map during iteration gives unspecified results.
+ * Mutating the map during iteration gives unspecified results. A given function must not change
+ * the collection while it runs.
  *
  * @typeParam K - Key type. Invariant because keys are both accepted and yielded.
  * @typeParam V - Value type. Invariant because values are both accepted and yielded.
@@ -47,8 +48,8 @@ export class MutableIntervalMap<in out K, in out V> implements Iterable<readonly
     this.#ranges = new MutableOrderedMap<K, IntervalValue<K, V>>(compare);
 
     if (entries !== undefined) {
-      for (const [start, end, value] of entries) {
-        this.set(start, end, value);
+      for (const entry of entries) {
+        this.set(entry[0], entry[1], entry[2]);
       }
     }
   }

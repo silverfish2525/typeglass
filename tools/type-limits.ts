@@ -53,7 +53,8 @@ const templateChain = Array.from({ length: 200 }, (_, i) => `.set("id1", ${i + 1
 const numericChain = Array.from({ length: 200 }, (_, i) => `.set("1", ${i + 1})`).join("");
 
 const source = `
-import { Graph, Heap, Matrix, OrderedSet, Stack, TypedMap } from "../../dist/index.js";
+import { BitSet, Bits, FenwickTree, Graph, Heap, LazySegmentTree, Matrix, OrderedSet, SegmentTree, SparseTable, Stack, TypedMap } from "../../dist/index.js";
+import { BloomFilter } from "../../dist/bloom-filter.js";
 import { recordCodec } from "../../dist/record-codec.js";
 import type { RecordOf } from "../../dist/record-codec.js";
 type Same<A,B> = [A] extends [B] ? [B] extends [A] ? true : false : false;
@@ -124,6 +125,52 @@ const openDistinctFinal = openDistinctResult.get("k49");
 const templateFinal = templateMapResult.get("id1");
 const numericFinal = numericMapResult.get("1");
 
+type Index = number & { readonly index: unique symbol };
+const isIndex = (value: number): value is Index =>
+  Number.isSafeInteger(value) && value >= 0;
+const indexed = (value: number): Index => {
+  if (!isIndex(value)) throw new RangeError("Invalid index");
+  return value;
+};
+const indexZero = indexed(0);
+const indexOne = indexed(1);
+const indexTwo = indexed(2);
+const indexSize = indexed(3);
+const sparse = SparseTable.from([4, 5, 6], Math.min);
+const sparseBrandIndex = sparse.at(indexOne);
+const sparseBrandStart = sparse.query(indexZero);
+const sparseBrandRange = sparse.query(indexZero, indexTwo);
+const segment = SegmentTree.from([1, 2, 3], (left: number, right: number) => left + right, 0);
+const segmentBrandIndex = segment.get(indexOne);
+const segmentBrandSet = segment.set(indexOne, 4).get(indexOne);
+const segmentBrandQuery = segment.query(indexZero, indexTwo);
+const segmentBrandFind = segment.findEnd(indexZero, (value) => value < 100);
+const lazy = LazySegmentTree.from([1, 2, 3], {
+  combine: (left: number, right: number) => left + right,
+  identity: 0,
+  apply: (update: number, value: number) => update + value,
+  compose: (newer: number, older: number) => newer + older
+});
+const lazyBrandIndex = lazy.get(indexOne);
+const lazyBrandSet = lazy.set(indexOne, 4).get(indexOne);
+const lazyBrandQuery = lazy.query(indexZero, indexTwo);
+const lazyBrandUpdate = lazy.update(indexZero, indexTwo, 1).get(indexOne);
+const fenwick = FenwickTree.zeros(3);
+const fenwickBrandIndex = fenwick.get(indexOne);
+const fenwickBrandSet = fenwick.set(indexOne, 4).get(indexOne);
+const fenwickBrandAdd = fenwick.add(indexOne, 2).get(indexOne);
+const fenwickBrandSum = fenwick.sum(indexZero, indexTwo);
+const fenwickBrandPrefix = fenwick.prefix(indexTwo);
+const bitSet = BitSet.empty(3);
+const bitSetBrandHas = bitSet.has(indexOne);
+const bitSetBrandAdd = bitSet.add(indexOne).count;
+const bitSetBrandNext = bitSet.next(indexTwo);
+const brandedMatrix = Matrix.zeros(indexSize, indexSize).tryGet(indexOne, indexZero);
+const brandedFenwickSize = FenwickTree.zeros(indexSize).get(indexOne);
+const brandedBitSetSize = BitSet.empty(indexSize).has(indexOne);
+const brandedBits = Bits.from(indexed(13)).value;
+const brandedBloom = new BloomFilter({ capacity: indexed(100), errorRate: 0.01 }).bitCount;
+
 type Limits = [
  Assert<Same<typeof reachable,true>>,
  Assert<Same<typeof unreachable,false>>,
@@ -157,7 +204,31 @@ type Limits = [
  Assert<Same<typeof openBaseValue,number | undefined>>,
  Assert<Same<typeof openDistinctFinal,49>>,
  Assert<Same<typeof templateFinal,200>>,
- Assert<Same<typeof numericFinal,200>>
+ Assert<Same<typeof numericFinal,200>>,
+ Assert<Same<typeof sparseBrandIndex,number>>,
+ Assert<Same<typeof sparseBrandStart,number | undefined>>,
+ Assert<Same<typeof sparseBrandRange,number | undefined>>,
+ Assert<Same<typeof segmentBrandIndex,number>>,
+ Assert<Same<typeof segmentBrandSet,number>>,
+ Assert<Same<typeof segmentBrandQuery,number>>,
+ Assert<Same<typeof segmentBrandFind,number>>,
+ Assert<Same<typeof lazyBrandIndex,number>>,
+ Assert<Same<typeof lazyBrandSet,number>>,
+ Assert<Same<typeof lazyBrandQuery,number>>,
+ Assert<Same<typeof lazyBrandUpdate,number>>,
+ Assert<Same<typeof fenwickBrandIndex,number>>,
+ Assert<Same<typeof fenwickBrandSet,number>>,
+ Assert<Same<typeof fenwickBrandAdd,number>>,
+ Assert<Same<typeof fenwickBrandSum,number>>,
+ Assert<Same<typeof fenwickBrandPrefix,number>>,
+ Assert<Same<typeof bitSetBrandHas,boolean>>,
+ Assert<Same<typeof bitSetBrandAdd,number>>,
+ Assert<Same<typeof bitSetBrandNext,number | undefined>>,
+ Assert<Same<typeof brandedMatrix,0 | undefined>>,
+ Assert<Same<typeof brandedFenwickSize,number>>,
+ Assert<Same<typeof brandedBitSetSize,boolean>>,
+ Assert<Same<typeof brandedBits,number>>,
+ Assert<Same<typeof brandedBloom,number>>
 ];
 declare const checks: Limits;
 void checks;

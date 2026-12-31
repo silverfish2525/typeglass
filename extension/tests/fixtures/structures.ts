@@ -34,6 +34,18 @@ export const cycleGraph = Graph.from({ home: ["shop"], shop: ["pay"], pay: ["hom
 
 export const oneVertexGraph = Graph.from({ pay: [] });
 
+export const emptyGraph = Graph.from({});
+
+export declare const closedEmptyGraph: Graph<Readonly<Record<string, never>>, never>;
+
+const openGraphFields = { home: ["shop"] as const, shop: [] as const };
+
+export const openGraph = Graph.from(openGraphFields);
+
+const emptyAdjacency: Record<string, never> = {};
+
+export const emptyObjectGraph = Graph.from(emptyAdjacency);
+
 const destinations: "b"[] = ["b"];
 
 export const dynamicGraph = Graph.from({ a: destinations, b: [] });
@@ -177,6 +189,22 @@ const record: Record<string, number> = { n: 42 };
 
 export const recordMap = TypedMap.of(record);
 
+export declare const closedEmptyMap: TypedMap<object, never>;
+
+const openFields = { name: "Ada" };
+
+export const openMap = TypedMap.of(openFields);
+
+const objectFields: object = { name: "Ada" };
+
+export const objectMap = TypedMap.of(objectFields);
+
+const emptyFields: object = {};
+
+export const emptyObjectMap = TypedMap.of(emptyFields);
+
+export const emptyLiteralMap = TypedMap.of({});
+
 export const trie = Trie.of("car", "cart", "cat", "dog");
 
 export const triePossible = Trie.of(unionWord, "dog");
@@ -205,6 +233,8 @@ export const oneSidedMatrix = Matrix.of([
 ]).multiply(Matrix.from(rows));
 
 export const dynamicHeap = Heap.from(numbers, compareNumbers);
+
+export const emptyHeap = Heap.empty(compareNumbers);
 
 export const bigintStack = Stack.of(1n, 2n, 3n);
 

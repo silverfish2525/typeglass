@@ -14,6 +14,7 @@ What typeglass does not do well, or does not do at all.
 - With number keys, a name such as `"01"` can slip in: TypeScript accepts `{ "01": "text" }` as a `Record<number, number>`. Reading `map.get("01")` gives `unknown`, but a name of the type `` `${number}` `` still gets the declared type.
 - `const [first] = stack` gives the union of all items. TypeScript keeps positions only for real arrays; use `at` or `toArray`.
 - TypeScript cannot force you to use a result. `stack.push(1)` on a persistent stack compiles, and does nothing if you ignore what it returns. The [lint rule](guide.md#ignored-results) finds that when the same file creates the collection.
+- Type arguments you write by hand are trusted: `map.get<typeof map, "a">("b")` compiles, and gives the type of `a`. Leave them out, and the types are right.
 - Assertions, `any` and wrong declarations in your own code still get around every check.
 
 ## Speed and memory
@@ -30,6 +31,7 @@ What typeglass does not do well, or does not do at all.
 - **Threads:** only the four jobs of [`typeglass/parallel`](guide.md#heavy-work-on-several-threads) use several threads, and only large inputs gain. Data is copied to the threads; nothing is shared, and there are no lock-free structures. If your tsconfig sets `lib`, add `"ESNext.Disposable"` or `"ESNext"` to it for `typeglass/parallel`.
 - **Numbers:** `shortestDistances` finds a negative cycle only while adding a weight still changes the distance. At 1e18, subtracting 1 changes nothing.
 - **Undo:** when your own function throws in the middle, `MutableHeap` and `IndexedHeap` stay as they were. `MutableIntervalMap.set` and `delete`, and `deleteAll` of a multimap or multiset, keep the steps already done. A `LazySegmentTree` has no reliable content after that; build a new one.
+- **Functions you pass in** must not change the collection that is calling them. Nothing checks this.
 - **Checks on threads:** a reply with a wrong size, job or version is an error. Wrong numbers of the right shape cannot be detected.
 
 ## Project

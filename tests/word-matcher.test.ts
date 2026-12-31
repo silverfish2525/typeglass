@@ -12,6 +12,9 @@ type BrandedString = string & { readonly brand?: "id" };
 const brandString = (value: string): BrandedString => value;
 
 const textValue = (value: string): string => value;
+const numberText = (value: `${number}`): `${number}` => value;
+const bigintText = (value: `${bigint}`): `${bigint}` => value;
+const booleanText = (value: `${boolean}`): `${boolean}` => value;
 
 const naiveMatches = (
   text: string,
@@ -379,6 +382,25 @@ describe("wordMatcher types", () => {
     expect(matcher.has(dynamicText)).toBe(true);
     expect(matcher.has(brandString("he"))).toBe(true);
     expect(matcher.has(loose)).toBe(true);
+  });
+
+  it("keeps open numeric, bigint and boolean texts as booleans", () => {
+    const matcher = WordMatcher.of("-1", "a", "true");
+
+    expectTypeOf(matcher.has(numberText("-1"))).toEqualTypeOf<boolean>();
+    expectTypeOf(matcher.has(bigintText("-1"))).toEqualTypeOf<boolean>();
+    expectTypeOf(matcher.has(booleanText("true"))).toEqualTypeOf<boolean>();
+    expectTypeOf(WordMatcher.of("1").has("-1")).toEqualTypeOf<true>();
+    expectTypeOf(WordMatcher.of("-1").has("-1a")).toEqualTypeOf<true>();
+    expectTypeOf(WordMatcher.of("a").has(numberText("-1"))).toEqualTypeOf<boolean>();
+
+    expect([
+      matcher.has(numberText("-1")),
+      matcher.has(bigintText("-1")),
+      matcher.has(booleanText("true")),
+      WordMatcher.of("1").has("-1"),
+      WordMatcher.of("-1").has("-1a"),
+    ]).toStrictEqual([true, true, true, true, true]);
   });
 
   it("rejects empty literal words at compile time", () => {

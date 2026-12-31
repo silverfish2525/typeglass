@@ -21,6 +21,7 @@ export default defineConfig({
       "tests/package.test.ts",
       "tests/parallel-node.test.ts",
       "tests/record-codec-worker.test.ts",
+      "tests/tools.test.ts",
     ],
     include: ["tests/**/*.test.ts"],
     testTimeout: 15_000,

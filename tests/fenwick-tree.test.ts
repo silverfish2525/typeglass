@@ -20,6 +20,19 @@ const randomInt = (random: () => number, bound: number): number => Math.floor(ra
 
 const numberValue = (value: number): number => value;
 
+type BrandIndex = number & { readonly index: unique symbol };
+
+const isBrandIndex = (value: number): value is BrandIndex =>
+  Number.isInteger(value) && value >= 0 && value <= 3;
+
+const checkedBrandIndex = (value: number): BrandIndex => {
+  if (!isBrandIndex(value)) {
+    throw new RangeError("Invalid index");
+  }
+
+  return value;
+};
+
 const addModel = (values: number[], index: number, delta: number): void => {
   values[index] = (values[index] ?? 0) + delta;
 };
@@ -495,5 +508,29 @@ describe("fenwick tree", () => {
 
   it("rejects sizes beyond 32-bit indexing", () => {
     expect(() => FenwickTree.zeros(2_147_483_648)).toThrow(RangeError);
+  });
+
+  it("accepts validated branded sizes and bounds", () => {
+    const tree = FenwickTree.zeros(3);
+    const index = checkedBrandIndex(1);
+    const start = checkedBrandIndex(0);
+    const end = checkedBrandIndex(2);
+
+    expectTypeOf(tree.get(index)).toEqualTypeOf<number>();
+    expectTypeOf(tree.set(index, 4)).toEqualTypeOf<typeof tree>();
+    expectTypeOf(tree.add(index, 2)).toEqualTypeOf<typeof tree>();
+    expectTypeOf(tree.sum(start, end)).toEqualTypeOf<number>();
+    expectTypeOf(tree.sum(index)).toEqualTypeOf<number>();
+    expectTypeOf(tree.prefix(end)).toEqualTypeOf<number>();
+
+    expect(tree.set(index, 4).get(index)).toBe(4);
+    expect(tree.add(index, 2).get(index)).toBe(6);
+    expect(tree.sum(start, end)).toBe(6);
+    expect(tree.prefix(end)).toBe(6);
+
+    const sized = FenwickTree.zeros(checkedBrandIndex(3));
+
+    expect(sized.size).toBe(3);
+    expect(sized.get(checkedBrandIndex(2))).toBe(0);
   });
 });

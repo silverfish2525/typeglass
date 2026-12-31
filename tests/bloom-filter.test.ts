@@ -20,6 +20,18 @@ const presentAmong = (filter: BloomFilter, values: readonly string[]): string[] 
 const make = (capacity: number, errorRate: number): BloomFilter =>
   new BloomFilter({ capacity, errorRate });
 
+type BrandNumber = number & { readonly index: unique symbol };
+
+const isBrandNumber = (value: number): value is BrandNumber => Number.isFinite(value);
+
+const checkedBrandNumber = (value: number): BrandNumber => {
+  if (!isBrandNumber(value)) {
+    throw new RangeError("Invalid value");
+  }
+
+  return value;
+};
+
 const measureRate = (): { readonly missing: string[]; readonly falsePositives: number } => {
   const filter = new BloomFilter({ capacity: 10_000, errorRate: 0.01 });
   const missing: string[] = [];
@@ -162,5 +174,22 @@ describe("bloomFilter", () => {
     ).toEqualTypeOf<BloomFilter>();
 
     expect(invalidLiteralOptions).toHaveLength(7);
+  });
+
+  it("accepts validated branded options and keeps invalid literals errors", () => {
+    const filter = new BloomFilter({
+      capacity: checkedBrandNumber(100),
+      errorRate: checkedBrandNumber(0.01),
+    });
+
+    const dynamic = new BloomFilter({
+      capacity: checkedBrandNumber(10),
+      errorRate: checkedBrandNumber(0.1),
+    });
+
+    expectTypeOf(filter).toEqualTypeOf<BloomFilter>();
+
+    expect(filter.bitCount).toBeGreaterThan(0);
+    expect(dynamic.bitCount).toBeGreaterThan(0);
   });
 });

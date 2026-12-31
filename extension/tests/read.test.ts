@@ -212,6 +212,36 @@ describe("readModel with the real TypeScript 7.1 API", () => {
       vertices: [{ name: "pay", targets: [] }],
       more: 0,
     });
+    await expect(readModel(await typeFor("emptyGraph"), checker, signal)).resolves.toStrictEqual({
+      kind: "graph",
+      itemType: "unknown",
+    });
+    await expect(
+      readModel(
+        await typeAt(positionOfDeclaredExport(fixtureText, "closedEmptyGraph"), "closedEmptyGraph"),
+        checker,
+        signal
+      )
+    ).resolves.toStrictEqual({
+      kind: "graph",
+      vertices: [],
+      more: 0,
+    });
+    await expect(readModel(await typeFor("openGraph"), checker, signal)).resolves.toStrictEqual({
+      kind: "graph",
+      vertices: [
+        { name: "home", targets: ["shop"] },
+        { name: "shop", targets: [] },
+      ],
+      more: 0,
+      maybeMore: true,
+    });
+    await expect(
+      readModel(await typeFor("emptyObjectGraph"), checker, signal)
+    ).resolves.toStrictEqual({
+      kind: "graph",
+      itemType: "unknown",
+    });
   });
 
   it("marks unknown graph targets and caps the targets read per vertex", async () => {
@@ -295,6 +325,11 @@ describe("readModel with the real TypeScript 7.1 API", () => {
       itemType: "number",
     });
     await expect(readModel(await typeFor("dynamicHeap"), checker, signal)).resolves.toBeNull();
+    await expect(readModel(await typeFor("emptyHeap"), checker, signal)).resolves.toStrictEqual({
+      kind: "heap",
+      order: "smallest",
+      contents: { items: [], more: 0 },
+    });
   });
 
   it("ignores unions and other types", async () => {
@@ -510,6 +545,32 @@ describe("readModel with the real TypeScript 7.1 API", () => {
       keyType: "string",
       itemType: "number",
     });
+    await expect(
+      readModel(
+        await typeAt(positionOfDeclaredExport(fixtureText, "closedEmptyMap"), "closedEmptyMap"),
+        checker,
+        signal
+      )
+    ).resolves.toStrictEqual({
+      kind: "typed-map",
+      entries: [],
+      more: 0,
+    });
+    await expect(readModel(await typeFor("openMap"), checker, signal)).resolves.toStrictEqual({
+      kind: "typed-map",
+      entries: [{ name: "name", value: "string" }],
+      more: 0,
+      maybeMore: true,
+    });
+
+    for (const name of ["objectMap", "emptyObjectMap", "emptyLiteralMap"]) {
+      await expect(readModel(await typeFor(name), checker, signal)).resolves.toStrictEqual({
+        kind: "typed-map",
+        keyType: "unknown",
+        itemType: "unknown",
+      });
+    }
+
     await expect(readModel(await typeFor("otherStack"), checker, signal)).resolves.toBeNull();
     await expect(readModel(await typeFor("trie"), checker, signal)).resolves.toStrictEqual({
       kind: "trie",

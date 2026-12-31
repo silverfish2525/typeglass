@@ -228,6 +228,27 @@ const collections = (): void => {
   observe(`${heap}.pop()[1].nonEmpty`);
 };
 
+const nearestBounds = (): void => {
+  const left = `either(OrderedSet.empty<1 | 2, "ascending">(compareNumbers).add(1), OrderedSet.empty<1 | 2, "ascending">(compareNumbers).add(2))`;
+  const right = `either(OrderedSet.empty<2 | 3, "ascending">(compareNumbers).add(2), OrderedSet.empty<2 | 3, "ascending">(compareNumbers).add(3))`;
+  const numbers = `either(${left}, ${right})`;
+  observe(`${numbers}.floor(2)`);
+  observe(`${numbers}.lowerBound(2)`);
+  observe(`${numbers}.upperBound(2)`);
+  observe(`${numbers}.lower(2)`);
+  observe(`${numbers}.has(2)`);
+
+  const compare = `(first: { readonly score: number }, second: { readonly score: number }) => first.score - second.score`;
+  const objectLeft = `either(OrderedSet.empty<{ readonly score: number; readonly left?: "l" }>(${compare}).add({ score: 1 }), OrderedSet.empty<{ readonly score: number; readonly left?: "l" }>(${compare}).add({ score: 2 }))`;
+  const objectRight = `either(OrderedSet.empty<{ readonly score: number; readonly right?: "r" }>(${compare}).add({ score: 2 }), OrderedSet.empty<{ readonly score: number; readonly right?: "r" }>(${compare}).add({ score: 3 }))`;
+  const objects = `either(${objectLeft}, ${objectRight})`;
+  const query = `{ score: 2 }`;
+  observe(`${objects}.floor(${query})`);
+  observe(`${objects}.lowerBound(${query})`);
+  observe(`${objects}.upperBound(${query})`);
+  observe(`${objects}.lower(${query})`);
+};
+
 const graph = (): void => {
   const vertices = ["a", "b", "c", "d", "e"].slice(0, 1 + random(5)).map((name) => `"${name}"`);
   const vertex = (): string => choose(vertices);
@@ -258,6 +279,37 @@ const graph = (): void => {
   observe(`stronglyConnectedComponents(${argument})`);
   const guardedName = random(2) === 0 ? `widen(${query()})` : 'widen("missing")';
   observe(`guardGraphReach(${first}, ${guardedName}, ${query()})`);
+
+  if (random(4) === 0) {
+    const keyless = `Graph.from(keylessSource({ a: ["b"], b: [], hidden: [] }))`;
+
+    observe(`${keyless}.vertices()`);
+    observe(`${keyless}.hasVertex(widen("hidden"))`);
+    observe(`${keyless}.neighbors(widen("a"))`);
+    observe(`${keyless}.canReach(widen("a"), widen("hidden"))`);
+    observe(`${keyless}.hasEdge(widen("a"), widen("b"))`);
+    observe(`topologicalSort(${keyless})`);
+    observe(`findCycle(${keyless})`);
+    observe(`shortestPath(${keyless}, widen("a"), widen("b"))`);
+    observe(`[...distancesFrom(${keyless}, widen("a"))]`);
+    observe(`stronglyConnectedComponents(${keyless})`);
+
+    const emptyLiteral = `Graph.from({})`;
+
+    observe(`${emptyLiteral}.vertices()`);
+    observe(`${emptyLiteral}.hasVertex(widen("missing"))`);
+    observe(`${emptyLiteral}.canReach(widen("a"), widen("b"))`);
+    observe(`topologicalSort(${emptyLiteral})`);
+
+    const unionKeyless = `Graph.from(firstOf(keylessSource({ a: ["b"], b: [], hidden: [] }), source({ a: ["b"], b: [] })))`;
+
+    observe(`${unionKeyless}.vertices()`);
+    observe(`${unionKeyless}.hasVertex(widen("hidden"))`);
+    observe(`${unionKeyless}.neighbors(widen("a"))`);
+    observe(`${unionKeyless}.canReach(widen("a"), widen("hidden"))`);
+    observe(`topologicalSort(${unionKeyless})`);
+    observe(`shortestPath(${unionKeyless}, widen("a"), widen("b"))`);
+  }
 
   if (random(2) === 0) {
     const reachLeft = 'source({ a: ["b"], b: [] })';
@@ -316,7 +368,21 @@ const trie = (): void => {
   observe(`${value}.prefix(${blur(word)})`);
   const guardedText = random(2) === 0 ? `widen(${word()})` : 'widen("missing")';
   observe(`guardTrieHasWord(${first}, ${guardedText})`);
+
+  const patternWords = `Trie.of("-1a", "-1", "0.5", "123", "a1", "abc", "true", "false", "xyz"${list(random(3), () => `, ${patternWord()}`).join("")})`;
+  observe(`${patternWords}.prefix(numericPrefix())`);
+  observe(`${patternWords}.prefix(bigintPrefix())`);
+  observe(`${patternWords}.prefix(booleanPrefix())`);
+  observe(`${patternWords}.prefix(aNumberPrefix())`);
+  observe(`${patternWords}.prefix(numberOrXPrefix())`);
+  observe(`${patternWords}.prefix(xOrYPrefix())`);
+  observe(`${patternWords}.prefix(brand(pick("-1", "a")))`);
+  observe(`${patternWords}.has(numericPrefix())`);
+  observe(`${patternWords}.has(aNumberPrefix())`);
 };
+
+const patternWord = (): string =>
+  JSON.stringify(choose(["-1a", "-1", "0.5", "123", "a1", "abc", "true", "false", "xyz"]));
 
 const matcherWords = (): string =>
   `WordMatcher.of(${list(1 + random(3), () => blur(() => choose(['"a"', '"b"', '"ab"', '"ba"', '"aa"', '"aba"']))).join(", ")})`;
@@ -414,6 +480,39 @@ const typedMap = (): void => {
         `(() => { const map = ${mixedMap}; const key = widen("hidden"); if (map.hasKey(key)) { return key; } return ""; })()`
       );
     }
+  }
+
+  if (random(4) === 0) {
+    const keyless = `TypedMap.of(keylessSource({ hidden: ${integer()} }))`;
+
+    observe(`${keyless}.get(widen("hidden"))`);
+    observe(`${keyless}.has(widen("hidden"))`);
+    observe(`${keyless}.hasKey(widen("hidden"))`);
+    observe(
+      `(() => { const map = ${keyless}; const key = widen("hidden"); if (map.hasKey(key)) { return key; } return ""; })()`
+    );
+
+    const objectMap = `TypedMap.of(objectSource({ hidden: ${integer()} }))`;
+
+    observe(`${objectMap}.get(widen("hidden"))`);
+    observe(`${objectMap}.has(widen("hidden"))`);
+    observe(`${objectMap}.hasKey(widen("hidden"))`);
+    observe(
+      `(() => { const map = ${objectMap}; const key = widen("hidden"); if (map.hasKey(key)) { return key; } return ""; })()`
+    );
+
+    const literalEmpty = `TypedMap.of({})`;
+
+    observe(`${literalEmpty}.get(widen("missing"))`);
+    observe(`${literalEmpty}.has(widen("missing"))`);
+
+    const unionKeyless = `TypedMap.of(firstOf(keylessSource({ a: ${integer()}, hidden: ${word()} }), source({ a: ${integer()}, y: ${integer()} })))`;
+
+    observe(`${unionKeyless}.get(widen("hidden"))`);
+    observe(`${unionKeyless}.has(widen("hidden"))`);
+    observe(
+      `(() => { const map = ${unionKeyless}; const key = widen("hidden"); if (map.hasKey(key)) { return key; } return ""; })()`
+    );
   }
 
   if (random(3) === 0) {
@@ -618,6 +717,30 @@ const bits = (): void => {
   observe(`guardBitsWith(${value}, ${bitsWideIndex()}).value`);
   observe(`guardBitsHas(${value}, ${bitsWideIndex()})`);
   observe(`guardBitsOf(${bitsWideIndex()}).value`);
+
+  const mixed = `mixBits(${make()}, ${make()})`;
+  observe(`${mixed}.value`);
+  observe(`${mixed}.count`);
+  observe(`${mixed}.toArray()`);
+  observe(`${mixed}.isEmpty()`);
+  observe(`${mixed}.has(${bitsIndex()})`);
+  observe(`${mixed}.with(${bitsIndex()}).value`);
+  observe(`${mixed}.without(${bitsIndex()}).count`);
+  observe(`${mixed}.toggle(${bitsIndex()}).value`);
+  observe(`${mixed}.union(${make()}).value`);
+  observe(`${mixed}.intersection(${make()}).value`);
+  observe(`${mixed}.difference(${make()}).value`);
+  observe(`${mixed}.symmetricDifference(${make()}).value`);
+  observe(`${mixed}.complement().count`);
+
+  const highMixed = `mixBits(Bits.empty(), Bits.of(31))`;
+  observe(`${highMixed}.value`);
+  observe(`${highMixed}.count`);
+  observe(`${highMixed}.has(31)`);
+  observe(`${highMixed}.with(31).value`);
+  observe(`${highMixed}.without(31).value`);
+  observe(`${highMixed}.toggle(31).value`);
+  observe(`${highMixed}.complement().value`);
 };
 
 /** Type checking slows down sharply with file size, so each file holds a limited number of programs. */
@@ -633,6 +756,7 @@ for (let count = 0; count < programs; count += 1) {
   sequence("Queue");
   listProgram();
   collections();
+  nearestBounds();
   graph();
   trie();
   wordMatcher();
@@ -653,6 +777,8 @@ let turn = 0;
 const either = <First, Second>(first: First, second: Second): First | Second => ((turn += 1) % 2 === 0 ? first : second);
 const pick = <const T extends readonly unknown[]>(...options: T): T[number] => options[(turn += 1) % options.length];
 const source = <const Value>(value: Value): Value => value;
+const keylessSource = (value: object): {} => value;
+const objectSource = (value: object): object => value;
 const firstOf = <First, Second>(first: First, _second: Second): First | Second => first;
 const openGraphSource = (value: Record<string, readonly string[]>): Record<string, readonly string[]> => value;
 const openMapSource = (value: Record<string, number>): Record<string, number> => value;
@@ -675,6 +801,15 @@ function brand(value: number): Brand<number>;
 function brand(value: string): Brand<string>;
 function brand(value: bigint): Brand<bigint>;
 function brand(value: number | string | bigint): Brand<number> | Brand<string> | Brand<bigint> { return value; }
+type BitsWord<B> = B extends Bits<infer W> ? W : never;
+type AnyWord = BitsWord<Bits>;
+const mixBits = <WA extends AnyWord, WB extends AnyWord>(first: Bits<WA>, second: Bits<WB>): Bits<WA | WB> => ((turn += 1) % 2 === 0 ? first : second);
+const numericPrefix = (): \`\${number}\` => pick("-1", "0.5", "123");
+const bigintPrefix = (): \`\${bigint}\` => pick("-1", "123");
+const booleanPrefix = (): \`\${boolean}\` => pick("true", "false");
+const aNumberPrefix = (): \`a\${number}\` => pick("a1", "a12");
+const numberOrXPrefix = (): \`\${number}\` | \`x\${string}\` => pick("-1", "x");
+const xOrYPrefix = (): \`x\${string}\` | \`y\${string}\` => pick("x", "y");
 export const guardStackPeek = (value: Stack<readonly (number | string)[]>): number | string | undefined => {
   if (value.isNonEmpty()) { return value.peek(); }
   return undefined;

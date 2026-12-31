@@ -1,3 +1,19 @@
+import type { IsOpenKey, IsUntyped } from "./literal";
+
+/**
+ * Whether a number type is one plain numeric literal rather than a union, `number`, a numeric enum,
+ * or a branded subtype of `number`.
+ */
+export type IsPlainNumberLiteral<Value extends number> = Value extends number
+  ? IsUntyped<Value> extends true
+    ? false
+    : number extends Value
+      ? false
+      : true extends IsOpenKey<`${Value}`>
+        ? false
+        : true
+  : never;
+
 /**
  * The single decimal digit alphabet used for bounded literal bounds checks.
  */

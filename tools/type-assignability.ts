@@ -690,7 +690,11 @@ const writeConfig = (name: string, include: readonly string[]): string => {
 };
 
 const expectedAssignmentCode = 2322;
-const viewRejectionCodes = new Set([2322, 2375, 2379, 2345, 2769]);
+
+const viewRejectionCodes = new Set([
+  2322, 2344, 2375, 2379, 2345, 2339, 2559, 2684, 2739, 2740, 2741, 2769,
+]);
+
 const runTsrs = (config: string): readonly CompilerDiagnostic[] => configDiagnostics(config);
 
 const pairs: PairInfo[] = [];
@@ -925,7 +929,7 @@ const queriesFor = (pair: PairInfo, wName: string): readonly string[] => {
 };
 
 const observedLines: string[] = ['import * as program from "./program.ts";'];
-const observedLineInfo = new Map<number, ObservedLine>();
+const observedInfos: ObservedLine[] = [];
 const observations: Observation[] = [];
 const observationByName = new Map<string, Observation>();
 let observationIndex = 0;
@@ -935,7 +939,7 @@ for (const pair of acceptedPairs) {
   observedLines.push(
     `export const ${wName}: typeof program.${pair.b.name} = program.${pair.a.name};`
   );
-  observedLineInfo.set(observedLines.length, {
+  observedInfos.push({
     pair,
     kind: "assignment",
     expression: `program.${pair.a.name}`,
@@ -949,7 +953,7 @@ for (const pair of acceptedPairs) {
     const observation: Observation = { name, pair, expression };
     observations.push(observation);
     observationByName.set(name, observation);
-    observedLineInfo.set(observedLines.length, {
+    observedInfos.push({
       pair,
       kind: "query",
       expression,
@@ -958,8 +962,16 @@ for (const pair of acceptedPairs) {
   }
 }
 
-if (observedLines.join("\n").includes("brandBigInt(")) {
+const branded = observedLines.join("\n").includes("brandBigInt(");
+
+if (branded) {
   observedLines.splice(1, 0, ...brandBigIntHelper);
+}
+
+const observedLineInfo = new Map<number, ObservedLine>();
+
+for (const [index, info] of observedInfos.entries()) {
+  observedLineInfo.set(index + 2 + (branded ? brandBigIntHelper.length : 0), info);
 }
 
 FileSystem.writeFileSync(`${directory}/observed.ts`, `${observedLines.join("\n")}\n`);
@@ -1254,29 +1266,376 @@ const borrowedPairs: readonly BorrowedPairCase[] = [
   },
 ];
 
+type PersistentViewKind = "readonly" | "pickOne" | "pickTwo" | "omit" | "intersection";
+
+interface PersistentViewCall {
+  readonly kind: PersistentViewKind;
+  readonly call: string;
+}
+
+interface PersistentViewCase {
+  readonly name: string;
+  readonly expression: string;
+  readonly pickOne: string;
+  readonly pickTwo: string;
+  readonly omit: string;
+  readonly accepted: readonly PersistentViewCall[];
+  readonly rejected: readonly PersistentViewCall[];
+}
+
+const persistentViews: readonly PersistentViewCase[] = [
+  {
+    name: "Heap",
+    expression: "Heap.of(2)",
+    pickOne: "push",
+    pickTwo: "peek",
+    omit: "tryPeek",
+    accepted: [
+      { kind: "readonly", call: ".push(3)" },
+      { kind: "readonly", call: ".peek()" },
+      { kind: "readonly", call: ".pop()" },
+      { kind: "readonly", call: ".tryPeek()" },
+      { kind: "readonly", call: ".size" },
+      { kind: "omit", call: ".peek()" },
+      { kind: "omit", call: ".push(3)" },
+      { kind: "intersection", call: ".peek()" },
+      { kind: "intersection", call: ".push(3)" },
+    ],
+    rejected: [
+      { kind: "pickOne", call: ".push(3)" },
+      { kind: "pickTwo", call: ".peek()" },
+      { kind: "pickTwo", call: ".push(3)" },
+    ],
+  },
+  {
+    name: "HeapBigInt",
+    expression: "Heap.of(1n)",
+    pickOne: "push",
+    pickTwo: "peek",
+    omit: "tryPeek",
+    accepted: [
+      { kind: "readonly", call: ".push(2n)" },
+      { kind: "readonly", call: ".peek()" },
+      { kind: "readonly", call: ".pop()" },
+      { kind: "omit", call: ".peek()" },
+      { kind: "intersection", call: ".push(2n)" },
+    ],
+    rejected: [
+      { kind: "pickOne", call: ".push(2n)" },
+      { kind: "pickTwo", call: ".peek()" },
+    ],
+  },
+  {
+    name: "OrderedSet",
+    expression: "OrderedSet.of(1)",
+    pickOne: "first",
+    pickTwo: "add",
+    omit: "size",
+    accepted: [
+      { kind: "readonly", call: ".first()" },
+      { kind: "readonly", call: ".last()" },
+      { kind: "readonly", call: ".at(0)" },
+      { kind: "readonly", call: ".has(1)" },
+      { kind: "readonly", call: ".floor(1)" },
+      { kind: "readonly", call: ".lowerBound(1)" },
+      { kind: "readonly", call: ".upperBound(1)" },
+      { kind: "readonly", call: ".lower(1)" },
+      { kind: "readonly", call: ".add(2)" },
+      { kind: "readonly", call: ".delete(1)" },
+      { kind: "readonly", call: ".toArray()" },
+      { kind: "readonly", call: ".union(OrderedSet.of(2))" },
+      { kind: "omit", call: ".first()" },
+      { kind: "intersection", call: ".first()" },
+      { kind: "intersection", call: ".add(2)" },
+    ],
+    rejected: [
+      { kind: "pickOne", call: ".first()" },
+      { kind: "pickTwo", call: ".first()" },
+      { kind: "pickTwo", call: ".add(2)" },
+    ],
+  },
+  {
+    name: "OrderedSetBigInt",
+    expression: "OrderedSet.of(1n)",
+    pickOne: "first",
+    pickTwo: "add",
+    omit: "size",
+    accepted: [
+      { kind: "readonly", call: ".first()" },
+      { kind: "readonly", call: ".has(1n)" },
+      { kind: "readonly", call: ".add(2n)" },
+      { kind: "readonly", call: ".union(OrderedSet.of(2n))" },
+      { kind: "omit", call: ".first()" },
+      { kind: "intersection", call: ".first()" },
+    ],
+    rejected: [
+      { kind: "pickOne", call: ".first()" },
+      { kind: "pickTwo", call: ".first()" },
+    ],
+  },
+  {
+    name: "DisjointSet",
+    expression: "DisjointSet.of(1)",
+    pickOne: "find",
+    pickTwo: "add",
+    omit: "size",
+    accepted: [
+      { kind: "readonly", call: ".find(1)" },
+      { kind: "readonly", call: ".add(1)" },
+      { kind: "omit", call: ".find(1)" },
+      { kind: "intersection", call: ".find(1)" },
+    ],
+    rejected: [
+      { kind: "pickOne", call: ".find(1)" },
+      { kind: "pickTwo", call: ".find(1)" },
+    ],
+  },
+  {
+    name: "Stack",
+    expression: "Stack.of(1)",
+    pickOne: "peek",
+    pickTwo: "tryPeek",
+    omit: "pop",
+    accepted: [
+      { kind: "readonly", call: ".size" },
+      { kind: "omit", call: ".size" },
+      { kind: "intersection", call: ".peek()" },
+      { kind: "intersection", call: ".tryPeek()" },
+      { kind: "intersection", call: ".at(0)" },
+    ],
+    rejected: [
+      { kind: "readonly", call: ".peek()" },
+      { kind: "readonly", call: ".tryPeek()" },
+      { kind: "pickOne", call: ".peek()" },
+      { kind: "pickTwo", call: ".peek()" },
+      { kind: "omit", call: ".peek()" },
+    ],
+  },
+  {
+    name: "Queue",
+    expression: "Queue.of(1)",
+    pickOne: "peek",
+    pickTwo: "tryPeek",
+    omit: "dequeue",
+    accepted: [
+      { kind: "readonly", call: ".size" },
+      { kind: "omit", call: ".size" },
+      { kind: "intersection", call: ".peek()" },
+      { kind: "intersection", call: ".tryPeek()" },
+      { kind: "intersection", call: ".at(0)" },
+    ],
+    rejected: [
+      { kind: "readonly", call: ".peek()" },
+      { kind: "readonly", call: ".tryPeek()" },
+      { kind: "pickOne", call: ".peek()" },
+      { kind: "pickTwo", call: ".peek()" },
+      { kind: "omit", call: ".peek()" },
+    ],
+  },
+  {
+    name: "List",
+    expression: "List.of(1)",
+    pickOne: "at",
+    pickTwo: "tryPop",
+    omit: "pop",
+    accepted: [
+      { kind: "readonly", call: ".size" },
+      { kind: "omit", call: ".size" },
+      { kind: "intersection", call: ".at(0)" },
+      { kind: "intersection", call: ".tryPop()" },
+    ],
+    rejected: [
+      { kind: "readonly", call: ".at(0)" },
+      { kind: "readonly", call: ".tryPop()" },
+      { kind: "pickOne", call: ".at(0)" },
+      { kind: "pickTwo", call: ".at(0)" },
+      { kind: "omit", call: ".at(0)" },
+    ],
+  },
+  {
+    name: "Matrix",
+    expression: "Matrix.of([[1]])",
+    pickOne: "get",
+    pickTwo: "tryGet",
+    omit: "multiply",
+    accepted: [
+      { kind: "readonly", call: ".rows" },
+      { kind: "readonly", call: ".cols" },
+      { kind: "omit", call: ".rows" },
+      { kind: "intersection", call: ".get(0, 0)" },
+      { kind: "intersection", call: ".tryGet(0, 0)" },
+    ],
+    rejected: [
+      { kind: "readonly", call: ".get(0, 0)" },
+      { kind: "pickOne", call: ".get(0, 0)" },
+      { kind: "pickTwo", call: ".get(0, 0)" },
+      { kind: "omit", call: ".get(0, 0)" },
+    ],
+  },
+  {
+    name: "Graph",
+    expression: 'Graph.from({ a: ["b"], b: [] })',
+    pickOne: "vertices",
+    pickTwo: "canReach",
+    omit: "neighbors",
+    accepted: [
+      { kind: "intersection", call: ".vertices()" },
+      { kind: "intersection", call: '.canReach("a", "b")' },
+      { kind: "intersection", call: '.neighbors("a")' },
+    ],
+    rejected: [
+      { kind: "readonly", call: ".vertices()" },
+      { kind: "readonly", call: '.canReach("a", "b")' },
+      { kind: "pickOne", call: ".vertices()" },
+      { kind: "pickTwo", call: ".vertices()" },
+      { kind: "omit", call: '.canReach("a", "b")' },
+    ],
+  },
+  {
+    name: "Trie",
+    expression: 'Trie.of("a")',
+    pickOne: "has",
+    pickTwo: "prefix",
+    omit: "hasWord",
+    accepted: [
+      { kind: "intersection", call: '.has("a")' },
+      { kind: "intersection", call: '.prefix("a")' },
+    ],
+    rejected: [
+      { kind: "readonly", call: '.has("a")' },
+      { kind: "pickOne", call: '.has("a")' },
+      { kind: "pickTwo", call: '.has("a")' },
+      { kind: "omit", call: '.has("a")' },
+    ],
+  },
+  {
+    name: "TypedMap",
+    expression: "TypedMap.of({ a: 1 })",
+    pickOne: "get",
+    pickTwo: "has",
+    omit: "delete",
+    accepted: [
+      { kind: "intersection", call: '.get("a")' },
+      { kind: "intersection", call: '.has("a")' },
+      { kind: "intersection", call: '.set("a", 2)' },
+    ],
+    rejected: [
+      { kind: "readonly", call: '.get("a")' },
+      { kind: "readonly", call: '.has("a")' },
+      { kind: "pickOne", call: '.get("a")' },
+      { kind: "pickTwo", call: '.get("a")' },
+      { kind: "omit", call: '.get("a")' },
+    ],
+  },
+  {
+    name: "Bits",
+    expression: "Bits.of(1)",
+    pickOne: "has",
+    pickTwo: "with",
+    omit: "toArray",
+    accepted: [
+      { kind: "readonly", call: ".value" },
+      { kind: "readonly", call: ".count" },
+      { kind: "omit", call: ".value" },
+      { kind: "intersection", call: ".has(1)" },
+      { kind: "intersection", call: ".with(1)" },
+    ],
+    rejected: [
+      { kind: "readonly", call: ".has(1)" },
+      { kind: "readonly", call: ".toArray()" },
+      { kind: "pickOne", call: ".has(1)" },
+      { kind: "pickTwo", call: ".has(1)" },
+      { kind: "omit", call: ".has(1)" },
+    ],
+  },
+  {
+    name: "WordMatcher",
+    expression: 'WordMatcher.of("a")',
+    pickOne: "has",
+    pickTwo: "replace",
+    omit: "first",
+    accepted: [
+      { kind: "intersection", call: '.has("a")' },
+      { kind: "intersection", call: '.first("a")' },
+    ],
+    rejected: [
+      { kind: "readonly", call: '.has("a")' },
+      { kind: "pickOne", call: '.has("a")' },
+      { kind: "pickTwo", call: '.has("a")' },
+      { kind: "omit", call: '.has("a")' },
+    ],
+  },
+  {
+    name: "Dictionary",
+    expression: 'Dictionary.from<string, number>([["a", 1]])',
+    pickOne: "get",
+    pickTwo: "has",
+    omit: "delete",
+    accepted: [
+      { kind: "readonly", call: '.get("a")' },
+      { kind: "readonly", call: ".size" },
+      { kind: "pickOne", call: '.get("a")' },
+      { kind: "pickTwo", call: '.get("a")' },
+      { kind: "omit", call: '.get("a")' },
+      { kind: "intersection", call: '.get("a")' },
+    ],
+    rejected: [],
+  },
+];
+
+const persistentImportName = (name: string): string => {
+  if (name === "HeapBigInt") {
+    return "Heap";
+  }
+
+  if (name === "OrderedSetBigInt") {
+    return "OrderedSet";
+  }
+
+  return name;
+};
+
 const mutableNames = [
-  ...new Set([...mutableViews.map((item) => item.className), "compareNumbers"]),
+  ...new Set([
+    ...mutableViews.map((item) => item.className),
+    ...persistentViews.map((item) => persistentImportName(item.name)),
+    "compareNumbers",
+  ]),
 ];
 
 const viewsLines: string[] = [
   `import { ${mutableNames.join(", ")} } from ${quote(distImport)};`,
+  'type ExpectValue<Value> = [Value] extends [never] ? "Expected a value, not never" : true;',
   "const mutableNarrow = [1, 2] as const;",
+  "const withExtra = <T extends object>(value: T): T & { readonly extra: 1 } => Object.assign(value, { extra: 1 as const });",
 ];
 
 const viewLineInfo = new Map<number, string>();
+const viewControlInfo = new Map<number, string>();
 
 for (const item of mutableViews) {
-  const views: readonly (readonly [string, string])[] = [
-    ["pick", `Pick<${item.wideType}, ${quote(item.writer)}>`],
-    ["readonly", `Readonly<${item.wideType}>`],
-    ["omit", `Omit<${item.wideType}, ${quote(item.omitted)}>`],
-    ["intersection", `${item.wideType} & { readonly extra: 1 }`],
+  const base = `base_${item.className}`;
+  viewsLines.push(`const ${base} = ${item.expression};`);
+
+  const views: readonly (readonly [string, string, string])[] = [
+    ["pick", `Pick<${item.wideType}, ${quote(item.writer)}>`, item.expression],
+    ["readonly", `Readonly<${item.wideType}>`, item.expression],
+    ["omit", `Omit<${item.wideType}, ${quote(item.omitted)}>`, item.expression],
+    ["intersection", `${item.wideType} & { readonly extra: 1 }`, `withExtra(${item.expression})`],
   ];
 
-  for (const [kind, target] of views) {
-    viewsLines.push(`export const view_${item.className}_${kind}: ${target} = ${item.expression};`);
+  for (const [kind, target, source] of views) {
+    viewsLines.push(`export const view_${item.className}_${kind}: ${target} = ${source};`);
     viewLineInfo.set(viewsLines.length, `${item.className} ${kind}: ${target}`);
   }
+
+  viewsLines.push(
+    `export const view_${item.className}_intersection_control: typeof ${base} & { readonly extra: 1 } = withExtra(${base});`
+  );
+  viewControlInfo.set(
+    viewsLines.length,
+    `${item.className} intersection control: typeof ${base} & { readonly extra: 1 }`
+  );
 }
 
 for (const pair of borrowedPairs) {
@@ -1317,6 +1676,46 @@ for (const pair of borrowedPairs) {
         viewLineInfo.set(viewsLines.length, `${pair.prefix}.${method.name} ${direction} ${kind}`);
       }
     }
+  }
+}
+
+let persistentCallIndex = 0;
+
+for (const item of persistentViews) {
+  const base = `pvBase_${item.name}`;
+
+  viewsLines.push(`const ${base} = ${item.expression};`);
+
+  const typeName = `typeof ${base}`;
+
+  const viewTypes: readonly (readonly [PersistentViewKind, string])[] = [
+    ["readonly", `Readonly<${typeName}>`],
+    ["pickOne", `Pick<${typeName}, ${quote(item.pickOne)}>`],
+    ["pickTwo", `Pick<${typeName}, ${quote(item.pickOne)} | ${quote(item.pickTwo)}>`],
+    ["omit", `Omit<${typeName}, ${quote(item.omit)}>`],
+    ["intersection", `${typeName} & { readonly extra: 1 }`],
+  ];
+
+  for (const [kind, target] of viewTypes) {
+    viewsLines.push(
+      kind === "intersection"
+        ? `const pview_${item.name}_${kind}: ${target} = Object.assign(${base}, { extra: 1 as const });`
+        : `const pview_${item.name}_${kind}: ${target} = ${base};`
+    );
+  }
+
+  for (const call of item.accepted) {
+    const resultName = `viewResult_${persistentCallIndex}`;
+    persistentCallIndex += 1;
+    viewsLines.push(
+      `export const ${resultName} = pview_${item.name}_${call.kind}${call.call};`,
+      `export const ${resultName}_present: ExpectValue<typeof ${resultName}> = true;`
+    );
+  }
+
+  for (const call of item.rejected) {
+    viewsLines.push(`pview_${item.name}_${call.kind}${call.call};`);
+    viewLineInfo.set(viewsLines.length, `${item.name} ${call.kind} rejected ${call.call}`);
   }
 }
 
@@ -1433,6 +1832,10 @@ for (const diagnostic of finalDiagnostics) {
       } else {
         viewControlSeen = true;
       }
+    } else if (viewControlInfo.has(diagnostic.line)) {
+      unexpected.push(
+        `views.ts allowed control was refused (${viewControlInfo.get(diagnostic.line) ?? "unknown"}): ${formatCompilerDiagnostic(diagnostic)}`
+      );
     } else if (!viewLineInfo.has(diagnostic.line)) {
       unexpected.push(formatCompilerDiagnostic(diagnostic));
     } else if (!viewRejectionCodes.has(diagnostic.code)) {

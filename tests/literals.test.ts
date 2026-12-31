@@ -17,6 +17,14 @@ import {
   reverseOrder,
 } from "../src";
 
+const numberPrefix = (value: `${number}`): `${number}` => value;
+const bigintPrefix = (value: `${bigint}`): `${bigint}` => value;
+const booleanPrefix = (value: `${boolean}`): `${boolean}` => value;
+const aPrefix = (value: `a${number}`): `a${number}` => value;
+const numberOrX = (value: `${number}` | `x${string}`): `${number}` | `x${string}` => value;
+const xOrY = (value: `x${string}` | `y${string}`): `x${string}` | `y${string}` => value;
+const brandedPrefix = (value: string): string & { readonly brand?: "id" } => value;
+
 const checkMutableMatrixUnion = (row: [1, 2] | readonly [3, 4] | readonly [5, 6]) => {
   const m = Matrix.of([row, [7, 8]]);
 
@@ -115,6 +123,19 @@ const checkNaturalHeap = (items: readonly [1, 2]) => {
   expectTypeOf(rest.size).toEqualTypeOf<2>();
 
   return [heap.size, pushed.size, pushed.peek(), minimum, rest.size];
+};
+
+type BrandIndex = number & { readonly index: unique symbol };
+
+const isBrandIndex = (value: number): value is BrandIndex =>
+  Number.isSafeInteger(value) && value >= 0 && value <= 3;
+
+const checkedBrandIndex = (value: number): BrandIndex => {
+  if (!isBrandIndex(value)) {
+    throw new RangeError("Invalid index");
+  }
+
+  return value;
 };
 
 const checkRejectedUnionRows = (row: [1, 2] | readonly [3, 4] | readonly [5, 6]) => {
@@ -244,6 +265,38 @@ describe("literal collections", () => {
       false,
       true,
     ]);
+  });
+
+  it("keeps possible words for open numeric, bigint, boolean, pattern and branded prefixes", () => {
+    const words = Trie.of("-1a", "-1", "0.5", "123", "a1", "abc", "true", "false", "xyz");
+    const single = Trie.of("-1a");
+
+    type AllWords = "-1a" | "-1" | "0.5" | "123" | "a1" | "abc" | "true" | "false" | "xyz";
+
+    expectTypeOf(single.prefix(numberPrefix("-1"))).toEqualTypeOf<readonly "-1a"[]>();
+    expectTypeOf(words.prefix(numberPrefix("-1"))).toEqualTypeOf<readonly AllWords[]>();
+    expectTypeOf(words.prefix(numberPrefix("0.5"))).toEqualTypeOf<readonly AllWords[]>();
+    expectTypeOf(words.prefix(bigintPrefix("-1"))).toEqualTypeOf<readonly AllWords[]>();
+    expectTypeOf(words.prefix(booleanPrefix("true"))).toEqualTypeOf<
+      readonly ("true" | "false")[]
+    >();
+    expectTypeOf(words.prefix(aPrefix("a1"))).toEqualTypeOf<readonly ("a1" | "abc")[]>();
+    expectTypeOf(words.prefix(numberOrX("-1"))).toEqualTypeOf<readonly AllWords[]>();
+    expectTypeOf(words.prefix(xOrY("x"))).toEqualTypeOf<readonly "xyz"[]>();
+    expectTypeOf(words.prefix(brandedPrefix("-1"))).toEqualTypeOf<readonly AllWords[]>();
+    expectTypeOf(words.has(numberPrefix("-1"))).toEqualTypeOf<boolean>();
+    expectTypeOf(words.has(aPrefix("a1"))).toEqualTypeOf<boolean>();
+
+    expect(single.prefix("-1")).toStrictEqual(["-1a"]);
+    expect(words.prefix(numberPrefix("-1"))).toStrictEqual(["-1", "-1a"]);
+    expect(words.prefix(numberPrefix("0.5"))).toStrictEqual(["0.5"]);
+    expect(words.prefix(bigintPrefix("-1"))).toStrictEqual(["-1", "-1a"]);
+    expect(words.prefix(booleanPrefix("true"))).toStrictEqual(["true"]);
+    expect(words.prefix(aPrefix("a1"))).toStrictEqual(["a1"]);
+    expect(words.prefix(numberOrX("-1"))).toStrictEqual(["-1", "-1a"]);
+    expect(words.prefix(xOrY("x"))).toStrictEqual(["xyz"]);
+    expect(words.prefix(brandedPrefix("-1"))).toStrictEqual(["-1", "-1a"]);
+    expect([words.has(numberPrefix("-1")), words.has(aPrefix("a1"))]).toStrictEqual([true, true]);
   });
 
   it("computes transitive reachability through a cycle", () => {
@@ -548,6 +601,28 @@ describe("literal collections", () => {
     expect(checkSeveralOptionalHeap([4, 2])).toStrictEqual([2, 3, 2]);
     expect(checkOptionalKnownOrder).toBeTypeOf("function");
     expect(checkNaturalHeap([1, 2])).toStrictEqual([2, 3, 0, 0, 2]);
+  });
+
+  it("treats branded matrix dimensions and indices as dynamic numbers", () => {
+    const matrix = Matrix.of([
+      [1, 2],
+      [3, 4],
+    ]);
+
+    const index = checkedBrandIndex(1);
+    const size = checkedBrandIndex(2);
+
+    expectTypeOf(matrix.transpose().tryGet(index, 0)).toEqualTypeOf<number | undefined>();
+    expectTypeOf(matrix.hasRow(index)).toEqualTypeOf<boolean>();
+
+    expect(matrix.transpose().tryGet(index, 0)).toBe(2);
+    expect(matrix.hasRow(index)).toBe(true);
+
+    const sized = Matrix.zeros(size, size);
+
+    expect(sized.rows).toBe(2);
+    expect(sized.tryGet(index, 0)).toBe(0);
+    expect(sized.hasCol(index)).toBe(true);
   });
 });
 

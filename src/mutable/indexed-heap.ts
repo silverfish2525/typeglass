@@ -24,7 +24,8 @@ const occupied = <T>(items: readonly Slot<T>[], slot: number): T => {
  * Keys are unique under SameValueZero equality, like Map. Each key owns one priority in a reusable
  * slot, so updating or removing a key costs O(log n) without stale entries. Sifting moves only
  * slot numbers, not keys or priorities. Every operation calls the comparator before any mutation,
- * so a throw leaves an existing heap unchanged. Iteration order is unspecified.
+ * so a throw leaves an existing heap unchanged. Iteration order is unspecified. A given function
+ * must not change the collection while it runs.
  */
 export class IndexedHeap<in out K, in out P> implements Iterable<readonly [K, P]> {
   /** Phantom write evidence, never set at runtime. */

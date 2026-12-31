@@ -99,4 +99,40 @@ describe("runtime boundaries", () => {
     expect(() => matrix.add(Matrix.zeros(2, 1))).toThrow(RangeError);
     expect(() => matrix.multiply(Matrix.zeros(2, 1))).toThrow(RangeError);
   });
+
+  it("reads matrix rows and widths by position instead of row iterators", () => {
+    const reversedRagged: readonly [readonly [1, 2], readonly [3]] = [[1, 2], [3]];
+    Object.assign(reversedRagged, {
+      [Symbol.iterator]() {
+        return [reversedRagged[1]].values();
+      },
+    });
+    const raggedInput: readonly (readonly number[])[] = reversedRagged;
+
+    expect(() => Matrix.from(raggedInput)).toThrow(RangeError);
+
+    const emptyRagged: readonly [readonly [1, 2], readonly [3]] = [[1, 2], [3]];
+    Object.assign(emptyRagged, {
+      [Symbol.iterator]() {
+        return [].values();
+      },
+    });
+    const emptyInput: readonly (readonly number[])[] = emptyRagged;
+
+    expect(() => Matrix.from(emptyInput)).toThrow(RangeError);
+
+    const reversed: readonly [readonly [1, 2], readonly [3, 4]] = [
+      [1, 2],
+      [3, 4],
+    ];
+
+    Object.assign(reversed, {
+      [Symbol.iterator]() {
+        return [reversed[1], reversed[0]].values();
+      },
+    });
+    const matrix = Matrix.from(reversed);
+
+    expect([matrix.tryGet(0, 1), matrix.tryGet(1, 0)]).toStrictEqual([2, 3]);
+  });
 });

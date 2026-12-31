@@ -221,8 +221,8 @@ export class Dictionary<
   ): Dictionary<Key, Value> {
     let result = base;
 
-    for (const [key, value] of entries) {
-      result = result.set(key, value);
+    for (const entry of entries) {
+      result = result.set(entry[0], entry[1]);
     }
 
     return result;

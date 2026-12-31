@@ -221,6 +221,29 @@ const randomRoundTrip = (): { readonly total: number; readonly failures: readonl
   return { failures, total };
 };
 
+const installChangingGetter = (row: Row, field: keyof Row, mutate: () => void): (() => number) => {
+  let reads = 0;
+  const value = row[field];
+
+  Object.defineProperty(row, field, {
+    configurable: true,
+    enumerable: true,
+    get: () => {
+      reads += 1;
+
+      if (reads > 1) {
+        return "invalid";
+      }
+
+      mutate();
+
+      return value;
+    },
+  });
+
+  return () => reads;
+};
+
 const alternateSchemaFailures = (): string[] => {
   const base = recordCodec({ kind: ["add", "remove"], id: "integer" });
   const packed = base.pack([{ kind: "add", id: 1 }]);
@@ -615,5 +638,74 @@ describe("record codec", () => {
 
   it("checks the buffer, header, count, and every cell", () => {
     expect(bufferFailures()).toStrictEqual([]);
+  });
+
+  it("packs a snapshot of the rows when getters shrink or grow the list for every column", () => {
+    const fieldNames = ["kind", "id", "amount", "done"] as const;
+
+    const mutations: readonly (readonly [string, (rows: Row[]) => void])[] = [
+      [
+        "shrink",
+        (rows) => {
+          rows.pop();
+        },
+      ],
+      [
+        "grow-front",
+        (rows) => {
+          rows.unshift({ kind: "remove", id: 99, amount: 9.5, done: true });
+        },
+      ],
+      [
+        "grow-back",
+        (rows) => {
+          rows.push({ kind: "remove", id: 99, amount: 9.5, done: true });
+        },
+      ],
+    ];
+
+    const expected = [
+      { kind: "add", id: 1, amount: 1.5, done: false },
+      { kind: "remove", id: 2, amount: 2.5, done: true },
+    ];
+
+    for (const field of fieldNames) {
+      for (const [mode, mutate] of mutations) {
+        const first: Row = { kind: "add", id: 1, amount: 1.5, done: false };
+        const second: Row = { kind: "remove", id: 2, amount: 2.5, done: true };
+        const rows: Row[] = [first, second];
+
+        const fieldReads = installChangingGetter(first, field, () => {
+          mutate(rows);
+        });
+
+        const decoded = codec.unpack(codec.pack(rows));
+
+        expect({ decoded, reads: fieldReads() }, `${field} ${mode}`).toStrictEqual({
+          decoded: expected,
+          reads: 1,
+        });
+      }
+    }
+
+    const sparse: Row[] = [];
+    sparse.length = 2;
+    sparse[0] = { kind: "add", id: 1, amount: 1.5, done: false };
+
+    expect(messageOf(() => loose(codec).pack(sparse))).toBe("Record 1 must be an object");
+  });
+
+  it("rejects a minus-zero count even when the payload is empty and keeps positive zero", () => {
+    const empty = codec.pack([]);
+    const negativeZero = new Float64Array(empty);
+    negativeZero[1] = -0;
+
+    expect(Object.is(negativeZero[1], -0)).toBe(true);
+    expect(messageOf(() => codec.unpack(negativeZero))).toBe("Invalid record count");
+
+    const positiveZero = new Float64Array(empty);
+    positiveZero[1] = 0;
+
+    expect(codec.unpack(positiveZero)).toStrictEqual([]);
   });
 });

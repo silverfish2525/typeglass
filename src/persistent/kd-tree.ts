@@ -1,4 +1,4 @@
-import { read, toItems } from "../internal/array";
+import { isArray, read, toItems } from "../internal/array";
 import { MutableHeap } from "../mutable/heap";
 import type { Checked, IsMutableInput, IsUnion, IsUntyped, Widen } from "../types/literal";
 
@@ -32,9 +32,11 @@ type ValidLengths<Entries extends readonly Entry[]> =
 type PlainPoint<Point extends readonly number[]> =
   IsUntyped<Point> extends true
     ? readonly number[]
-    : number extends Point["length"]
+    : true extends IsMutableInput<Point>
       ? readonly number[]
-      : { readonly [Index in keyof Point]: number };
+      : number extends Point["length"]
+        ? readonly number[]
+        : { readonly [Index in keyof Point]: number };
 
 type PointOf<Entries extends readonly Entry[]> =
   IsUntyped<Entries> extends true
@@ -214,7 +216,7 @@ export class KdTree<
       const point = read(points, index);
       checkPoint(point, width);
       width = point.length;
-      coords.push([...point]);
+      coords.push(toItems(point));
     }
 
     const order = Array.from({ length: size }, (_value, index) => index);
@@ -258,9 +260,10 @@ export class KdTree<
     const points: (readonly number[])[] = [];
     const values: unknown[] = [];
 
-    for (const [point, value] of toItems(entries)) {
-      points.push(point);
-      values.push(value);
+    // A generator may reuse its pair, so each pair is read before the next step.
+    for (const entry of isArray(entries) ? toItems(entries) : entries) {
+      points.push(entry[0]);
+      values.push(entry[1]);
     }
 
     return new KdTree<readonly number[], unknown>(treeToken, points, values);

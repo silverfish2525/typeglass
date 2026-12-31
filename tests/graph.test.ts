@@ -458,6 +458,14 @@ const graphWideSource = (
   value: Record<string, readonly string[]>
 ): Record<string, readonly string[]> => value;
 
+// oxlint-disable typescript/no-empty-object-type, typescript/ban-types -- Keyless shape tests use the empty object type.
+const keylessGraphInput: {} = { a: ["b"], b: [] };
+
+const keylessGraphUnion = (
+  flag: boolean
+): { readonly a: readonly ["b"]; readonly b: readonly [] } | {} =>
+  flag ? { a: ["b"], b: [] } : {};
+
 const graphUnionLeft = graphSource({ a: ["b"], b: [] });
 const graphUnionRight = graphSource({ a: [], b: [] });
 const graphUnion = (leftFirst: boolean) => Graph.from(leftFirst ? graphUnionLeft : graphUnionRight);
@@ -610,7 +618,49 @@ describe("union graph sources and mixed guards", () => {
     expect([reached.canReach("1", "2"), missed.canReach("1", "2")]).toStrictEqual([true, false]);
     expect([reached.hasEdge("1", "2"), missed.hasEdge("1", "2")]).toStrictEqual([true, false]);
   });
+
+  it("keeps empty and keyless graphs open while rejecting unknown literals", () => {
+    const keylessGraph = Graph.from(keylessGraphInput);
+    const emptyGraph = Graph.from({});
+    const unionGraph = Graph.from(keylessGraphUnion(true));
+    const name = graphStringKey;
+
+    expectTypeOf(keylessGraph.vertices()).toEqualTypeOf<readonly string[]>();
+    expectTypeOf(keylessGraph.hasVertex(name("a"))).toEqualTypeOf<boolean>();
+    expectTypeOf(keylessGraph.neighbors(name("a"))).toEqualTypeOf<readonly string[]>();
+    expectTypeOf(keylessGraph.canReach(name("a"), name("b"))).toEqualTypeOf<boolean>();
+    expectTypeOf(emptyGraph.vertices()).toEqualTypeOf<readonly string[]>();
+    expectTypeOf(emptyGraph.hasVertex(name("missing"))).toEqualTypeOf<boolean>();
+    expectTypeOf(emptyGraph.canReach(name("a"), name("b"))).toEqualTypeOf<boolean>();
+    expectTypeOf(unionGraph.vertices()).toEqualTypeOf<readonly string[]>();
+    expectTypeOf(unionGraph.neighbors(name("a"))).toEqualTypeOf<readonly string[]>();
+    expectTypeOf(unionGraph.canReach(name("a"), name("b"))).toEqualTypeOf<boolean>();
+
+    expect(keylessGraph.vertices()).toStrictEqual(["a", "b"]);
+    expect(keylessGraph.neighbors(name("a"))).toStrictEqual(["b"]);
+    expect(keylessGraph.canReach(name("a"), name("b"))).toBe(true);
+    expect(emptyGraph.vertices()).toStrictEqual([]);
+    expect(emptyGraph.hasVertex(name("missing"))).toBe(false);
+    expect(unionGraph.vertices()).toStrictEqual(["a", "b"]);
+    expect(unionGraph.canReach(name("a"), name("b"))).toBe(true);
+  });
 });
+
+export const rejectedEmptyTargets = (): void => {
+  const keylessGraph = Graph.from(keylessGraphInput);
+  const emptyGraph = Graph.from({});
+  const unionGraph = Graph.from(keylessGraphUnion(true));
+  const name = graphStringKey;
+
+  // @ts-expect-error -- a literal neighbor is still a typo on a keyless graph
+  keylessGraph.neighbors("missing");
+  // @ts-expect-error -- a literal source is still a typo on a keyless graph
+  keylessGraph.canReach("a", name("b"));
+  // @ts-expect-error -- an empty graph has no known vertex literal
+  emptyGraph.neighbors("missing");
+  // @ts-expect-error -- a union with a keyless member still rejects unknown literals
+  unionGraph.canReach("a", name("b"));
+};
 
 export const rejectedVariableTargets = (): void => {
   const misspelled: { a: "typo"[]; b: "a"[] } = { a: [], b: ["a"] };

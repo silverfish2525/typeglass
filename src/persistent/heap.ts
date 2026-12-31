@@ -1,7 +1,7 @@
 import type { Comparator, Direction, NaturalComparator } from "../comparator";
 import { compareBigInts, compareNumbers, compareStrings, requireRealOrder } from "../comparator";
 import { toItems } from "../internal/array";
-import type { Checked, Meet, Widen } from "../types/literal";
+import type { Checked, Meet, ViewEvidence, Widen } from "../types/literal";
 import type { BuiltInOrder, IsKnownDirection, PossibleOrder, Run, Scalar } from "../types/order";
 
 interface Branch<T> {
@@ -97,46 +97,59 @@ type FromSorted<T, Items extends readonly unknown[], D extends Direction> =
       ? Heap<T, HasItems<Items>, Sorted, D>
       : Heap<T>;
 
+/** Evidence shared by every heap and any view that keeps its evidence. */
+interface HeapView<
+  T,
+  NonEmpty extends boolean,
+  Values extends readonly T[],
+  Order extends Direction,
+> {
+  readonly "~evidence"?: readonly [T, NonEmpty, Values, Order];
+}
+
 /** What every possible heap accepts. An argument for one of several heaps must fit them all. */
-type HeapItem<S> = Meet<S extends Heap<infer T, infer _N, infer _V, infer _O> ? [T] : never>;
+type HeapItem<S> = Meet<S extends HeapView<infer T, infer _N, infer _V, infer _O> ? [T] : never>;
 
 type HeapFilledFlags<S> =
   S extends Heap<infer _T, infer _N, infer _V, infer _O>
     ? [S] extends [Heap<infer _T2, true, infer _V2, infer _O2>]
       ? true
       : false
-    : false;
+    : S extends HeapView<infer _T, infer N, infer _V, infer _O>
+      ? N extends true
+        ? true
+        : false
+      : false;
 
-type HeapFilled<S, Message extends string> = false extends HeapFilledFlags<S> ? Message : never;
-
-/** Structural evidence shared by every heap, for overload implementation signatures. */
-interface HeapEvidence {
-  readonly "~evidence"?: readonly [readonly unknown[], Direction];
-}
+type HeapFilled<S, Message extends string> = [ViewEvidence<S>] extends [never]
+  ? false extends HeapFilledFlags<S>
+    ? Message
+    : never
+  : ViewEvidence<S>;
 
 type HeapPush<S, Value> =
-  S extends Heap<infer T, infer _N, infer V, infer O>
+  S extends HeapView<infer T, infer _N, infer V, infer O>
     ? V extends readonly T[]
       ? Heap<T, true, Pushed<T, V, Value & T, O>, O>
       : never
     : never;
 
 type HeapPeek<S> =
-  S extends Heap<infer T, infer _N, infer V, infer _O>
+  S extends HeapView<infer T, infer _N, infer V, infer _O>
     ? V extends readonly T[]
       ? Minimum<T, V>
       : never
     : never;
 
 type HeapPop<S> =
-  S extends Heap<infer T, infer _N, infer V, infer O>
+  S extends HeapView<infer T, infer _N, infer V, infer O>
     ? V extends readonly T[]
       ? Popped<T, V, O>
       : never
     : never;
 
 type HeapNarrowed<S> =
-  S extends Heap<infer T, infer N, infer V, infer O>
+  S extends HeapView<infer T, infer N, infer V, infer O>
     ? V extends readonly T[]
       ? N extends false
         ? never
@@ -158,7 +171,7 @@ export class Heap<
   Values extends readonly T[] = readonly T[],
   Order extends Direction = Direction,
 > {
-  declare readonly "~evidence"?: readonly [Values, Order];
+  declare readonly "~evidence"?: readonly [T, NonEmpty, Values, Order];
   readonly #root: Branch<T> | null;
   readonly #compare: Comparator<T>;
   readonly #size: number;
@@ -278,17 +291,17 @@ export class Heap<
 
   /** Narrow a dynamically built heap before direct access. */
   isNonEmpty(): this is Heap<T, true, Values, Order>;
-  isNonEmpty<S extends HeapEvidence>(this: S): this is HeapNarrowed<S>;
+  isNonEmpty<S extends object>(this: Checked<ViewEvidence<S>, S>): this is HeapNarrowed<S>;
   isNonEmpty(): this is Heap<T, true, Values, Order> {
     return this.#nonEmpty;
   }
 
   /** Insert in O(log n), preserving the original heap. */
-  push<S extends HeapEvidence, const Value extends HeapItem<S>>(
-    this: S,
+  push<S extends object, const Value extends HeapItem<S>>(
+    this: Checked<ViewEvidence<S>, S>,
     value: Value
   ): HeapPush<S, Value>;
-  push(value: T): HeapEvidence | never {
+  push(value: T): HeapView<unknown, boolean, readonly unknown[], Direction> | never {
     return new Heap(
       construct,
       meld(this.#root, leaf(value), this.#compare),
@@ -299,7 +312,7 @@ export class Heap<
   }
 
   /** Read the minimum in O(1) after establishing non-emptiness. */
-  peek<S extends HeapEvidence>(
+  peek<S extends object>(
     this: Checked<HeapFilled<S, "This heap may be empty. Check isNonEmpty() or use tryPeek().">, S>
   ): HeapPeek<S>;
   peek(): T {
@@ -321,10 +334,10 @@ export class Heap<
   }
 
   /** Remove the minimum in O(log n), sharing untouched subtrees. */
-  pop<S extends HeapEvidence>(
+  pop<S extends object>(
     this: Checked<HeapFilled<S, "This heap may be empty. Check isNonEmpty() or use tryPop().">, S>
   ): HeapPop<S>;
-  pop(): readonly [unknown, HeapEvidence] | never {
+  pop(): readonly [unknown, HeapView<unknown, boolean, readonly unknown[], Direction>] | never {
     const root = this.#root;
 
     if (root === null) {

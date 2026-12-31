@@ -46,10 +46,11 @@ type TypedMapModel =
       readonly kind: "typed-map";
       readonly entries: readonly { readonly name: string; readonly value: string }[];
       readonly more: number;
+      readonly maybeMore?: boolean;
     }
   | {
       readonly kind: "typed-map";
-      readonly keyType: "string" | "number";
+      readonly keyType: "string" | "number" | "unknown";
       readonly itemType: string;
     };
 
@@ -68,7 +69,12 @@ interface BitsModel {
 }
 
 type GraphModel =
-  | { readonly kind: "graph"; readonly vertices: readonly GraphVertex[]; readonly more: number }
+  | {
+      readonly kind: "graph";
+      readonly vertices: readonly GraphVertex[];
+      readonly more: number;
+      readonly maybeMore?: boolean;
+    }
   | { readonly kind: "graph"; readonly itemType: string };
 
 type MatrixModel =
@@ -114,14 +120,18 @@ const escapeControl = (character: string): string => {
 
 const escapeText = (text: string): string => text.replaceAll(controlCharacter, escapeControl);
 
-/** Show text on one line, cut to the limit. Quotes make an empty or blank name visible. */
+/** Quote a name that edge space, a leading quote, a comma, an arrow or a backslash would merge into drawing syntax. */
+const needsQuotes = /^$|^\s|^"|\s$|, |→|\\/u;
+
+const quoteName = (name: string): string => (needsQuotes.test(name) ? JSON.stringify(name) : name);
+
+/** Show text on one line, cut to the limit. */
 const formatText = (text: string, limit: number): string => {
-  const visible = text.trim() === "" ? JSON.stringify(text) : text;
   let shown = "";
   let shortened = "";
   let width = 0;
 
-  for (const { segment } of graphemeSegmenter.segment(visible)) {
+  for (const { segment } of graphemeSegmenter.segment(text)) {
     const escaped = escapeText(segment);
     width += stringWidth(escaped);
 
@@ -176,6 +186,12 @@ const fitLabels = (
 const pushMore = (lines: string[], more: number, indent: string): void => {
   if (more > 0) {
     lines.push(`${indent}… ${more} more`);
+  }
+};
+
+const pushMaybeMore = (lines: string[], maybeMore: boolean | undefined): void => {
+  if (maybeMore === true) {
+    lines.push("  … maybe more");
   }
 };
 
@@ -585,17 +601,18 @@ const drawTypedMap = (model: TypedMapModel): string => {
     return fitHeading("TypedMap, holds ", model.itemType, ` under ${model.keyType} keys:`);
   }
 
-  const { entries, more } = model;
+  const { entries, more, maybeMore } = model;
 
   if (entries.length === 0) {
-    const lines = [more > 0 ? "TypedMap:" : "TypedMap, empty:"];
+    const lines = [more > 0 || maybeMore === true ? "TypedMap:" : "TypedMap, empty:"];
 
     pushMore(lines, more, "  ");
+    pushMaybeMore(lines, maybeMore);
 
     return lines.join("\n");
   }
 
-  const rawNames = entries.map((entry) => entry.name);
+  const rawNames = entries.map((entry) => quoteName(entry.name));
   const rawValues = entries.map((entry) => entry.value);
 
   const labels = fitLabels([...rawNames, ...rawValues], (items) => {
@@ -619,6 +636,7 @@ const drawTypedMap = (model: TypedMapModel): string => {
   }
 
   pushMore(lines, more, "  ");
+  pushMaybeMore(lines, maybeMore);
 
   return lines.join("\n");
 };
@@ -666,7 +684,7 @@ const trieLabel = (node: TrieNode, linePrefix: string): string => {
   const end = node.wordEnd ? "·" : "";
   const width = Math.max(0, drawingWidth - stringWidth(linePrefix) - stringWidth(end));
 
-  return `${formatText(node.segment, width)}${end}`;
+  return `${formatText(quoteName(node.segment), width)}${end}`;
 };
 
 const drawTrie = (model: TrieModel): string => {
@@ -788,16 +806,20 @@ const graphTargetSuffix = (vertex: GraphVertex): string => {
     return "";
   }
 
-  return moreTargets === 1 ? ", …" : `, … ${moreTargets} more`;
+  return `, … ${moreTargets} more`;
 };
 
-const drawGraphList = (vertices: readonly GraphVertex[], more: number): string => {
+const drawGraphList = (
+  vertices: readonly GraphVertex[],
+  more: number,
+  maybeMore: boolean | undefined
+): string => {
   const lines = ["Graph:"];
 
   for (const vertex of vertices) {
     if (vertex.targets === null) {
       const [name] = fitLabels(
-        [vertex.name],
+        [quoteName(vertex.name)],
         (labels) => stringWidth("  ") + stringWidth(labels[0] ?? "") + stringWidth(" → ?")
       );
 
@@ -807,7 +829,7 @@ const drawGraphList = (vertices: readonly GraphVertex[], more: number): string =
 
     if (vertex.targets.length === 0) {
       const [name] = fitLabels(
-        [vertex.name],
+        [quoteName(vertex.name)],
         (labels) => stringWidth("  ") + stringWidth(labels[0] ?? "")
       );
 
@@ -815,17 +837,20 @@ const drawGraphList = (vertices: readonly GraphVertex[], more: number): string =
       continue;
     }
 
-    const labels = fitLabels([vertex.name, ...vertex.targets], (items) => {
-      const [name, ...targets] = items;
+    const labels = fitLabels(
+      [quoteName(vertex.name), ...vertex.targets.map(quoteName)],
+      (items) => {
+        const [name, ...targets] = items;
 
-      return (
-        stringWidth("  ") +
-        stringWidth(name ?? "") +
-        stringWidth(" → ") +
-        stringWidth(targets.join(", ")) +
-        stringWidth(graphTargetSuffix(vertex))
-      );
-    });
+        return (
+          stringWidth("  ") +
+          stringWidth(name ?? "") +
+          stringWidth(" → ") +
+          stringWidth(targets.join(", ")) +
+          stringWidth(graphTargetSuffix(vertex))
+        );
+      }
+    );
 
     const [name, ...targets] = labels;
 
@@ -833,6 +858,7 @@ const drawGraphList = (vertices: readonly GraphVertex[], more: number): string =
   }
 
   pushMore(lines, more, "  ");
+  pushMaybeMore(lines, maybeMore);
 
   return lines.join("\n");
 };
@@ -843,16 +869,26 @@ const fitsGraphPicture = (vertices: readonly GraphVertex[], more: number): boole
   }
 
   let edgeCount = 0;
+  const seenEdges = new Set<string>();
 
   for (const vertex of vertices) {
     if (vertex.targets === null || (vertex.moreTargets ?? 0) > 0) {
       return false;
     }
 
-    edgeCount += vertex.targets.length;
+    for (const target of vertex.targets) {
+      const key = edgeKey(vertex.name, target);
 
-    if (edgeCount > 8) {
-      return false;
+      if (seenEdges.has(key)) {
+        return false;
+      }
+
+      seenEdges.add(key);
+      edgeCount += 1;
+
+      if (edgeCount > 8) {
+        return false;
+      }
     }
   }
 
@@ -864,10 +900,10 @@ const drawGraph = (model: GraphModel): string => {
     return fitHeading("Graph, holds ", model.itemType, ":");
   }
 
-  const { vertices, more } = model;
+  const { vertices, more, maybeMore } = model;
 
-  if (!fitsGraphPicture(vertices, more)) {
-    return drawGraphList(vertices, more);
+  if (maybeMore === true || !fitsGraphPicture(vertices, more)) {
+    return drawGraphList(vertices, more, maybeMore);
   }
 
   const edges: { readonly from: string; readonly to: string }[] = [];
@@ -881,7 +917,7 @@ const drawGraph = (model: GraphModel): string => {
   const path = longestSimplePath(vertices);
 
   if (path.length < 3) {
-    return drawGraphList(vertices, more);
+    return drawGraphList(vertices, more, maybeMore);
   }
 
   const edgeSet = new Set(edges.map((edge) => edgeKey(edge.from, edge.to)));
@@ -908,7 +944,7 @@ const drawGraph = (model: GraphModel): string => {
   }
 
   const labels = fitLabels(
-    path,
+    path.map(quoteName),
     (pathLabels) => 2 + renderBoxRow(pathLabels, "separate", connectors).width
   );
 
@@ -918,7 +954,7 @@ const drawGraph = (model: GraphModel): string => {
 
   if (remaining.length > 0) {
     const edgeLabels = fitLabels(
-      remaining.map((edge) => `${edge.from} → ${edge.to}`),
+      remaining.map((edge) => `${quoteName(edge.from)} → ${quoteName(edge.to)}`),
       (items) => stringWidth("  also: ") + stringWidth(items.join(", "))
     );
 
@@ -933,7 +969,7 @@ const drawGraph = (model: GraphModel): string => {
 
   if (unconnectedNames.length > 0) {
     const unconnected = fitLabels(
-      unconnectedNames,
+      unconnectedNames.map(quoteName),
       (items) => stringWidth("  unconnected: ") + stringWidth(items.join(", "))
     );
 

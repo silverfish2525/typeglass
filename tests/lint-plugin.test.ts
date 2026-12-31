@@ -1,5 +1,5 @@
 // oxlint-disable import/no-nodejs-modules, node/no-sync -- The test compares the table with the package exports.
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 
 import { RuleTester } from "vite-plus/lint/plugins-dev";
 import { describe, expect, it } from "vite-plus/test";
@@ -14,7 +14,35 @@ RuleTester.it = it;
 const tester = new RuleTester({ languageOptions: { parserOptions: { lang: "ts" } } });
 
 const start =
-  'import { Bits, Dictionary, List, Matrix, MutableOrderedSet, MutableQueue, MutableSequence, MutableStack, Queue, Rope, Stack, Stack as S, TypedMap } from "typeglass"; const stack = Stack.of(1);';
+  'import { Bits, Dictionary, List, Matrix, MutableOrderedSet, MutableQueue, MutableSequence, MutableStack, Queue, Rope, Stack, Stack as S, TypedMap } from "typeglass"; import * as T from "typeglass"; const stack = Stack.of(1);';
+
+const findingProgram = `import { Stack as S } from "typeglass";
+const stack = S.of(1);
+const push = "peek";
+stack[push]();
+stack["push"](2);
+const alias = stack;
+alias.push(3);
+stack.push(4);`;
+
+const docPrograms = (): string[] => {
+  const directory = new URL("../docs/", import.meta.url);
+  const programs: string[] = [];
+
+  for (const entry of readdirSync(directory, { withFileTypes: true })) {
+    if (!entry.isFile() || !entry.name.endsWith(".md")) {
+      continue;
+    }
+
+    const source = readFileSync(new URL(entry.name, directory), "utf-8");
+
+    for (const match of source.matchAll(/^```ts\n(?<code>.*?)^```$/gmsu)) {
+      programs.push(match.groups?.["code"] ?? "");
+    }
+  }
+
+  return programs;
+};
 
 const invalid = [
   "stack.push(2);",
@@ -32,6 +60,13 @@ const invalid = [
   "const matrix = Matrix.zeros(2, 2); matrix.multiply(matrix);",
   "const typedMap = TypedMap.of({ a: 1 }); typedMap.set('a', 2);",
   "const queue = Queue.of(1); queue.enqueue(2);",
+  "const alias = stack; alias.push(2);",
+  "const alias = Stack.of(1); const second = alias; second.push(2);",
+  'const list = List.of(1); list["push"](2);',
+  "const list = List.of(1); list[`push`](2);",
+  "T.Stack.of(1).push(2);",
+  'const namespaced = T.Stack.of(1); namespaced["push"](2);',
+  "const renamed = S.of(1); renamed.push(2);",
 ];
 
 const valid = [
@@ -47,6 +82,22 @@ const valid = [
   "const mutableQueue = MutableQueue.from([1]); mutableQueue.enqueue(2);",
   "const mutableSet = new MutableOrderedSet<number>(() => 0); mutableSet.add(1);",
   "const mutableStack = MutableStack.of(1); mutableStack.pop();",
+  'const push = "peek"; stack[push]();',
+  'const method = "push"; stack[method]();',
+  // oxlint-disable-next-line no-template-curly-in-string -- This string is source code with a computed template-literal key.
+  "stack[`${'push'}`](2);",
+  "{ const stack = [1]; stack.push(2); }",
+  "{ const T = { Stack: { of: () => [1] } }; const x = T.Stack.of(1); x.push(2); }",
+  "{ const S = { of: () => [1] }; const x = S.of(1); x.push(2); }",
+  "let mutable = Stack.of(1); mutable.push(2);",
+  "var variable = Stack.of(1); variable.push(2);",
+  "let reassigned = Stack.of(1); reassigned = Stack.of(2); reassigned.push(2);",
+  "const [destructured] = [Stack.of(1)]; destructured.push(2);",
+  "const a = a.push(1); a.push(2);",
+  "const first = second; const second = first; first.push(2);",
+  "const instance = Stack.of(1); instance.of(2).push(3);",
+  "Stack.push();",
+  "T.Stack.push();",
 ];
 
 const exportedName = (match: RegExpMatchArray): string => match.groups?.["name"] ?? "";
@@ -65,9 +116,20 @@ describe("persistent methods", () => {
 
 // oxlint-disable-next-line vitest/require-hook -- The tester defines the tests itself.
 tester.run("no-ignored-result", noIgnoredResult, {
-  invalid: invalid.map((code) => ({ code: `${start} ${code}`, errors: 1 })),
+  invalid: [
+    ...invalid.map((code) => ({ code: `${start} ${code}`, errors: 1 })),
+    {
+      code: findingProgram,
+      errors: [
+        { message: /Use the result of push\(\)/u, line: 5 },
+        { message: /Use the result of push\(\)/u, line: 7 },
+        { message: /Use the result of push\(\)/u, line: 8 },
+      ],
+    },
+  ],
   valid: [
     ...valid.map((code) => `${start} ${code}`),
     'import { Stack } from "other"; Stack.of(1).push(2);',
+    ...docPrograms(),
   ],
 });

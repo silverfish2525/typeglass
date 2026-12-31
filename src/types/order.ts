@@ -1,5 +1,5 @@
 import type { Direction } from "../comparator";
-import type { Digit, UnsignedIntegerLess } from "./integer";
+import type { Digit, IsPlainNumberLiteral, UnsignedIntegerLess } from "./integer";
 import type { IsOpenKey, IsUnion } from "./literal";
 
 type Whole<S extends string> = S extends `${infer Digits}.${string}` ? Digits : S;
@@ -53,13 +53,14 @@ type IsUnsignedDecimal<S extends string> = S extends `${infer Digits}.${infer Re
   : false;
 
 /** Exponents, brands, template patterns and Infinity have no plain spelling, so they stay unordered. */
-type IsPlainNumber<N extends number> = number extends N
-  ? false
-  : `${N}` extends `${bigint}`
-    ? IsSignedDigits<`${N}`>
-    : `${N}` extends `-${infer Digits}`
-      ? IsUnsignedDecimal<Digits>
-      : IsUnsignedDecimal<`${N}`>;
+type IsPlainNumber<N extends number> =
+  IsPlainNumberLiteral<N> extends true
+    ? `${N}` extends `${bigint}`
+      ? IsSignedDigits<`${N}`>
+      : `${N}` extends `-${infer Digits}`
+        ? IsUnsignedDecimal<Digits>
+        : IsUnsignedDecimal<`${N}`>
+    : false;
 
 /** The wide bigint type is not a literal, and brands or long literals fall back. */
 type IsPlainBigInt<N extends bigint> = bigint extends N ? false : IsSignedDigits<`${N}`>;

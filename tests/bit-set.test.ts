@@ -4,6 +4,19 @@ import { BitSet } from "../src/mutable/bit-set";
 
 const asNumber = (value: number): number => value;
 
+type BrandIndex = number & { readonly index: unique symbol };
+
+const isBrandIndex = (value: number): value is BrandIndex =>
+  Number.isInteger(value) && value >= 0 && value <= 3;
+
+const checkedBrandIndex = (value: number): BrandIndex => {
+  if (!isBrandIndex(value)) {
+    throw new RangeError("Invalid index");
+  }
+
+  return value;
+};
+
 const sizes = [0, 1, 2, 3, 31, 32, 33, 63, 64, 65];
 
 const createRandom = (seed: number): (() => number) => {
@@ -503,5 +516,27 @@ describe("bit set", () => {
 
   it("matches a plain Set across random operations", () => {
     expect(randomMismatches()).toStrictEqual([]);
+  });
+
+  it("accepts validated branded sizes and bounds", () => {
+    const bits = BitSet.empty(3);
+    const index = checkedBrandIndex(1);
+    const boundary = checkedBrandIndex(3);
+
+    expectTypeOf(bits.has(index)).toEqualTypeOf<boolean>();
+    expectTypeOf(bits.add(index)).toEqualTypeOf<BitSet<3>>();
+    expectTypeOf(bits.delete(index)).toEqualTypeOf<boolean>();
+    expectTypeOf(bits.toggle(index)).toEqualTypeOf<BitSet<3>>();
+    expectTypeOf(bits.next(boundary)).toEqualTypeOf<number | undefined>();
+
+    expect(bits.add(index).has(index)).toBe(true);
+    expect(bits.next(index)).toBe(1);
+    expect(bits.delete(index)).toBe(true);
+
+    const sized = BitSet.empty(checkedBrandIndex(3));
+
+    expect(sized.size).toBe(3);
+    expect(sized.add(checkedBrandIndex(2)).has(checkedBrandIndex(2))).toBe(true);
+    expect(sized.next(checkedBrandIndex(1))).toBe(2);
   });
 });

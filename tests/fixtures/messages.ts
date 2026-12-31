@@ -1,7 +1,9 @@
+import { shortestPath } from "../../src/algorithms/graph";
 import { compareNumbers, reverseOrder } from "../../src/comparator";
 import { BitSet } from "../../src/mutable/bit-set";
 import { FenwickTree } from "../../src/mutable/fenwick-tree";
 import { Bits } from "../../src/persistent/bits";
+import { Graph } from "../../src/persistent/graph";
 import { Heap } from "../../src/persistent/heap";
 import { KdTree } from "../../src/persistent/kd-tree";
 import { List } from "../../src/persistent/list";
@@ -33,6 +35,13 @@ FenwickTree.zeros(3).get(3);
 FenwickTree.zeros(3).sum(2, 1);
 FenwickTree.zeros(3).sum(4);
 FenwickTree.zeros(-1);
+declare const unionIndex: 1 | -1;
+declare const unionFraction: 1 | 1.5;
+declare const unionHuge: 1 | 9007199254740992;
+FenwickTree.zeros(3).get(unionIndex);
+FenwickTree.zeros(3).sum(unionFraction);
+BitSet.empty(unionHuge);
+Bits.from(unionIndex);
 
 Stack.empty().peek();
 Queue.empty().peek();
@@ -46,6 +55,9 @@ OrderedSet.of(1, 2).intersection(OrderedSet.of(1n, 2n));
 OrderedSet.of(1).union(OrderedSet.empty(reverseOrder(compareNumbers)));
 
 createPool({ threads: -1 });
+
+const pathGraph = Graph.from({ home: ["shop"], shop: [] } as const);
+shortestPath(pathGraph, "home", "sho");
 
 // The 21 generic wrappers keep the accepted calls they had before the message change.
 export const mul = <M extends Matrix>(m: M) => m.multiply(m);

@@ -26,10 +26,14 @@ const keyComparator =
  * A mutable sorted multimap that keeps multiple values per key in insertion order.
  *
  * Keys are ordered by the supplied {@link Comparator}, and repeated entries for one key are
- * ordered by an increasing internal id. `add`, `has`, `count`, `getAll`, `first`, `delete`,
- * `deleteAll`, and `keys` run in O(log n) time, or O(log n + k) for `k` entries returned or
- * removed. `clear` and `size` are O(1). Iteration yields readonly `[key, value]` pairs sorted by
- * key and then insertion order. Mutating the map during iteration invalidates the iterator.
+ * ordered by an increasing internal id. The comparator must be deterministic and define a total
+ * order. A given function must not change the collection while it runs. `add`, `has`, `count`, and `first` run in
+ * O(log n) time. `getAll` runs in O(log n + k) time for `k` values, `delete` in O(log n + k) time
+ * for `k` entries for a key, and `deleteAll` in O(log n + k log n) time for `k` removed entries
+ * (an unsuccessful `deleteAll` still takes O(log n) time). `keys` and iteration run in O(n) time
+ * and O(h) space for tree height `h`. `clear` and `size` are O(1). Iteration yields readonly
+ * `[key, value]` pairs sorted by key and then insertion order. Mutating the map during iteration
+ * invalidates the iterator.
  *
  * @typeParam K - Key type. Invariant because keys are both accepted and yielded by the map.
  * @typeParam V - Value type. Invariant because values are both accepted and yielded by the map.
@@ -54,8 +58,8 @@ export class MutableMultiMap<in out K, in out V> implements Iterable<readonly [K
     this.#map = new MutableOrderedMap<KeyEntry<K>, V>(keyComparator(compare));
 
     if (entries !== undefined) {
-      for (const [key, value] of entries) {
-        this.add(key, value);
+      for (const entry of entries) {
+        this.add(entry[0], entry[1]);
       }
     }
   }

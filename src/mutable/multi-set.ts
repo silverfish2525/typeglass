@@ -25,11 +25,15 @@ const entryComparator =
  * A mutable sorted multiset that keeps duplicate values in insertion order.
  *
  * Values are ordered by the supplied {@link Comparator}, and equal values are kept once per
- * insertion, ordered by an increasing internal id. `add`, `has`, `count`, `delete`, `deleteAll`,
- * `at`, `rank`, `first`, `last`, `lowerBound`, `upperBound`, `floor`, and `lower` run in O(log n)
- * time. `clear` runs in O(1) time, and `size` is O(1). Iteration is lazy and yields values in
- * ascending comparator order, with equal values in insertion order. Mutating the set during
- * iteration invalidates the iterator.
+ * insertion, ordered by an increasing internal id. The comparator must be deterministic and define
+ * a total order. A given function must not change the collection while it runs. `add`, `has`,
+ * `count`, `delete`, `at`,
+ * `rank`, `first`, `last`, `lowerBound`, `upperBound`, `floor`, and `lower` run in O(log n) time.
+ * `deleteAll` runs in O(log n + k log n) time for `k` removed values (an unsuccessful `deleteAll`
+ * still takes O(log n) time), and `range` runs in O(log n + k) time for `k` yielded values.
+ * `clear` runs in O(1) time, and `size` is O(1). Iteration is lazy and yields values in ascending
+ * comparator order, with equal values in insertion order, in O(n) time and O(h) space for tree
+ * height `h`. Mutating the set during iteration invalidates the iterator.
  *
  * @typeParam T - Member type. Invariant because members are both accepted and yielded by the set.
  */
