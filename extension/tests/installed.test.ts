@@ -351,6 +351,13 @@ const verifyCases = (
 
 const setup = prepare();
 
+const randomCases = [
+  ...Map.groupBy(
+    createRandomDrawingCases(),
+    ({ expression }) => /[A-Z]\w+/u.exec(expression)?.[0] ?? expression
+  ),
+];
+
 describe("installed package consumer", () => {
   // oxlint-disable-next-line vitest/no-hooks -- The packed consumer is shared by the assertions.
   afterAll(() => {
@@ -452,41 +459,43 @@ describe("installed package consumer", () => {
     expect([...drawings.entries()]).toStrictEqual([...expected]);
   });
 
-  it("matches the final drawing with the real contents for 200 random collections of every kind", async () => {
-    const cases = createRandomDrawingCases();
-    const consumerDirectory = Path.join(setup.scratchDirectory, "random");
+  it.each(randomCases)(
+    "matches 200 random drawings of %s with the real contents",
+    async (kind, cases) => {
+      const consumerDirectory = Path.join(setup.scratchDirectory, `random-${kind}`);
 
-    const source = [
-      "import {",
-      "  Bits,",
-      "  Graph,",
-      "  Heap,",
-      "  List,",
-      "  Matrix,",
-      "  MutableQueue,",
-      "  MutableStack,",
-      "  OrderedSet,",
-      "  Queue,",
-      "  Stack,",
-      "  Trie,",
-      "  TypedMap,",
-      "  compareNumbers,",
-      "  reverseOrder,",
-      '} from "typeglass";',
-      ...cases.map((item, index) => `export const case${index} = ${item.expression};`),
-      "",
-    ].join("\n");
+      const source = [
+        "import {",
+        "  Bits,",
+        "  Graph,",
+        "  Heap,",
+        "  List,",
+        "  Matrix,",
+        "  MutableQueue,",
+        "  MutableStack,",
+        "  OrderedSet,",
+        "  Queue,",
+        "  Stack,",
+        "  Trie,",
+        "  TypedMap,",
+        "  compareNumbers,",
+        "  reverseOrder,",
+        '} from "typeglass";',
+        ...cases.map((item, index) => `export const case${index} = ${item.expression};`),
+        "",
+      ].join("\n");
 
-    const consumer = writeConsumer(consumerDirectory, setup.storePackage, source, false);
-    const names = cases.map((_item, index) => `case${index}`);
+      const consumer = writeConsumer(consumerDirectory, setup.storePackage, source, false);
+      const names = cases.map((_item, index) => `case${index}`);
 
-    const drawings = await drawingsFrom(
-      consumer.directory,
-      consumer.fileName,
-      consumer.source,
-      names
-    );
+      const drawings = await drawingsFrom(
+        consumer.directory,
+        consumer.fileName,
+        consumer.source,
+        names
+      );
 
-    expect(verifyCases(cases, names, drawings)).toStrictEqual([]);
-  });
+      expect(verifyCases(cases, names, drawings)).toStrictEqual([]);
+    }
+  );
 });
