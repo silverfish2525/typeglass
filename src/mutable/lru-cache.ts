@@ -34,6 +34,8 @@ export class LruCache<
   in out K = Rejected<"Write the key type: new LruCache<string, number>()">,
   in out V = Rejected<"Write the value type: new LruCache<string, number>()">,
 > implements Iterable<readonly [K, V]> {
+  /** Phantom write evidence, never set at runtime. */
+  declare readonly "~writes"?: (item: [K, V]) => [K, V];
   readonly #capacity: number;
   readonly #slots = new Map<K, number>();
   #keys: Slot<K>[] = [];

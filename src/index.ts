@@ -25,6 +25,7 @@ export { Graph } from "./persistent/graph";
 export { allDistances, type DistanceTable } from "./algorithms/all-distances";
 
 export {
+  type PathValue,
   distancesFrom,
   findCycle,
   shortestPath,

@@ -87,6 +87,15 @@ describe("withDrawing", () => {
     });
   });
 
+  it("uses a fence that backticks in the drawing cannot close", () => {
+    expect(withDrawing(original, "Trie:\n  ````")).toStrictEqual({
+      contents: {
+        kind: "markdown",
+        value: "`````text\nTrie:\n  ````\n`````\n\nOriginal TypeScript hover",
+      },
+    });
+  });
+
   it("keeps a string hover unchanged", () => {
     const hover: Hover = { contents: "Original TypeScript hover" };
 

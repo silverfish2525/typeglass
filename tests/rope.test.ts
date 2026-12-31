@@ -99,6 +99,50 @@ describe("rope", () => {
     expect(rope.toString()).toBe("abcdef");
   });
 
+  it("rejects lengths outside the safe integer range and keeps old ropes usable", () => {
+    let rope = Rope.from("x");
+
+    for (let index = 0; index < 52; index += 1) {
+      rope = rope.concat(rope);
+    }
+
+    expect(rope).toHaveLength(2 ** 52);
+    // oxlint-disable-next-line unicorn/prefer-at -- Exercise charAt at the final UTF-16 unit.
+    expect(rope.charAt(rope.length - 1)).toBe("x");
+    expect(rope.concat("!").charAt(rope.length)).toBe("!");
+    expect(rope.concat("!").slice(-1).toString()).toBe("!");
+    expect(() => rope.concat(rope)).toThrow(RangeError);
+    expect(rope).toHaveLength(2 ** 52);
+    expect(rope.charAt(0)).toBe("x");
+    // oxlint-disable-next-line unicorn/prefer-at -- Exercise charAt at the final UTF-16 unit.
+    expect(rope.charAt(rope.length - 1)).toBe("x");
+
+    let lower = Rope.from("x");
+    let chunk = Rope.from("x");
+
+    for (let exponent = 0; exponent < 51; exponent += 1) {
+      chunk = chunk.concat(chunk);
+      lower = lower.concat(chunk);
+    }
+
+    const nearMax = lower.concat(rope);
+
+    expect(nearMax).toHaveLength(Number.MAX_SAFE_INTEGER);
+    expect(nearMax.charAt(0)).toBe("x");
+    // oxlint-disable-next-line unicorn/prefer-at -- Exercise charAt at the final UTF-16 unit.
+    expect(nearMax.charAt(nearMax.length - 1)).toBe("x");
+    expect(() => nearMax.concat("a")).toThrow(RangeError);
+    expect(() => nearMax.insert(0, "ab")).toThrow(RangeError);
+    expect(() => nearMax.replace(0, 0, "ab")).toThrow(RangeError);
+    expect(() => nearMax.replace(nearMax.length, nearMax.length, "ab")).toThrow(RangeError);
+    expect(nearMax).toHaveLength(Number.MAX_SAFE_INTEGER);
+    expect(nearMax.charAt(0)).toBe("x");
+    // oxlint-disable-next-line unicorn/prefer-at -- Exercise charAt at the final UTF-16 unit.
+    expect(nearMax.charAt(nearMax.length - 1)).toBe("x");
+    expect(nearMax.slice(0, 2).toString()).toBe("xx");
+    expect(nearMax.slice(-2).toString()).toBe("xx");
+  });
+
   it("counts lines across leaf boundaries", () => {
     const boundaryNewline = `${"a".repeat(1023)}\n${"b".repeat(1024)}`;
     const newlineBefore = Rope.from(boundaryNewline);

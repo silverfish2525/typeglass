@@ -1,27 +1,29 @@
 import { compareNumbers } from "../comparator";
 import { at, read } from "../internal/array";
 import { IndexedHeap } from "../mutable/indexed-heap";
-import type { AnyGraph, AnyVertex, Graph, IsOpenGraph, VertexArgument } from "../persistent/graph";
-import type { NameLookup } from "../types/fields";
+import type { AnyGraph, AnyVertex, Graph, VertexArgument } from "../persistent/graph";
+import type { IsClosedKeys, NameLookup } from "../types/fields";
 import type { Acyclic } from "../types/reachability";
 import type { ReachabilityOf, WeightOf } from "./all-distances";
 
 type Adjacency = Readonly<Record<string, readonly string[]>>;
 
-type VertexOf<G extends Adjacency> = keyof G & string;
-
 type TopologicalSortOf<S> =
-  S extends Graph<infer A, infer _Keys>
-    ? IsOpenGraph<S> extends true
-      ? readonly string[] | undefined
-      : TopologicalSortResult<A>
+  S extends Graph<infer A, infer Keys>
+    ? IsClosedKeys<Keys> extends true
+      ? A extends unknown
+        ? TopologicalSortResult<A>
+        : never
+      : readonly string[] | undefined
     : never;
 
 type FindCycleOf<S> =
-  S extends Graph<infer A, infer _Keys>
-    ? IsOpenGraph<S> extends true
-      ? CycleTuple<string> | undefined
-      : FindCycleResult<A>
+  S extends Graph<infer A, infer Keys>
+    ? IsClosedKeys<Keys> extends true
+      ? A extends unknown
+        ? FindCycleResult<A>
+        : never
+      : CycleTuple<string> | undefined
     : never;
 
 /** Known names keep the exact path type; an open graph widens paths for non-literal names. */
@@ -50,7 +52,7 @@ type ComponentsOf<S> = readonly (readonly [AnyVertex<S>, ...AnyVertex<S>[]])[];
 
 type CycleTuple<V extends string> = readonly [V, ...V[]];
 
-interface PathValue<V extends string> {
+export interface PathValue<V extends string> {
   readonly path: readonly [V, ...V[]];
   readonly distance: number;
 }
@@ -60,10 +62,10 @@ type WeightFn<V extends string> = (from: V, to: V) => number;
 type TopologicalSortResult<G extends Adjacency> =
   Acyclic<G> extends infer Result
     ? [Result] extends [true]
-      ? readonly VertexOf<G>[]
+      ? readonly (keyof G & string)[]
       : [Result] extends [false]
         ? undefined
-        : readonly VertexOf<G>[] | undefined
+        : readonly (keyof G & string)[] | undefined
     : never;
 
 type FindCycleResult<G extends Adjacency> =
@@ -71,29 +73,41 @@ type FindCycleResult<G extends Adjacency> =
     ? [Result] extends [true]
       ? undefined
       : [Result] extends [false]
-        ? CycleTuple<VertexOf<G>>
-        : CycleTuple<VertexOf<G>> | undefined
+        ? CycleTuple<keyof G & string>
+        : CycleTuple<keyof G & string> | undefined
     : never;
 
-type ShortestPathResult<G extends Adjacency, From extends string, To extends string> =
+type ShortestPathFor<G extends Adjacency, From extends string, To extends string> =
   ReachabilityOf<G, From, To> extends infer Result
     ? [Result] extends [never]
-      ? PathValue<VertexOf<G>> | undefined
+      ? PathValue<keyof G & string> | undefined
       : [Result] extends [true]
-        ? PathValue<VertexOf<G>>
+        ? PathValue<keyof G & string>
         : [Result] extends [false]
           ? undefined
-          : PathValue<VertexOf<G>> | undefined
+          : PathValue<keyof G & string> | undefined
     : never;
 
-type WeightedShortestPathResult<G extends Adjacency, From extends string, To extends string> =
+type ShortestPathResult<
+  G extends Adjacency,
+  From extends string,
+  To extends string,
+> = G extends unknown ? ShortestPathFor<G, From, To> : never;
+
+type WeightedShortestPathFor<G extends Adjacency, From extends string, To extends string> =
   ReachabilityOf<G, From, To> extends infer Result
     ? [Result] extends [never]
-      ? PathValue<VertexOf<G>> | undefined
+      ? PathValue<keyof G & string> | undefined
       : [Result] extends [false]
         ? undefined
-        : PathValue<VertexOf<G>> | undefined
+        : PathValue<keyof G & string> | undefined
     : never;
+
+type WeightedShortestPathResult<
+  G extends Adjacency,
+  From extends string,
+  To extends string,
+> = G extends unknown ? WeightedShortestPathFor<G, From, To> : never;
 
 interface Snapshot<V extends string> {
   readonly names: readonly V[];

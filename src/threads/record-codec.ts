@@ -113,7 +113,7 @@ interface Field {
   readonly read: FieldReader;
 }
 
-interface RecordCodec<Record> {
+export interface RecordCodec<Record> {
   readonly pack: (records: readonly Record[]) => Float64Array<ArrayBuffer>;
   // oxlint-disable-next-line anti-slop/no-unknown-parameters -- unpack validates data from another thread.
   readonly unpack: (data: unknown) => Record[];

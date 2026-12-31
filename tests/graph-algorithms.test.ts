@@ -8,6 +8,7 @@ import {
   stronglyConnectedComponents,
   topologicalSort,
 } from "../src/algorithms/graph";
+import type { AnyGraph } from "../src/persistent/graph";
 import type { Acyclic } from "../src/types/reachability";
 
 type Adjacency = Readonly<Record<string, readonly string[]>>;
@@ -1185,4 +1186,179 @@ describe("open graph keys and numeric spellings", () => {
 
     expect(protoInput).toBeTypeOf("function");
   });
+});
+
+const algorithmSource = <const Input>(value: Input): Input => value;
+
+const algorithmWide = (
+  value: Record<string, readonly string[]>
+): Record<string, readonly string[]> => value;
+
+const algorithmLeft = algorithmSource({ a: ["b"], b: [] });
+const algorithmRight = algorithmSource({ a: [], b: [] });
+const algorithmCycle = algorithmSource({ a: ["b"], b: ["a"] });
+
+const algorithmGraph = (leftFirst: boolean) =>
+  Graph.from(leftFirst ? algorithmLeft : algorithmRight);
+
+const algorithmThreeWaySource = (kind: number) => {
+  if (kind === 0) {
+    return algorithmLeft;
+  }
+
+  if (kind === 1) {
+    return algorithmRight;
+  }
+
+  return algorithmCycle;
+};
+
+const algorithmThreeWay = (kind: number) => Graph.from(algorithmThreeWaySource(kind));
+
+const splitLeft = algorithmSource({ a: ["x"], x: [] });
+const splitRight = algorithmSource({ a: ["y"], y: [] });
+const splitGraph = (leftFirst: boolean) => Graph.from(leftFirst ? splitLeft : splitRight);
+
+const algorithmOpen = algorithmWide({ a: ["b"], b: [], hidden: ["a"] });
+const algorithmClosed = algorithmSource({ a: ["b"], b: [] });
+
+const algorithmMixedSource = (openFirst: boolean) => {
+  if (openFirst) {
+    return algorithmOpen;
+  }
+
+  return algorithmClosed;
+};
+
+const algorithmMixed = (openFirst: boolean) => Graph.from(algorithmMixedSource(openFirst));
+
+describe("union graph algorithms", () => {
+  it("evaluates each algorithm per alternative and takes the union", () => {
+    const reachable = algorithmGraph(true);
+    const unreachable = algorithmGraph(false);
+    const cyclic = algorithmThreeWay(2);
+
+    expectTypeOf(reachable.canReach("a", "b")).toEqualTypeOf<boolean>();
+    expectTypeOf(reachable.hasEdge("a", "b")).toEqualTypeOf<boolean>();
+    expectTypeOf(topologicalSort(reachable)).toEqualTypeOf<readonly ("a" | "b")[]>();
+    expectTypeOf(findCycle(reachable)).toEqualTypeOf<undefined>();
+    expectTypeOf(topologicalSort(algorithmThreeWay(0))).toEqualTypeOf<
+      readonly ("a" | "b")[] | undefined
+    >();
+    expectTypeOf(findCycle(algorithmThreeWay(0))).toEqualTypeOf<
+      readonly ["a" | "b", ...("a" | "b")[]] | undefined
+    >();
+    expectTypeOf(topologicalSort(cyclic)).toEqualTypeOf<readonly ("a" | "b")[] | undefined>();
+    expectTypeOf(findCycle(cyclic)).toEqualTypeOf<
+      readonly ["a" | "b", ...("a" | "b")[]] | undefined
+    >();
+    expectTypeOf(shortestPath(reachable, "a", "b")).toEqualTypeOf<
+      | {
+          readonly path: readonly ["a" | "b", ...("a" | "b")[]];
+          readonly distance: number;
+        }
+      | undefined
+    >();
+    expectTypeOf(distancesFrom(reachable, "a")).toEqualTypeOf<ReadonlyMap<"a" | "b", number>>();
+    expectTypeOf(stronglyConnectedComponents(reachable)).toEqualTypeOf<
+      readonly (readonly ["a" | "b", ...("a" | "b")[]])[]
+    >();
+
+    expect([reachable.canReach("a", "b"), unreachable.canReach("a", "b")]).toStrictEqual([
+      true,
+      false,
+    ]);
+    expect([reachable.hasEdge("a", "b"), unreachable.hasEdge("a", "b")]).toStrictEqual([
+      true,
+      false,
+    ]);
+    expect([topologicalSort(reachable), topologicalSort(unreachable)]).toStrictEqual([
+      ["a", "b"],
+      ["a", "b"],
+    ]);
+    expect(topologicalSort(cyclic)).toBeUndefined();
+    expect(findCycle(reachable)).toBeUndefined();
+    expect(findCycle(cyclic)).toStrictEqual(["a", "b"]);
+    expect(shortestPath(reachable, "a", "b")).toStrictEqual({ path: ["a", "b"], distance: 1 });
+    expect(shortestPath(unreachable, "a", "b")).toBeUndefined();
+    expect([...distancesFrom(reachable, "a")]).toStrictEqual([
+      ["a", 0],
+      ["b", 1],
+    ]);
+    expect([...distancesFrom(unreachable, "a")]).toStrictEqual([["a", 0]]);
+    expect(stronglyConnectedComponents(reachable)).toStrictEqual([["a"], ["b"]]);
+    expect(stronglyConnectedComponents(cyclic)).toStrictEqual([["a", "b"]]);
+  });
+
+  it("keeps alternative-only vertices in algorithm results", () => {
+    const left = splitGraph(true);
+    const right = splitGraph(false);
+
+    expectTypeOf(topologicalSort(left)).toEqualTypeOf<
+      readonly ("a" | "x")[] | readonly ("a" | "y")[]
+    >();
+    expectTypeOf(shortestPath(left, "a", "a")).toEqualTypeOf<
+      | {
+          readonly path: readonly ["a" | "x", ...("a" | "x")[]];
+          readonly distance: number;
+        }
+      | {
+          readonly path: readonly ["a" | "y", ...("a" | "y")[]];
+          readonly distance: number;
+        }
+    >();
+    expectTypeOf(stronglyConnectedComponents(left)).toEqualTypeOf<
+      readonly (readonly ["a" | "x" | "y", ...("a" | "x" | "y")[]])[]
+    >();
+
+    expect(topologicalSort(left)).toStrictEqual(["a", "x"]);
+    expect(topologicalSort(right)).toStrictEqual(["a", "y"]);
+    expect(shortestPath(left, "a", "a")).toStrictEqual({ path: ["a"], distance: 0 });
+    expect(shortestPath(right, "a", "a")).toStrictEqual({ path: ["a"], distance: 0 });
+    expect(stronglyConnectedComponents(left)).toStrictEqual([["a"], ["x"]]);
+    expect(stronglyConnectedComponents(right)).toStrictEqual([["a"], ["y"]]);
+  });
+
+  it("widens algorithm answers for an open alternative", () => {
+    const openFirst = algorithmMixed(true);
+    const closedFirst = algorithmMixed(false);
+
+    expectTypeOf(openFirst.vertices()).toEqualTypeOf<readonly string[]>();
+    expectTypeOf(topologicalSort(openFirst)).toEqualTypeOf<readonly string[] | undefined>();
+    expectTypeOf(findCycle(openFirst)).toEqualTypeOf<readonly [string, ...string[]] | undefined>();
+    expectTypeOf(shortestPath(openFirst, "a", "b")).toEqualTypeOf<
+      | {
+          readonly path: readonly [string, ...string[]];
+          readonly distance: number;
+        }
+      | {
+          readonly path: readonly ["a" | "b", ...("a" | "b")[]];
+          readonly distance: number;
+        }
+      | undefined
+    >();
+    expectTypeOf(distancesFrom(openFirst, "a")).toEqualTypeOf<ReadonlyMap<string, number>>();
+    expectTypeOf(stronglyConnectedComponents(openFirst)).toEqualTypeOf<
+      readonly (readonly [string, ...string[]])[]
+    >();
+
+    expect(openFirst.vertices()).toStrictEqual(["a", "b", "hidden"]);
+    expect(closedFirst.vertices()).toStrictEqual(["a", "b"]);
+    expect(topologicalSort(closedFirst)).toStrictEqual(["a", "b"]);
+    expect(findCycle(openFirst)).toBeUndefined();
+    expect(shortestPath(closedFirst, "a", "b")).toStrictEqual({
+      path: ["a", "b"],
+      distance: 1,
+    });
+    expect(distancesFrom(closedFirst, "a").get("b")).toBe(1);
+    expect(stronglyConnectedComponents(closedFirst)).toStrictEqual([["a"], ["b"]]);
+  });
+});
+
+/** Results stay usable while the graph type is still a parameter. */
+export const usableInGenericCode = <S extends AnyGraph>(
+  graph: S
+): { readonly graph: S; readonly components: number } => ({
+  graph,
+  components: stronglyConnectedComponents(graph).length,
 });

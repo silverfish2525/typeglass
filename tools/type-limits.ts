@@ -15,8 +15,45 @@ const factors = series(512, (i) => String(i + 1));
 const labels = series(1005, (i) => `"label-${i}"`);
 const products = ".multiply(identity)".repeat(24);
 
+const mapSteps = (start: number, end: number): string =>
+  Array.from({ length: end - start + 1 }, (_, offset) => {
+    const step = start + offset;
+    const value = step % 2 === 0 ? String(step) : JSON.stringify(`s${step}`);
+
+    return `.set("x", ${value})`;
+  }).join("");
+
+const smallMapPrefix = mapSteps(1, 50);
+const smallMapSuffix = mapSteps(51, 200);
+const largeMapFields = series(200, (i) => `k${i}: ${i}`);
+
+const largeMapSteps = (start: number, end: number): string =>
+  Array.from({ length: end - start + 1 }, (_, offset) => {
+    const step = start + offset;
+    const value = step % 2 === 0 ? String(1000 + step) : JSON.stringify(`s${step}`);
+
+    return `.set("k${step}", ${value})`;
+  }).join("");
+
+const largeMapPrefix = largeMapSteps(0, 24);
+const largeMapSuffix = largeMapSteps(25, 49);
+const largeDeleteChain = Array.from({ length: 50 }, (_, i) => `.delete("k${i}")`).join("");
+
+const unionChain = Array.from({ length: 100 }, (_, offset) => {
+  const step = offset + 1;
+  const setFlag = step % 2 === 0 ? "true" : "false";
+  const deleteFlag = step % 2 === 1 ? "true" : "false";
+
+  return `.set(keyAB(${setFlag}), unionValue).delete(keyAB(${deleteFlag}))`;
+}).join("");
+
+const openSameChain = Array.from({ length: 200 }, (_, i) => `.set("a", ${i + 1})`).join("");
+const openDistinctChain = Array.from({ length: 50 }, (_, i) => `.set("k${i}", ${i})`).join("");
+const templateChain = Array.from({ length: 200 }, (_, i) => `.set("id1", ${i + 1})`).join("");
+const numericChain = Array.from({ length: 200 }, (_, i) => `.set("1", ${i + 1})`).join("");
+
 const source = `
-import { Graph, Heap, Matrix, OrderedSet, Stack } from "../../dist/index.js";
+import { Graph, Heap, Matrix, OrderedSet, Stack, TypedMap } from "../../dist/index.js";
 import { recordCodec } from "../../dist/record-codec.js";
 import type { RecordOf } from "../../dist/record-codec.js";
 type Same<A,B> = [A] extends [B] ? [B] extends [A] ? true : false : false;
@@ -50,6 +87,43 @@ const largeCodec = recordCodec(largeSchema);
 const largeRow: RecordOf<typeof largeSchema> = { kind: "label-1004" };
 const largeUnpacked = largeCodec.unpack(largeCodec.pack([largeRow]));
 
+const smallMapBase = TypedMap.of({ x: 0, y: "keep" });
+const smallMapOld = smallMapBase${smallMapPrefix};
+const smallMapResult = smallMapOld${smallMapSuffix};
+const largeMapBase = TypedMap.of({ ${largeMapFields} });
+const largeMapOld = largeMapBase${largeMapPrefix};
+const largeMapResult = largeMapOld${largeMapSuffix};
+const largeMapDeleted = largeMapBase${largeDeleteChain};
+const keyAB = (flag: boolean): "a" | "b" => (flag ? "a" : "b");
+const unionValue: number = 1;
+const unionMapBase = TypedMap.of({ a: 1, b: 2 });
+const unionMapResult = unionMapBase${unionChain};
+const openMapBase = TypedMap.of({} as Record<string, number>);
+const openMapResult = openMapBase${openSameChain};
+const openDistinctResult = openMapBase${openDistinctChain};
+const templateMapResult = TypedMap.of({} as Record<\`id\${number}\`, number>)${templateChain};
+const numericMapResult = TypedMap.of({} as Record<number, number>)${numericChain};
+// @ts-expect-error -- deleted field
+largeMapDeleted.get("k0");
+const smallFinal = smallMapResult.get("x");
+const smallOldValue = smallMapOld.get("x");
+const smallBaseValue = smallMapBase.get("x");
+const smallKeep = smallMapResult.get("y");
+const largeFinal = largeMapResult.get("k49");
+const largeEvenFinal = largeMapResult.get("k48");
+const largeOldValue = largeMapOld.get("k24");
+const largeBaseValue = largeMapBase.get("k48");
+const largeKept = largeMapResult.get("k199");
+const largeDeletedKept = largeMapDeleted.get("k199");
+const largeDeletedBase = largeMapBase.get("k0");
+const unionA = unionMapResult.get("a");
+const unionB = unionMapResult.get("b");
+const openFinal = openMapResult.get("a");
+const openBaseValue = openMapBase.get("a");
+const openDistinctFinal = openDistinctResult.get("k49");
+const templateFinal = templateMapResult.get("id1");
+const numericFinal = numericMapResult.get("1");
+
 type Limits = [
  Assert<Same<typeof reachable,true>>,
  Assert<Same<typeof unreachable,false>>,
@@ -65,7 +139,25 @@ type Limits = [
  Assert<Same<typeof dot,${8192 * 81}>>,
  Assert<Same<typeof squares,${(512 * 513 * 1025) / 6}>>,
  Assert<Same<typeof largeRow.kind,(typeof largeSchema)["kind"][number]>>,
- Assert<Same<typeof largeUnpacked,RecordOf<typeof largeSchema>[]>>
+ Assert<Same<typeof largeUnpacked,RecordOf<typeof largeSchema>[]>>,
+ Assert<Same<typeof smallFinal,200>>,
+ Assert<Same<typeof smallOldValue,50>>,
+ Assert<Same<typeof smallBaseValue,0>>,
+ Assert<Same<typeof smallKeep,"keep">>,
+ Assert<Same<typeof largeFinal,"s49">>,
+ Assert<Same<typeof largeEvenFinal,1048>>,
+ Assert<Same<typeof largeOldValue,1024>>,
+ Assert<Same<typeof largeBaseValue,48>>,
+ Assert<Same<typeof largeKept,199>>,
+ Assert<Same<typeof largeDeletedKept,199>>,
+ Assert<Same<typeof largeDeletedBase,0>>,
+ Assert<Same<typeof unionA,number | undefined>>,
+ Assert<Same<typeof unionB,number | undefined>>,
+ Assert<Same<typeof openFinal,200>>,
+ Assert<Same<typeof openBaseValue,number | undefined>>,
+ Assert<Same<typeof openDistinctFinal,49>>,
+ Assert<Same<typeof templateFinal,200>>,
+ Assert<Same<typeof numericFinal,200>>
 ];
 declare const checks: Limits;
 void checks;

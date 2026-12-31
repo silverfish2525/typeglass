@@ -1,3 +1,5 @@
+// oxlint-disable vitest/no-conditional-in-test -- The comparator-throw table loops over failure positions.
+
 import { describe, expect, expectTypeOf, it } from "vite-plus/test";
 
 import {
@@ -104,6 +106,86 @@ describe("mutable collections", () => {
       compareStrings("a", "b"),
       compareStrings("b", "a"),
     ]).toStrictEqual([0, -1, 1]);
+  });
+
+  it("keeps heap content and later behavior when the comparator throws", () => {
+    const values = [5, 2, 8, 1, 9, 3, 7];
+    const failures: string[] = [];
+
+    for (const kind of ["push", "pop"] as const) {
+      for (let limit = 1; limit <= 16; limit += 1) {
+        let failAt = Number.POSITIVE_INFINITY;
+        let calls = 0;
+
+        const compare = (left: number, right: number): number => {
+          calls += 1;
+
+          if (calls === failAt) {
+            throw new Error("comparison failed");
+          }
+
+          return compareNumbers(left, right);
+        };
+
+        const heap = MutableHeap.from(values, compare);
+        const control = MutableHeap.from(values, compareNumbers);
+        const before = [...heap];
+
+        calls = 0;
+        failAt = limit;
+        let threw = false;
+
+        try {
+          if (kind === "push") {
+            heap.push(0);
+          } else {
+            heap.pop();
+          }
+        } catch (error) {
+          if (!(error instanceof Error) || error.message !== "comparison failed") {
+            throw error;
+          }
+
+          threw = true;
+        }
+
+        failAt = Number.POSITIVE_INFINITY;
+
+        if (!threw) {
+          break;
+        }
+
+        if ([...heap].join(",") !== before.join(",")) {
+          failures.push(`${kind} changed content at limit ${limit}`);
+        }
+
+        heap.push(4);
+
+        control.push(4);
+
+        const actual: number[] = [];
+        const expected: number[] = [];
+        let item = heap.pop();
+
+        while (item !== undefined) {
+          actual.push(item);
+          item = heap.pop();
+        }
+
+        item = control.pop();
+
+        while (item !== undefined) {
+          expected.push(item);
+          item = control.pop();
+        }
+
+        if (actual.join(",") !== expected.join(",")) {
+          failures.push(`${kind} changed later behavior at limit ${limit}`);
+        }
+      }
+    }
+
+    expect(failures).toStrictEqual([]);
   });
 
   it("preserves rank and range across AVL rotations and deletions", () => {

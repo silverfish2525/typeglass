@@ -29,6 +29,8 @@ const createSlots = <T>(capacity: number): Slot<T>[] => {
 export class MutableDeque<
   in out T = Rejected<"Write the item type: new MutableDeque<number>()">,
 > implements Iterable<T> {
+  /** Phantom write evidence, never set at runtime. */
+  declare readonly "~writes"?: (item: T) => T;
   #buffer: Slot<T>[] = createSlots<T>(MINIMUM_CAPACITY);
   #head = 0;
   #count = 0;

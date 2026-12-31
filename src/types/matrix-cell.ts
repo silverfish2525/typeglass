@@ -6,9 +6,7 @@ type Rows = readonly (readonly number[])[];
 type Zeros = readonly (readonly 0[])[];
 
 /** Keep an expression in the declaration only. No expression tree is allocated at runtime. */
-declare const expression: unique symbol;
-
-type Formula<Operation> = Rows & { readonly [expression]: Operation };
+type Formula<Operation> = Rows & { readonly "~expression": Operation };
 
 export type AddMatrixData<A extends Rows, B extends Rows> = [A, B] extends [Zeros, Zeros]
   ? Zeros

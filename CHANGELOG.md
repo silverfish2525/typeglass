@@ -8,6 +8,8 @@
 - **An object from a variable no longer counts as fully known**, because it can hold more fields than its type shows. For `TypedMap.of(variable)` and `Graph.from(variable)`, `hasKey` and `hasVertex` return a plain boolean, `vertices()` gives `string`, and a read by a dynamic name gives `unknown`. Write the object in the call or declare it `as const` to keep everything exact. [Examples](docs/guide.md#objects-from-a-variable)
 - **A mutable collection is no longer accepted as a wider one**, also through `Pick`, `Readonly` or `Object.assign`. Someone could add a wrong item through it.
 - `shortestDistances` throws for a weight of `-Infinity`, and treats `Infinity` as no edge.
+- **An array with a hole is refused** by `Stack`, `Queue`, `List`, `Heap`, `OrderedSet`, `KdTree` and `WordMatcher`. Building one from `new Array(3)` throws `RangeError`, where most of them used to store `undefined`. An `undefined` you put in yourself is still fine.
+- `pool.allDistances(graph, options)` no longer promises a distance for a known edge, because an options object that is also a function counts as a weight. Write `allDistances(graph, undefined, options)` for the exact type.
 - `typeglass/matrix`, `typeglass/kd-tree`, `typeglass/word-matcher`, `typeglass/typed-map` and `typeglass/comparator` no longer export internal helpers, which could change a finished collection.
 
 ### v0.4.0 Wrong types that are now right
@@ -16,12 +18,24 @@
 - `KdTree.from` and `WordMatcher.from` no longer trust a mutable tuple that may have changed.
 - Number keys work in `Graph.from` and `TypedMap.of`.
 - A comparator that copies the mark of a built-in one is refused.
+- A map or graph made from one of several objects knows the names of all of them, and a check such as `hasKey` narrows a name only when every possible map is fully known.
+- With keys such as `` `id${number}` ``, reading another field gives `unknown`, not the type of those keys.
+- A map no longer claims to have `toString` or another method that every object inherits.
+- `numbers.push.call(strings, 1)` is refused, for every method that stores a value.
+- A `Matrix` row that may be a mutable tuple no longer fixes its cells, and pushing to a `Heap` with an optional item no longer gives a wrong size.
+- A failed `trie.hasWord(text)` no longer rules out a whole pattern when the trie also holds words of that pattern.
+- The size of a collection made from an array counts the array's own positions, also when the array has its own iterator.
+- A long chain of `set` calls on a `TypedMap` compiles, and a library can export the result of `shortestPath`.
 
 ### v0.4.0 Fixes
 
 - **Pools:** a closed pool refuses small jobs too, a worker that stops early rejects its job, and changing your data after the call no longer breaks the result.
+- **A pool with a broken worker** rejects every waiting job at once. Before, later jobs could wait forever. One worker that fails to stop no longer keeps the others alive.
+- **`MutableHeap`** stays as it was when your comparator throws in `push` or `pop`.
+- **`WordMatcher`** needs memory in proportion to the length of its words, also when many words end the same way.
+- **`Rope`** throws when a text would get too long for exact positions.
 - **`recordCodec`** refuses symbol keys and inherited fields, and accepts lists of more than 1,000 words.
-- **`KdTree`** finds the nearest point also for very large and very small coordinates.
+- **`KdTree`** finds the nearest point also for very large and very small coordinates, and a pool gives the same answer.
 - `FenwickTree.set` is exact up to the largest safe integers.
 - `Dictionary.from` accepts an iterable that reuses its pair, and an old version no longer keeps all later keys in memory.
 - The lint rule covers every collection that never changes.

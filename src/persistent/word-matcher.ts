@@ -1,4 +1,4 @@
-import { read } from "../internal/array";
+import { read, toItems } from "../internal/array";
 import type {
   Checked,
   Guaranteed,
@@ -64,9 +64,12 @@ type MatcherHas<S, Text extends string> =
     ? HasMatch<Words, Known, Settle<Text, string>>
     : never;
 
+const NO_WORD = -1;
+
 interface MatcherNode {
   readonly next: Map<string, number>;
-  out: number[];
+  word: number;
+  output: number;
   fail: number;
 }
 
@@ -98,14 +101,16 @@ export class WordMatcher<Words extends string = string, Known extends string = n
       throw new TypeError("WordMatcher instances must be created with WordMatcher.of or from");
     }
 
-    for (const word of words) {
+    const list = toItems(words);
+
+    for (const word of list) {
       if (word.length === 0) {
         throw new RangeError("WordMatcher words must not be empty");
       }
     }
 
-    const unique = [...new Set(words)];
-    const nodes: MatcherNode[] = [{ next: new Map(), out: [], fail: 0 }];
+    const unique = [...new Set(list)];
+    const nodes: MatcherNode[] = [{ next: new Map(), word: NO_WORD, output: NO_WORD, fail: 0 }];
 
     for (let id = 0; id < unique.length; id += 1) {
       const word = read(unique, id);
@@ -119,13 +124,13 @@ export class WordMatcher<Words extends string = string, Known extends string = n
         if (child === undefined) {
           child = nodes.length;
           current.next.set(char, child);
-          nodes.push({ next: new Map(), out: [], fail: 0 });
+          nodes.push({ next: new Map(), word: NO_WORD, output: NO_WORD, fail: 0 });
         }
 
         node = child;
       }
 
-      read(nodes, node).out.push(id);
+      read(nodes, node).word = id;
     }
 
     const queue = [...read(nodes, 0).next.values()];
@@ -146,12 +151,8 @@ export class WordMatcher<Words extends string = string, Known extends string = n
         const target = read(nodes, fallback).next.get(char);
         const childNode = read(nodes, child);
         childNode.fail = target ?? 0;
-
-        const inherited = read(nodes, childNode.fail).out;
-
-        if (inherited.length > 0) {
-          childNode.out = [...childNode.out, ...inherited];
-        }
+        const failure = read(nodes, childNode.fail);
+        childNode.output = failure.word === NO_WORD ? failure.output : childNode.fail;
 
         queue.push(child);
       }
@@ -192,11 +193,16 @@ export class WordMatcher<Words extends string = string, Known extends string = n
 
       state = read(this.#nodes, state).next.get(char) ?? 0;
       const end = index + 1;
+      const node = read(this.#nodes, state);
+      let output = node.word === NO_WORD ? node.output : state;
 
-      for (const id of read(this.#nodes, state).out) {
-        const word = read(this.#words, id);
+      while (output !== NO_WORD) {
+        const outputNode = read(this.#nodes, output);
+        const word = read(this.#words, outputNode.word);
+        const { output: nextOutput } = outputNode;
 
         yield { word, start: end - word.length, end };
+        output = nextOutput;
       }
     }
   }

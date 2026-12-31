@@ -27,6 +27,8 @@ interface Fragment<K, V> {
  * @typeParam V - Value type. Invariant because values are both accepted and yielded.
  */
 export class MutableIntervalMap<in out K, in out V> implements Iterable<readonly [K, K, V]> {
+  /** Phantom write evidence, never set at runtime. */
+  declare readonly "~writes"?: (item: [K, V]) => [K, V];
   readonly #compare: Comparator<K>;
   readonly #ranges: MutableOrderedMap<K, IntervalValue<K, V>>;
 
@@ -142,7 +144,8 @@ export class MutableIntervalMap<in out K, in out V> implements Iterable<readonly
    * @param value - Value to store.
    * @returns This map, for chaining.
    * @throws RangeError when `start >= end` under the comparator.
-   * @remarks Time O((k + 1) log n) for k stored ranges touched, Space O(k).
+   * @remarks Time O((k + 1) log n) for k stored ranges touched, Space O(k). When the comparator
+   * throws, the part already done stays.
    */
   set(this: Writes<[K, V]>, start: K, end: K, value: V): this;
   set(start: K, end: K, value: V): this {
@@ -200,7 +203,8 @@ export class MutableIntervalMap<in out K, in out V> implements Iterable<readonly
    * @param end - Exclusive range end.
    * @returns This map, for chaining.
    * @throws RangeError when `start >= end` under the comparator.
-   * @remarks Time O((k + 1) log n) for k stored ranges touched, Space O(k).
+   * @remarks Time O((k + 1) log n) for k stored ranges touched, Space O(k). When the comparator
+   * throws, the part already done stays.
    */
   delete(start: K, end: K): this {
     if (this.#compare(start, end) >= 0) {

@@ -1,4 +1,4 @@
-import { read } from "../internal/array";
+import { read, toItems } from "../internal/array";
 import { MutableHeap } from "../mutable/heap";
 import type { Checked, IsMutableInput, IsUnion, IsUntyped, Widen } from "../types/literal";
 
@@ -70,6 +70,8 @@ type HasEntries<Entries extends readonly Entry[]> =
 interface Hit {
   readonly index: number;
   readonly distance: number;
+  /** The distance times SHRINK when it is too large for a number, otherwise 0. */
+  readonly shrunk: number;
 }
 
 const treeToken: unique symbol = Symbol("KdTree");
@@ -86,11 +88,15 @@ export interface KdTreeData {
 // oxlint-disable-next-line import/no-mutable-exports, init-declarations -- Filled by the class static block.
 export let readKdTree: (tree: KdTree<readonly number[], unknown>) => KdTreeData;
 
+/** Two infinite distances subtract to NaN, which passes the decision on like an exact tie. */
 const compareHits = (left: Hit, right: Hit): number =>
-  left.distance - right.distance || left.index - right.index;
+  left.distance - right.distance || left.shrunk - right.shrunk || left.index - right.index;
 
 const LOWER_DISTANCE = 1e-150;
 const UPPER_DISTANCE = 1e154;
+
+/** A power of two keeps large coordinates exact, and the longest distance fits after shrinking. */
+const SHRINK = 2 ** -32;
 
 const swap = (items: number[], left: number, right: number): void => {
   const value = read(items, left);
@@ -252,7 +258,7 @@ export class KdTree<
     const points: (readonly number[])[] = [];
     const values: unknown[] = [];
 
-    for (const [point, value] of entries) {
+    for (const [point, value] of toItems(entries)) {
       points.push(point);
       values.push(value);
     }
@@ -396,11 +402,11 @@ export class KdTree<
 
     return Math.sqrt(total);
   }
-  #scaledDistance(point: readonly number[], coordinates: readonly number[]): number {
+  #scaledDistance(point: readonly number[], coordinates: readonly number[], factor = 1): number {
     let scale = 0;
 
     for (let axis = 0; axis < this.#width; axis += 1) {
-      const absolute = Math.abs(read(coordinates, axis) - read(point, axis));
+      const absolute = Math.abs(read(coordinates, axis) * factor - read(point, axis) * factor);
 
       if (absolute > scale) {
         scale = absolute;
@@ -418,7 +424,7 @@ export class KdTree<
     let total = 0;
 
     for (let axis = 0; axis < this.#width; axis += 1) {
-      const scaled = (read(coordinates, axis) - read(point, axis)) / scale;
+      const scaled = (read(coordinates, axis) * factor - read(point, axis) * factor) / scale;
 
       total += scaled * scaled;
     }
@@ -437,13 +443,19 @@ export class KdTree<
       const middle = Math.floor((start + end) / 2);
       const index = read(this.#order, middle);
       let distance = this.#distance(point, index);
+      let shrunk = 0;
 
       if (distance < LOWER_DISTANCE || distance > UPPER_DISTANCE) {
-        distance = this.#scaledDistance(point, read(this.#coords, index));
+        const coordinates = read(this.#coords, index);
+        distance = this.#scaledDistance(point, coordinates);
+
+        if (distance === Infinity) {
+          shrunk = this.#scaledDistance(point, coordinates, SHRINK);
+        }
       }
 
       if (distance <= radius) {
-        farthest.push({ distance, index });
+        farthest.push({ distance, shrunk, index });
 
         if (farthest.size > count) {
           farthest.pop();

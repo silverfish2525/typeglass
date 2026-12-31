@@ -53,14 +53,20 @@ const branch = (left: RopeNode, right: RopeNode): RopeNode => {
     return left;
   }
 
-  if (isLeaf(left) && isLeaf(right) && left.length + right.length <= MAX_LEAF) {
+  const length = left.length + right.length;
+
+  if (!Number.isSafeInteger(length)) {
+    throw new RangeError("Rope too long");
+  }
+
+  if (isLeaf(left) && isLeaf(right) && length <= MAX_LEAF) {
     return leaf(left.text + right.text);
   }
 
   return {
     left,
     right,
-    length: left.length + right.length,
+    length,
     lines: left.lines + right.lines,
     height: Math.max(heightOf(left), heightOf(right)) + 1,
   };

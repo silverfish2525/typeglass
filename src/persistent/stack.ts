@@ -1,3 +1,4 @@
+import { toItems } from "../internal/array";
 import { cons, deepestFirst, nodeAt, reverse } from "../internal/sequence";
 import type {
   Append,
@@ -258,14 +259,13 @@ export class Stack<Items extends readonly unknown[]> implements Iterable<ItemOf<
   static from<T>(items: Iterable<T>): Stack<readonly T[]>;
   static from<T>(items: Iterable<T>): Stack<readonly T[]> {
     const chain: StackChain<T> = {};
-    let size = 0;
+    const values = toItems(items);
 
-    for (const item of items) {
+    for (const item of values) {
       chain.node = cons(item, chain.node);
-      size += 1;
     }
 
-    return new Stack<readonly T[]>(stackToken, chain.node, size);
+    return new Stack<readonly T[]>(stackToken, chain.node, values.length);
   }
 
   #remainder(node: SequenceNode<ItemOf<Items>> | undefined): Stack<readonly ItemOf<Items>[]> {

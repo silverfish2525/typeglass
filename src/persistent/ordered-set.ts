@@ -6,7 +6,7 @@ import {
   isSameOrder,
   requireRealOrder,
 } from "../comparator";
-import { read } from "../internal/array";
+import { read, toItems } from "../internal/array";
 import type { At } from "../internal/sequence";
 import type { Checked, Meet, Primitive, Rejected, Widen } from "../types/literal";
 import type { DistinctOrder, Scalar } from "../types/order";
@@ -442,7 +442,7 @@ const buildBalanced = <T>(values: readonly T[], start: number, end: number): Bra
 };
 
 const buildTree = <T>(items: Iterable<T>, compare: Comparator<T>): Branch<T> | null => {
-  const values: T[] = [...items];
+  const values = toItems(items);
 
   // A native sort moves undefined last without asking the comparator.
   if (values.some((value) => value === undefined)) {

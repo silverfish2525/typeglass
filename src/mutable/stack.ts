@@ -8,6 +8,8 @@ import type { Rejected, Writes } from "../types/literal";
 export class MutableStack<
   in out T = Rejected<"Write the item type: new MutableStack<number>()">,
 > implements Iterable<T> {
+  /** Phantom write evidence, never set at runtime. */
+  declare readonly "~writes"?: (item: T) => T;
   readonly #items: T[] = [];
 
   /**

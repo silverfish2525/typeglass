@@ -9,6 +9,8 @@ import { MutableDeque } from "./deque";
 export class MutableQueue<
   in out T = Rejected<"Write the item type: new MutableQueue<number>()">,
 > implements Iterable<T> {
+  /** Phantom write evidence, never set at runtime. */
+  declare readonly "~writes"?: (item: T) => T;
   readonly #items: MutableDeque<T> = new MutableDeque<T>();
 
   /**

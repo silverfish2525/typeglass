@@ -1,4 +1,4 @@
-import { read } from "../internal/array";
+import { read, toItems } from "../internal/array";
 import {
   appendLeaf,
   buildRadix,
@@ -310,17 +310,7 @@ export class List<Items extends readonly unknown[]> implements Iterable<ItemOf<I
     iterable: Iterable<Other>
   ): List<readonly (ItemOf<ItemsIn<S>> | Other)[]>;
   concat<Other>(iterable: Iterable<Other>): List<readonly (ItemOf<Items> | Other)[]> {
-    const values: (ItemOf<Items> | Other)[] = [];
-
-    for (const item of this) {
-      values.push(item);
-    }
-
-    for (const item of iterable) {
-      values.push(item);
-    }
-
-    return List.#fromValues<readonly (ItemOf<Items> | Other)[]>(values);
+    return List.#fromValues<readonly (ItemOf<Items> | Other)[]>([...this, ...toItems(iterable)]);
   }
 
   /**
@@ -420,7 +410,7 @@ export class List<Items extends readonly unknown[]> implements Iterable<ItemOf<I
   static from<const A extends readonly unknown[]>(items: A): List<Snapshot<A>>;
   static from<T>(items: Iterable<T>): List<readonly T[]>;
   static from<T>(items: Iterable<T>): List<readonly T[]> {
-    return List.#fromValues<readonly T[]>([...items]);
+    return List.#fromValues<readonly T[]>(toItems(items));
   }
 
   static #fromValues<Items extends readonly unknown[]>(

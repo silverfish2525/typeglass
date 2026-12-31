@@ -21,19 +21,21 @@ export type ReachabilityOf<
   Keys extends PropertyKey = keyof G,
 > = true extends IsUntyped<From> | IsUntyped<To>
   ? boolean
-  : NameLookup<
-      G,
-      Keys,
-      From,
-      NameLookup<
+  : G extends unknown
+    ? NameLookup<
         G,
         Keys,
-        To,
-        Reachability<G, Settle<From, keyof G & string>, Settle<To, keyof G & string>>,
+        From,
+        NameLookup<
+          G,
+          Keys,
+          To,
+          Reachability<G, Settle<From, keyof G & string>, Settle<To, keyof G & string>>,
+          boolean
+        >,
         boolean
-      >,
-      boolean
-    >;
+      >
+    : never;
 type AdjacencyOf<S extends AnyGraph> = S extends Graph<infer A, infer _Keys> ? A : never;
 type GraphKeysOf<S extends AnyGraph> = S extends Graph<infer _A, infer Keys> ? Keys : PropertyKey;
 type TableKey<S extends AnyGraph> = IsUntyped<S> extends true ? string : AnyVertex<S>;
@@ -671,6 +673,8 @@ export declare class DisjointSet<in out T, Known extends T = never> implements I
   #private;
   /** Phantom evidence, never set at runtime. A stronger `Known` claim is rejected. */
   readonly "~evidence"?: readonly [T, (known: Known) => void];
+  /** Phantom write evidence, never set at runtime. */
+  readonly "~writes"?: (item: T) => T;
   constructor(key: typeof token);
   /**
    * Number of elements present.
@@ -877,11 +881,9 @@ Import from `typeglass/graph`.
 
 ```ts
 import { AcceptsName, FieldKeys, IsClosedKeys, NameLookup, SourceFields } from "./types/fields.js";
-import { IsOpenKey, IsUnion, Meet, Settle } from "./types/literal.js";
+import { IsDynamicName, IsOpenKey, IsUnion, Meet, Settle } from "./types/literal.js";
 import { Reachability } from "./types/reachability.js";
 type Adjacency = Readonly<Record<string, readonly string[]>>;
-type Vertex<A> = keyof A & string;
-type IsOpenKeySet<Keys extends string> = false extends IsOpenKey<Keys> ? false : true;
 type Neighbors<L extends readonly string[]> = L extends string[]
   ? readonly L[number][]
   : Readonly<L>;
@@ -904,84 +906,105 @@ type Edge<L extends readonly string[], V extends string> = L extends readonly st
   ? Includes<Neighbors<L>, V>
   : never;
 /** An open dictionary can omit the source even when all of its stored lists contain the target. */
-type HasEdge<A extends Adjacency, From extends Vertex<A>, To extends Vertex<A>> =
-  Edge<A[From], To> extends false
+type HasEdgeAlt<A extends Adjacency, From extends string, To extends string> = [From] extends [
+  keyof A & string,
+]
+  ? Edge<A[From], To> extends false
     ? false
     : true extends IsOpenKey<From>
       ? boolean
-      : [A] extends [Required<Pick<A, From>>]
+      : [A] extends [Required<Pick<A, From & keyof A>>]
         ? Edge<A[From], To>
-        : boolean;
+        : boolean
+  : false;
+type HasEdgeFor<A extends Adjacency, From extends string, To extends string> = A extends unknown
+  ? From extends unknown
+    ? To extends unknown
+      ? HasEdgeAlt<A, From, To>
+      : never
+    : never
+  : never;
 /** A `__proto__` key may be missing at runtime, so the graph cannot rely on the rest of its keys. */
-type GraphKeys<A extends Adjacency> = "__proto__" extends keyof A
+type GraphKeysOne<A extends Adjacency> = "__proto__" extends keyof A
   ? PropertyKey
   : FieldKeys<SourceFields<A>>;
+type GraphKeys<A extends Adjacency> = A extends unknown ? GraphKeysOne<A> : never;
+/** Every alternative must name the targets of its own edges. */
+type HasKnownTargets<A extends Adjacency> = A extends unknown
+  ? [A[keyof A][number]] extends [keyof SourceFields<A> & string]
+    ? true
+    : false
+  : never;
 /** A graph whose vertex names are not known here. */
 export type AnyGraph = Graph<Adjacency, PropertyKey>;
 /** A closed key set names its vertices; an open one can contain any string. */
-type AnyVertexOf<A, Keys extends PropertyKey> =
-  IsClosedKeys<Keys> extends true ? Vertex<A> : string;
-type VertexBox<S> = S extends Graph<infer A, infer Keys> ? [AnyVertexOf<A, Keys>] : never;
+type AnyVertexOf<Keys extends PropertyKey> =
+  IsClosedKeys<Keys> extends true ? Extract<Keys, string> : string;
+type VertexBox<S> = S extends Graph<infer _A, infer Keys> ? [AnyVertexOf<Keys>] : never;
 /** The vertices that every possible graph has. */
 export type SharedVertex<S> =
   IsUnion<S> extends true
     ? string & Meet<VertexBox<S>>
-    : S extends Graph<infer A, infer Keys>
-      ? string & AnyVertexOf<A, Keys>
+    : S extends Graph<infer _A, infer Keys>
+      ? string & AnyVertexOf<Keys>
       : never;
 /** The vertices that any possible graph has. */
-export type AnyVertex<S> = S extends Graph<infer A, infer Keys> ? AnyVertexOf<A, Keys> : never;
+export type AnyVertex<S> = S extends Graph<infer _A, infer Keys> ? AnyVertexOf<Keys> : never;
 /** Whether a graph may have keys outside the ones named in its type. */
 export type IsOpenGraph<S> =
   S extends Graph<infer _A, infer Keys> ? (IsClosedKeys<Keys> extends true ? false : true) : true;
+type NeighborsFor<A extends Adjacency, K extends string> = A extends unknown
+  ? K extends unknown
+    ? [K] extends [keyof A & string]
+      ? Neighbors<A[K & keyof A]>
+      : never
+    : never
+  : never;
 type GraphNeighbors<S, K extends string> =
   S extends Graph<infer A, infer Keys>
-    ? NameLookup<A, Keys, K, Neighbors<A[Settle<K & Vertex<A>, Vertex<A>>]>, readonly string[]>
+    ? NameLookup<A, Keys, K, NeighborsFor<A, Settle<K, keyof A & string>>, readonly string[]>
     : never;
+type ReachabilityFor<
+  A extends Adjacency,
+  From extends string,
+  To extends string,
+> = A extends unknown
+  ? From extends unknown
+    ? To extends unknown
+      ? [From] extends [keyof A & string]
+        ? [To] extends [keyof A & string]
+          ? Reachability<
+              A,
+              Settle<From & keyof A & string, keyof A & string>,
+              Settle<To & keyof A & string, keyof A & string>
+            >
+          : false
+        : false
+      : never
+    : never
+  : never;
 type GraphCanReach<S, From extends string, To extends string> =
   S extends Graph<infer A, infer Keys>
     ? NameLookup<
         A,
         Keys,
         From,
-        NameLookup<
-          A,
-          Keys,
-          To,
-          Reachability<A, Settle<From & Vertex<A>, Vertex<A>>, Settle<To & Vertex<A>, Vertex<A>>>,
-          boolean
-        >,
+        NameLookup<A, Keys, To, ReachabilityFor<A, From, To>, boolean>,
         boolean
       >
     : never;
 type GraphHasEdge<S, From extends string, To extends string> =
   S extends Graph<infer A, infer Keys>
-    ? NameLookup<
-        A,
-        Keys,
-        From,
-        NameLookup<
-          A,
-          Keys,
-          To,
-          HasEdge<A, Settle<From & Vertex<A>, Vertex<A>>, Settle<To & Vertex<A>, Vertex<A>>>,
-          boolean
-        >,
-        boolean
-      >
+    ? NameLookup<A, Keys, From, NameLookup<A, Keys, To, HasEdgeFor<A, From, To>, boolean>, boolean>
     : never;
 type GraphFields<S> = S extends Graph<infer A, infer _Keys> ? A : never;
 /** Whether a name is accepted for a lookup on every possible graph in S. */
 type GraphAcceptsName<S, Name extends string> =
   S extends Graph<infer A, infer Keys> ? AcceptsName<A, Keys, Name> : false;
+type AllClosedGraphs<S> =
+  S extends Graph<infer _A, infer Keys> ? (IsClosedKeys<Keys> extends true ? true : false) : false;
 type GraphVertexGuard<S, Name extends string> =
-  S extends Graph<infer _A, infer Keys>
-    ? IsClosedKeys<Keys> extends true
-      ? IsOpenKeySet<Name> extends true
-        ? unknown
-        : never
-      : never
-    : never;
+  false extends AllClosedGraphs<S> ? never : IsDynamicName<Name> extends true ? unknown : never;
 /**
  * A declared name, or another accepted name. The declared names of several possible graphs are the
  * shared ones, and listing them first reports a typo against the real choices.
@@ -1019,7 +1042,7 @@ export declare class Graph<const A extends Adjacency, Keys extends PropertyKey =
    * dynamic input.
    */
   static from<const A extends Adjacency>(
-    adjacency: A & ([A[keyof A][number]] extends [Vertex<SourceFields<A>>] ? unknown : never)
+    adjacency: A & (false extends HasKnownTargets<A> ? never : unknown)
   ): Graph<SourceFields<A>, GraphKeys<A>>;
   /**
    * Test whether a vertex exists and narrow a dynamic name to the known vertices.
@@ -1099,22 +1122,25 @@ import {
   WeightOf,
   allDistances,
 } from "./algorithms/all-distances.js";
-import { AnyGraph, AnyVertex, Graph, IsOpenGraph, VertexArgument } from "./graph.js";
-import { NameLookup } from "./types/fields.js";
+import { AnyGraph, AnyVertex, Graph, VertexArgument } from "./graph.js";
+import { IsClosedKeys, NameLookup } from "./types/fields.js";
 import { Acyclic } from "./types/reachability.js";
 type Adjacency = Readonly<Record<string, readonly string[]>>;
-type VertexOf<G extends Adjacency> = keyof G & string;
 type TopologicalSortOf<S> =
-  S extends Graph<infer A, infer _Keys>
-    ? IsOpenGraph<S> extends true
-      ? readonly string[] | undefined
-      : TopologicalSortResult<A>
+  S extends Graph<infer A, infer Keys>
+    ? IsClosedKeys<Keys> extends true
+      ? A extends unknown
+        ? TopologicalSortResult<A>
+        : never
+      : readonly string[] | undefined
     : never;
 type FindCycleOf<S> =
-  S extends Graph<infer A, infer _Keys>
-    ? IsOpenGraph<S> extends true
-      ? CycleTuple<string> | undefined
-      : FindCycleResult<A>
+  S extends Graph<infer A, infer Keys>
+    ? IsClosedKeys<Keys> extends true
+      ? A extends unknown
+        ? FindCycleResult<A>
+        : never
+      : CycleTuple<string> | undefined
     : never;
 /** Known names keep the exact path type; an open graph widens paths for non-literal names. */
 type NamedPath<S, From extends string, To extends string, Result> =
@@ -1137,44 +1163,54 @@ type WeightedShortestPathOf<S, From extends string, To extends string> =
     : never;
 type ComponentsOf<S> = readonly (readonly [AnyVertex<S>, ...AnyVertex<S>[]])[];
 type CycleTuple<V extends string> = readonly [V, ...V[]];
-interface PathValue<V extends string> {
+export interface PathValue<V extends string> {
   readonly path: readonly [V, ...V[]];
   readonly distance: number;
 }
 type TopologicalSortResult<G extends Adjacency> =
   Acyclic<G> extends infer Result
     ? [Result] extends [true]
-      ? readonly VertexOf<G>[]
+      ? readonly (keyof G & string)[]
       : [Result] extends [false]
         ? undefined
-        : readonly VertexOf<G>[] | undefined
+        : readonly (keyof G & string)[] | undefined
     : never;
 type FindCycleResult<G extends Adjacency> =
   Acyclic<G> extends infer Result
     ? [Result] extends [true]
       ? undefined
       : [Result] extends [false]
-        ? CycleTuple<VertexOf<G>>
-        : CycleTuple<VertexOf<G>> | undefined
+        ? CycleTuple<keyof G & string>
+        : CycleTuple<keyof G & string> | undefined
     : never;
-type ShortestPathResult<G extends Adjacency, From extends string, To extends string> =
+type ShortestPathFor<G extends Adjacency, From extends string, To extends string> =
   ReachabilityOf<G, From, To> extends infer Result
     ? [Result] extends [never]
-      ? PathValue<VertexOf<G>> | undefined
+      ? PathValue<keyof G & string> | undefined
       : [Result] extends [true]
-        ? PathValue<VertexOf<G>>
+        ? PathValue<keyof G & string>
         : [Result] extends [false]
           ? undefined
-          : PathValue<VertexOf<G>> | undefined
+          : PathValue<keyof G & string> | undefined
     : never;
-type WeightedShortestPathResult<G extends Adjacency, From extends string, To extends string> =
+type ShortestPathResult<
+  G extends Adjacency,
+  From extends string,
+  To extends string,
+> = G extends unknown ? ShortestPathFor<G, From, To> : never;
+type WeightedShortestPathFor<G extends Adjacency, From extends string, To extends string> =
   ReachabilityOf<G, From, To> extends infer Result
     ? [Result] extends [never]
-      ? PathValue<VertexOf<G>> | undefined
+      ? PathValue<keyof G & string> | undefined
       : [Result] extends [false]
         ? undefined
-        : PathValue<VertexOf<G>> | undefined
+        : PathValue<keyof G & string> | undefined
     : never;
+type WeightedShortestPathResult<
+  G extends Adjacency,
+  From extends string,
+  To extends string,
+> = G extends unknown ? WeightedShortestPathFor<G, From, To> : never;
 export declare function topologicalSort<S extends AnyGraph>(graph: S): TopologicalSortOf<S>;
 /**
  * Return the vertices of one directed cycle in edge order, without repeating the first at the end.
@@ -1263,13 +1299,15 @@ type Pushed<
   D extends Direction,
 > = number extends Values["length"]
   ? readonly (Values[number] | V)[]
-  : IsKnownDirection<D> extends true
-    ? readonly [...Values, V] extends infer Input extends Run
-      ? BuiltInOrder<Input, D, true> extends infer Sorted extends readonly T[]
-        ? Sorted
+  : Values extends Required<Values>
+    ? IsKnownDirection<D> extends true
+      ? readonly [...Values, V] extends infer Input extends Run
+        ? BuiltInOrder<Input, D, true> extends infer Sorted extends readonly T[]
+          ? Sorted
+          : readonly T[]
         : readonly T[]
-      : readonly T[]
-    : PossibleOrder<readonly [...Values, V], Values[number] | V>;
+      : PossibleOrder<readonly [...Values, V], Values[number] | V>
+    : readonly (Values[number] | V)[];
 type HasItems<Items extends readonly unknown[]> = Items extends readonly []
   ? false
   : [] extends Items
@@ -1425,6 +1463,8 @@ import { Widen, Writes } from "./types/literal.js";
  */
 export declare class IndexedHeap<in out K, in out P> implements Iterable<readonly [K, P]> {
   #private;
+  /** Phantom write evidence, never set at runtime. */
+  readonly "~writes"?: (item: [K, P]) => [K, P];
   /**
    * Create an empty heap.
    * @param compare - Total order that keeps the smallest priority at the root.
@@ -1650,9 +1690,13 @@ declare const lazyTreeToken: unique symbol;
  * @typeParam T - Stored value type. Invariant because writes accept values of this type.
  * @typeParam U - Pending update type. Invariant because newer updates compose with older ones.
  * @typeParam N - Item count, literal for fixed readonly tuples and `number` otherwise.
+ *
+ * If one of the given functions throws, the content is unspecified, so build a new tree.
  */
 export declare class LazySegmentTree<in out T, in out U, out N extends number = number> {
   #private;
+  /** Phantom write evidence, never set at runtime. */
+  readonly "~writes"?: (item: [T, U]) => [T, U];
   constructor(key: typeof lazyTreeToken, items: readonly T[], rules: LazyTreeRules<T, U>, size: N);
   /**
    * Build a tree in O(n) time and O(n) space from an array of items.
@@ -1691,7 +1735,7 @@ export declare class LazySegmentTree<in out T, in out U, out N extends number = 
    * @remarks Pending updates on the path are pushed before the value is replaced.
    */
   set<const Index extends number>(
-    this: Writes<T>,
+    this: Writes<[T, U]>,
     index: Checked<ValidSlot<"LazySegmentTree", N, Index>, Index>,
     value: T
   ): this;
@@ -1761,6 +1805,8 @@ export declare class LfuCache<
   in out V = Rejected<"Write the value type: new LfuCache<string, number>()">,
 > implements Iterable<readonly [K, V]> {
   #private;
+  /** Phantom write evidence, never set at runtime. */
+  readonly "~writes"?: (item: [K, V]) => [K, V];
   /**
    * Create an empty cache holding at most `capacity` entries.
    * @param capacity - Positive safe integer maximum entry count.
@@ -1770,7 +1816,7 @@ export declare class LfuCache<
   /**
    * Build a cache from entries while keeping literal keys and a wide value type.
    * @param capacity - Positive safe integer maximum entry count.
-   * @param entries - Source entries from least to most recently inserted.
+   * @param entries - Source entries, passed to `from` in the given order.
    * @returns A new cache restricted to the inferred key union.
    * @throws RangeError when `capacity` is not a positive safe integer.
    * @remarks Time O(n), Space O(capacity).
@@ -1780,12 +1826,16 @@ export declare class LfuCache<
     ...entries: readonly (readonly [K, V])[]
   ): LfuCache<K, Widen<V>>;
   /**
-   * Build a cache by setting each entry in iteration order, so the last entries survive.
+   * Build a cache by setting each entry in iteration order. Setting a key again counts as a use,
+   * and when the cache is full the least used entry is evicted, with the oldest of equally used
+   * entries going first. For example, with capacity 2 the entries `["a", 1]`, `["a", 2]`, `["b", 3]`
+   * and `["c", 4]` leave `["c", 4]` and `["a", 2]`, because the repeated `"a"` has two uses while
+   * `"b"` is the oldest of the entries with one.
    * @typeParam K - Key type.
    * @typeParam V - Value type.
-   * @param entries - Source entries from least to most recently inserted.
+   * @param entries - Source entries, set one after another in iteration order.
    * @param capacity - Positive safe integer maximum entry count.
-   * @returns A new cache containing the final `capacity` or fewer entries.
+   * @returns A new cache containing at most `capacity` entries.
    * @throws RangeError when `capacity` is not a positive safe integer.
    * @remarks Time O(n), Space O(capacity).
    */
@@ -1873,7 +1923,7 @@ export declare class LfuCache<
 Import from `typeglass/lint-plugin`.
 
 ```ts
-interface PublishedPlugin {
+export interface PublishedPlugin {
   readonly meta: {
     readonly name: string;
   };
@@ -2158,6 +2208,8 @@ export declare class LruCache<
   in out V = Rejected<"Write the value type: new LruCache<string, number>()">,
 > implements Iterable<readonly [K, V]> {
   #private;
+  /** Phantom write evidence, never set at runtime. */
+  readonly "~writes"?: (item: [K, V]) => [K, V];
   /**
    * Create an empty cache holding at most `capacity` entries.
    * @param capacity - Positive safe integer maximum entry count.
@@ -2449,15 +2501,17 @@ type AllKnown<Size extends number, Index extends number> = [Index] extends [neve
 type TypedCells<Row extends readonly number[]> = {
   readonly [J in keyof Row]: Settle<Row[J], number>;
 };
+/** Distribute over row alternatives so a mutable or variable-length arm cannot fix positions. */
+type SnapshotRow<Row extends readonly number[]> = Row extends number[]
+  ? readonly number[]
+  : number extends Row["length"]
+    ? readonly number[]
+    : TypedCells<Row>;
 type Snapshot<Input extends NumberRows> = [ReadonlyTupleRows<Input>] extends [never]
   ? NumberRows
   : {
       readonly [I in keyof Input]: Input[I] extends readonly number[]
-        ? Input[I] extends number[]
-          ? readonly number[]
-          : number extends Input[I]["length"]
-            ? readonly number[]
-            : TypedCells<Input[I]>
+        ? SnapshotRow<Input[I]>
         : never;
     };
 type Cell<
@@ -2734,6 +2788,8 @@ export declare class MutableDeque<
   in out T = Rejected<"Write the item type: new MutableDeque<number>()">,
 > implements Iterable<T> {
   #private;
+  /** Phantom write evidence, never set at runtime. */
+  readonly "~writes"?: (item: T) => T;
   /**
    * Number of items currently stored.
    * @remarks Time O(1), Space O(1).
@@ -2818,6 +2874,8 @@ import { Writes } from "./types/literal.js";
  */
 export declare class MutableHeap<in out T> implements Iterable<T> {
   #private;
+  /** Phantom write evidence, never set at runtime. */
+  readonly "~writes"?: (item: T) => T;
   /**
    * Create an empty heap.
    * @param comparator - Total order that keeps the smallest item at the root.
@@ -2899,6 +2957,8 @@ export declare class MutableIntervalMap<in out K, in out V> implements Iterable<
   readonly [K, K, V]
 > {
   #private;
+  /** Phantom write evidence, never set at runtime. */
+  readonly "~writes"?: (item: [K, V]) => [K, V];
   /**
    * Create an interval map using `compare` for key ordering and optional initial entries.
    *
@@ -2962,7 +3022,8 @@ export declare class MutableIntervalMap<in out K, in out V> implements Iterable<
    * @param value - Value to store.
    * @returns This map, for chaining.
    * @throws RangeError when `start >= end` under the comparator.
-   * @remarks Time O((k + 1) log n) for k stored ranges touched, Space O(k).
+   * @remarks Time O((k + 1) log n) for k stored ranges touched, Space O(k). When the comparator
+   * throws, the part already done stays.
    */
   set(this: Writes<[K, V]>, start: K, end: K, value: V): this;
   /**
@@ -2971,7 +3032,8 @@ export declare class MutableIntervalMap<in out K, in out V> implements Iterable<
    * @param end - Exclusive range end.
    * @returns This map, for chaining.
    * @throws RangeError when `start >= end` under the comparator.
-   * @remarks Time O((k + 1) log n) for k stored ranges touched, Space O(k).
+   * @remarks Time O((k + 1) log n) for k stored ranges touched, Space O(k). When the comparator
+   * throws, the part already done stays.
    */
   delete(start: K, end: K): this;
   /**
@@ -3020,6 +3082,8 @@ import { Writes } from "./types/literal.js";
  */
 export declare class MutableMultiMap<in out K, in out V> implements Iterable<readonly [K, V]> {
   #private;
+  /** Phantom write evidence, never set at runtime. */
+  readonly "~writes"?: (item: [K, V]) => [K, V];
   /**
    * Create a sorted multimap using `compare` for key ordering.
    *
@@ -3094,7 +3158,8 @@ export declare class MutableMultiMap<in out K, in out V> implements Iterable<rea
    *
    * @param key - Key to remove.
    * @returns The number of removed entries.
-   * @remarks Time O(k log n) for `k` removed entries, Space O(1).
+   * @remarks Time O(k log n) for `k` removed entries, Space O(1). When the comparator throws, the
+   * part already done stays.
    */
   deleteAll(key: K): number;
   /**
@@ -3150,6 +3215,8 @@ import { Writes } from "./types/literal.js";
  */
 export declare class MutableMultiSet<in out T> implements Iterable<T> {
   #private;
+  /** Phantom write evidence, never set at runtime. */
+  readonly "~writes"?: (item: T) => T;
   /**
    * Create a sorted multiset using `compare` for value ordering.
    *
@@ -3211,7 +3278,8 @@ export declare class MutableMultiSet<in out T> implements Iterable<T> {
    *
    * @param value - Value to remove.
    * @returns The number of removed values.
-   * @remarks Time O(k log n) for `k` removed values, Space O(1).
+   * @remarks Time O(k log n) for `k` removed values, Space O(1). When the comparator throws, the
+   * part already done stays.
    */
   deleteAll(value: T): number;
   /**
@@ -3332,6 +3400,8 @@ import { Writes } from "./types/literal.js";
  */
 export declare class MutableOrderedMap<in out K, in out V> implements Iterable<readonly [K, V]> {
   #private;
+  /** Phantom write evidence, never set at runtime. */
+  readonly "~writes"?: (item: [K, V]) => [K, V];
   /**
    * Create an ordered map using `compare` for key ordering.
    *
@@ -3573,6 +3643,8 @@ import { Writes } from "./types/literal.js";
  */
 export declare class MutableOrderedSet<in out K> implements Iterable<K> {
   #private;
+  /** Phantom write evidence, never set at runtime. */
+  readonly "~writes"?: (item: K) => K;
   /**
    * Create an ordered set using `compare` for value ordering.
    *
@@ -3765,6 +3837,8 @@ export declare class MutableQueue<
   in out T = Rejected<"Write the item type: new MutableQueue<number>()">,
 > implements Iterable<T> {
   #private;
+  /** Phantom write evidence, never set at runtime. */
+  readonly "~writes"?: (item: T) => T;
   /**
    * Number of items currently stored.
    * @remarks Time O(1), Space O(1).
@@ -3835,6 +3909,8 @@ export declare class MutableSequence<
   in out T = Rejected<"Write the item type: new MutableSequence<number>()">,
 > implements Iterable<T> {
   #private;
+  /** Phantom write evidence, never set at runtime. */
+  readonly "~writes"?: (item: T) => T;
   /**
    * Create a sequence from an iterable in order, in O(n) time and space.
    * @param items - Optional initial items, from first to last.
@@ -3962,6 +4038,8 @@ export declare class MutableStack<
   in out T = Rejected<"Write the item type: new MutableStack<number>()">,
 > implements Iterable<T> {
   #private;
+  /** Phantom write evidence, never set at runtime. */
+  readonly "~writes"?: (item: T) => T;
   /**
    * Number of items currently stored.
    * @remarks Time O(1), Space O(1).
@@ -4625,7 +4703,7 @@ type WordOf<S> =
     : S extends WordMatcher<infer Words, infer _Known>
       ? Words
       : never;
-interface WordMatch<Word extends string> {
+export interface WordMatch<Word extends string> {
   word: Word;
   start: number;
   end: number;
@@ -4643,7 +4721,7 @@ type TreeValue<S> =
       ? Value
       : never;
 type NearestHit<S> = readonly [TreePoint<S>, TreeValue<S>, number];
-interface AllDistances {
+export interface AllDistances {
   /** Find shortest distances from every vertex; `options.signal` cancels the job, see `JobOptions`. */
   <S extends AnyGraph>(
     graph: S,
@@ -4661,8 +4739,12 @@ interface AllDistances {
     weight: WeightOf<S> | undefined,
     options?: JobOptions
   ): Promise<DistanceTable<S>>;
-  /** Find shortest distances from every vertex with an options object as the second argument. */
-  <S extends AnyGraph>(graph: S, options: JobOptions): Promise<DistanceTable<S, false>>;
+  /**
+   * Find shortest distances with the options as the second argument. An options object that is also
+   * a function counts as a weight, so this form cannot promise a distance for every edge. Pass
+   * `undefined` before the options for the exact result.
+   */
+  <S extends AnyGraph>(graph: S, options: JobOptions): Promise<DistanceTable<S>>;
 }
 export interface ParallelPool {
   /** Multiply two matrices. Pass `signal` in `options` to cancel the job; see `JobOptions`. */
@@ -4955,7 +5037,7 @@ type ValidSchema<Schema> =
                   : ValidKind<Schema[Key]>;
             }[keyof Schema]
         : Rejected<"Schema must be a plain object">;
-interface RecordCodec<Record> {
+export interface RecordCodec<Record> {
   readonly pack: (records: readonly Record[]) => Float64Array<ArrayBuffer>;
   readonly unpack: (data: unknown) => Record[];
 }
@@ -5068,6 +5150,8 @@ declare const treeToken: unique symbol;
  */
 export declare class SegmentTree<in out T, out N extends number = number> implements Iterable<T> {
   #private;
+  /** Phantom write evidence, never set at runtime. */
+  readonly "~writes"?: (item: T) => T;
   constructor(
     key: typeof treeToken,
     items: readonly T[],
@@ -5461,7 +5545,14 @@ export interface WorkerLike extends EventPort {
 ## trie
 
 ```ts
-import { Guaranteed, IsOpenKey, IsUnion, Settle } from "./types/literal.js";
+import {
+  Guaranteed,
+  IsDynamicName,
+  IsOpenKey,
+  IsOpenKeySet,
+  IsUnion,
+  Settle,
+} from "./types/literal.js";
 import { DistinctOrder } from "./types/order.js";
 type HasWord<Words extends string, Known extends string, Query extends string> = [
   Query & Words,
@@ -5485,10 +5576,9 @@ type Matches<W extends string, P extends string> = W extends string
           : never
   : never;
 type IsCertain<S extends string> = true extends IsUnion<S> | IsOpenKey<S> ? false : true;
-type IsOpenKeySet<Keys extends string> = false extends IsOpenKey<Keys> ? false : true;
 type WordGuard<Words extends string, Text extends string> =
   IsOpenKeySet<Words> extends false
-    ? IsOpenKeySet<Text> extends true
+    ? IsDynamicName<Text> extends true
       ? [keyof Text] extends [keyof string]
         ? unknown
         : never
@@ -5621,17 +5711,25 @@ export declare class Trie<
 ```ts
 import { FieldTable } from "../internal/field-table.js";
 import { AcceptsName, FieldKeys, IsClosedKeys, NameLookup, SourceFields } from "../types/fields.js";
-import { IsOpenKey, IsUnion, IsUntyped, Settle, Simplify } from "../types/literal.js";
+import {
+  IsDynamicName,
+  IsOpenKey,
+  IsUnion,
+  IsUntyped,
+  Settle,
+  Simplify,
+} from "../types/literal.js";
 type StringKeyOf<Fields> = Extract<keyof Fields, string>;
 type HasStringIndex<Fields> = true extends IsOpenKey<StringKeyOf<Fields>> ? true : false;
-type IsOpenKeySet<Keys extends string> = false extends IsOpenKey<Keys> ? false : true;
 /** An untyped key can name a field that does not exist. */
 type IsPresent<Fields, Key extends StringKeyOf<Fields>> = true extends
   | IsUntyped<Key>
   | IsOpenKey<Key>
   ? boolean
-  : [Fields] extends [Required<Pick<Fields, Key>>]
-    ? true
+  : Pick<Fields, Key> extends Required<Pick<Fields, Key>>
+    ? [Fields] extends [Required<Pick<Fields, Key>>]
+      ? true
+      : boolean
     : boolean;
 type LookupValue<Fields, Key extends StringKeyOf<Fields>> =
   IsPresent<Fields, Key> extends true
@@ -5669,20 +5767,72 @@ type Removed<Fields, Key extends StringKeyOf<Fields>> =
       ? Simplify<Omit<Fields, Key> & Partial<Pick<Fields, Key>>>
       : Omit<Fields, Key>;
 /** The keys that any possible map has. */
-type AnyMapKey<S> = S extends TypedMap<infer F, infer _Keys> ? StringKeyOf<F> : never;
-type DynamicValue<Fields extends object> =
-  HasStringIndex<Fields> extends true ? Fields[StringKeyOf<Fields>] | undefined : unknown;
-type ExactMapValue<Fields, Key extends string> =
-  Key extends StringKeyOf<Fields> ? LookupValue<Fields, Key> : never;
-type ExactMapHas<Fields, Key extends string> =
-  Key extends StringKeyOf<Fields> ? IsPresent<Fields, Key> : never;
+type AnyMapKey<S> =
+  S extends TypedMap<infer _F, infer MapKeys>
+    ? IsClosedKeys<MapKeys> extends true
+      ? Extract<MapKeys, string>
+      : string
+    : never;
+type IsFullStringIndex<Fields extends object> = string extends StringKeyOf<Fields> ? true : false;
+type HasNumericIndex<Fields extends object> =
+  IsFullStringIndex<Fields> extends true
+    ? false
+    : `${number}` extends StringKeyOf<Fields>
+      ? true
+      : false;
+/** A numeric-looking literal that is not its canonical number spelling. */
+type IsBadNumberName<Name extends string> = Name extends `${infer NumberValue extends number}`
+  ? `${NumberValue}` extends Name
+    ? false
+    : true
+  : false;
+type DynamicValueOne<Fields extends object, Key extends string> = [Key] extends [
+  StringKeyOf<Fields>,
+]
+  ? HasNumericIndex<Fields> extends true
+    ? true extends IsBadNumberName<Key>
+      ? unknown
+      : Fields[Key & keyof Fields] | undefined
+    : Fields[Key & keyof Fields] | undefined
+  : unknown;
+type DynamicValue<Fields extends object, Key extends string> = Fields extends unknown
+  ? DynamicValueOne<Fields, Key>
+  : never;
+type ExactMapValueOne<Fields extends object, Key extends string> =
+  Key extends StringKeyOf<Fields>
+    ? IsPresent<Fields, Key> extends true
+      ? Fields[Key]
+      : HasNumericIndex<Fields> extends true
+        ? true extends IsBadNumberName<Key>
+          ? unknown
+          : LookupValue<Fields, Key>
+        : LookupValue<Fields, Key>
+    : undefined;
+type ExactMapValue<Fields extends object, Key extends string> = Fields extends unknown
+  ? ExactMapValueOne<Fields, Key>
+  : never;
+type ExactMapHasOne<Fields extends object, Key extends string> =
+  Key extends StringKeyOf<Fields> ? IsPresent<Fields, Key> : false;
+type ExactMapHas<Fields extends object, Key extends string> = Fields extends unknown
+  ? ExactMapHasOne<Fields, Key>
+  : never;
 type MapFieldsOf<S> = S extends TypedMap<infer F, infer _Keys> ? F : never;
 type AcceptsRead<S, Key extends string> =
   S extends TypedMap<infer F, infer MapKeys> ? AcceptsName<F, MapKeys, Key> : false;
+type AcceptsWriteName<Fields extends object, MapKeys extends PropertyKey, Key extends string> =
+  true extends IsOpenKey<Key>
+    ? IsClosedKeys<MapKeys> extends true
+      ? false
+      : true
+    : [Key] extends [keyof Fields]
+      ? true
+      : IsUntyped<Key> extends true
+        ? true
+        : false;
 /** A dynamic name can only be written when an index signature gives it a value type. */
 type AcceptsWrite<S, Key extends string> =
   S extends TypedMap<infer F, infer MapKeys>
-    ? AcceptsName<F, MapKeys, Key> extends true
+    ? AcceptsWriteName<F, MapKeys, Key> extends true
       ? true extends IsOpenKey<Key>
         ? HasStringIndex<F>
         : true
@@ -5708,7 +5858,7 @@ type MapGet<S, Key extends string> =
   S extends TypedMap<infer F, infer MapKeys>
     ? IsClosedKeys<MapKeys> extends true
       ? ExactMapValue<F, Key>
-      : NameLookup<F, MapKeys, Key, ExactMapValue<F, Key>, DynamicValue<F>>
+      : NameLookup<F, MapKeys, Key, ExactMapValue<F, Key>, DynamicValue<F, Key>>
     : never;
 type MapSelected<S, Keys extends readonly string[]> =
   S extends TypedMap<infer _F, infer _Keys>
@@ -5724,22 +5874,54 @@ type MapSettledKey<Fields, Key extends string> = Settle<
   Key & StringKeyOf<Fields>,
   StringKeyOf<Fields>
 >;
+type PatternKey<Key> = Key extends string ? (IsOpenKey<Key> extends true ? Key : never) : never;
+/** One tuple for each named field: its name, its type, and whether it may be missing. */
+type FieldEntries<Fields> = {
+  [Key in keyof Fields as Key extends PatternKey<Key> ? never : Key]-?: readonly [
+    Key,
+    Required<Fields>[Key],
+    IsPresent<Fields, Key & StringKeyOf<Fields>>,
+  ];
+};
+type EntryUnion<Entries> = Entries[keyof Entries];
+type RequiredEntry = readonly [PropertyKey, unknown, true];
+type FromEntries<Entry> = [Entry] extends [RequiredEntry]
+  ? { readonly [Item in Entry as Item[0]]: Item[1] }
+  : FromEntries<Extract<Entry, RequiredEntry>> & {
+      readonly [Item in Exclude<Entry, RequiredEntry> & OptionalEntry as Item[0]]?: Item[1];
+    };
+type OptionalEntry = readonly [PropertyKey, unknown, boolean];
+/**
+ * Build the fields again from plain entries. Without this every update would wrap the type of the
+ * one before, and a chain of about 30 updates would exceed the depth that TypeScript allows.
+ */
+type SettledFields<Fields> =
+  HasStringIndex<Fields> extends true
+    ? FromEntries<EntryUnion<FieldEntries<Fields>>> &
+        Readonly<Record<PatternKey<keyof Fields>, Fields[PatternKey<keyof Fields> & keyof Fields]>>
+    : FromEntries<EntryUnion<FieldEntries<Fields>>>;
+type MapRemovedFields<F, Key extends string> = F extends unknown
+  ? SettledFields<Removed<F, MapSettledKey<F, Key>>>
+  : never;
+type MapUpdatedFields<F, Key extends string, Value> = F extends unknown
+  ? SettledFields<UpdatedFields<F, MapSettledKey<F, Key>, Value>>
+  : never;
 type MapDelete<S, Key extends string> =
   S extends TypedMap<infer F, infer MapKeys>
-    ? TypedMap<Removed<F, MapSettledKey<F, Key>>, RemovedKeyList<MapKeys, MapSettledKey<F, Key>>>
+    ? TypedMap<MapRemovedFields<F, Key>, RemovedKeyList<MapKeys, Key>>
     : never;
 type MapSet<S, Key extends string, Value> =
   S extends TypedMap<infer F, infer MapKeys>
-    ? TypedMap<UpdatedFields<F, MapSettledKey<F, Key>, Value>, MapKeys>
+    ? TypedMap<MapUpdatedFields<F, Key, Value>, MapKeys>
     : never;
-type MapGuard<S, Key extends string> =
+type AllClosedMaps<S> =
   S extends TypedMap<object, infer MapKeys>
     ? IsClosedKeys<MapKeys> extends true
-      ? IsOpenKeySet<Key> extends true
-        ? unknown
-        : never
-      : never
-    : never;
+      ? true
+      : false
+    : false;
+type MapGuard<S, Key extends string> =
+  false extends AllClosedMaps<S> ? never : IsDynamicName<Key> extends true ? unknown : never;
 declare const token: unique symbol;
 /** Reads fields from a large map. The key is generic per call, so the view stays covariant in Fields. */
 interface FieldReader<out Fields extends object> {

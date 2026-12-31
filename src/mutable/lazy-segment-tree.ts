@@ -29,8 +29,12 @@ const check = (value: number, maximum: number): void => {
  * @typeParam T - Stored value type. Invariant because writes accept values of this type.
  * @typeParam U - Pending update type. Invariant because newer updates compose with older ones.
  * @typeParam N - Item count, literal for fixed readonly tuples and `number` otherwise.
+ *
+ * If one of the given functions throws, the content is unspecified, so build a new tree.
  */
 export class LazySegmentTree<in out T, in out U, out N extends number = number> {
+  /** Phantom write evidence, never set at runtime. */
+  declare readonly "~writes"?: (item: [T, U]) => [T, U];
   readonly #values: T[];
   readonly #pending: (U | typeof NONE)[];
   readonly #combine: (left: T, right: T) => T;
@@ -128,7 +132,7 @@ export class LazySegmentTree<in out T, in out U, out N extends number = number> 
    * @remarks Pending updates on the path are pushed before the value is replaced.
    */
   set<const Index extends number>(
-    this: Writes<T>,
+    this: Writes<[T, U]>,
     index: Checked<ValidSlot<"LazySegmentTree", N, Index>, Index>,
     value: T
   ): this;

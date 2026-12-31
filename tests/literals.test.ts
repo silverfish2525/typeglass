@@ -17,6 +17,135 @@ import {
   reverseOrder,
 } from "../src";
 
+const checkMutableMatrixUnion = (row: [1, 2] | readonly [3, 4] | readonly [5, 6]) => {
+  const m = Matrix.of([row, [7, 8]]);
+
+  expectTypeOf(m.rows).toEqualTypeOf<2>();
+  expectTypeOf(m.cols).toEqualTypeOf<2>();
+  expectTypeOf(m.get(0, 0)).toEqualTypeOf<number>();
+  expectTypeOf(m.tryGet(0, 0)).toEqualTypeOf<number>();
+  expectTypeOf(m.transpose().get(0, 0)).toEqualTypeOf<number>();
+  expectTypeOf(m.add(m).get(0, 0)).toEqualTypeOf<number>();
+  expectTypeOf(m.multiply(m).get(0, 0)).toEqualTypeOf<number>();
+
+  return [
+    m.get(0, 0),
+    m.tryGet(0, 0),
+    m.transpose().get(0, 0),
+    m.add(m).get(0, 0),
+    m.multiply(m).get(0, 0),
+  ];
+};
+
+const checkMixedMatrixUnion = (row: [1, 2] | readonly [3, ...number[]] | readonly [5, 6]) => {
+  const m = Matrix.of([row, [7, 8]]);
+
+  expectTypeOf(m.rows).toEqualTypeOf<2>();
+  expectTypeOf(m.cols).toEqualTypeOf<2>();
+  expectTypeOf(m.get(0, 0)).toEqualTypeOf<number>();
+  expectTypeOf(m.get(0, 1)).toEqualTypeOf<number>();
+  expectTypeOf(m.tryGet(0, 1)).toEqualTypeOf<number>();
+  expectTypeOf(m.transpose().get(0, 0)).toEqualTypeOf<number>();
+
+  return [m.get(0, 0), m.get(0, 1), m.tryGet(0, 1), m.transpose().get(0, 0)];
+};
+
+const checkReadonlyMatrixUnion = (row: readonly [3, 4] | readonly [5, 6]) => {
+  const m = Matrix.of([row, [7, 8]]);
+
+  expectTypeOf(m.get(0, 0)).toEqualTypeOf<3 | 5>();
+  expectTypeOf(m.get(0, 1)).toEqualTypeOf<4 | 6>();
+  expectTypeOf(m.tryGet(0, 0)).toEqualTypeOf<3 | 5>();
+  expectTypeOf(m.transpose().get(0, 0)).toEqualTypeOf<3 | 5>();
+  expectTypeOf(m.transpose().get(1, 0)).toEqualTypeOf<4 | 6>();
+  expectTypeOf(m.get(1, 0)).toEqualTypeOf<7>();
+
+  return [m.get(0, 0), m.get(0, 1), m.transpose().get(1, 0), m.get(1, 0)];
+};
+
+const checkOptionalHeap = (items: readonly [number?]) => {
+  const heap = Heap.from(items, (left, right) => (left ?? 0) - (right ?? 0));
+
+  expectTypeOf(heap.size).toEqualTypeOf<0 | 1>();
+
+  const pushed = heap.push(3);
+  const [minimum, rest] = pushed.pop();
+
+  expectTypeOf(pushed.size).toEqualTypeOf<number>();
+  expectTypeOf(minimum).toEqualTypeOf<number | undefined>();
+  expectTypeOf(rest.size).toEqualTypeOf<number>();
+
+  return [heap.size, pushed.size, minimum, rest.size];
+};
+
+const checkSeveralOptionalHeap = (items: readonly [number?, number?, number?]) => {
+  const heap = Heap.from(items, (left, right) => (left ?? 0) - (right ?? 0));
+
+  expectTypeOf(heap.size).toEqualTypeOf<0 | 1 | 2 | 3>();
+
+  const pushed = heap.push(3);
+  const [, rest] = pushed.pop();
+
+  expectTypeOf(pushed.size).toEqualTypeOf<number>();
+  expectTypeOf(rest.size).toEqualTypeOf<number>();
+
+  return [heap.size, pushed.size, rest.size];
+};
+
+const checkOptionalKnownOrder = (
+  heap: Heap<number | undefined, boolean, readonly [number?], "ascending">
+) => {
+  const pushed = heap.push(3);
+
+  expectTypeOf(pushed.size).toEqualTypeOf<number>();
+
+  const [, rest] = pushed.pop();
+
+  expectTypeOf(rest.size).toEqualTypeOf<number>();
+};
+
+const checkNaturalHeap = (items: readonly [1, 2]) => {
+  const heap = Heap.from(items, compareNumbers);
+  const pushed = heap.push(0);
+  const [minimum, rest] = pushed.pop();
+
+  expectTypeOf(heap.size).toEqualTypeOf<2>();
+  expectTypeOf(pushed.size).toEqualTypeOf<3>();
+  expectTypeOf(minimum).toEqualTypeOf<0>();
+  expectTypeOf(rest.size).toEqualTypeOf<2>();
+
+  return [heap.size, pushed.size, pushed.peek(), minimum, rest.size];
+};
+
+const checkRejectedUnionRows = (row: [1, 2] | readonly [3, 4] | readonly [5, 6]) => {
+  const matrix = Matrix.of([row, [7, 8]]);
+
+  // @ts-expect-error -- a mutable row in a union cannot fix a cell
+  const cell: 1 | 3 | 5 = matrix.get(0, 0);
+  // @ts-expect-error -- a mutable row in a union cannot fix a tryGet cell
+  const tried: 1 | 3 | 5 | undefined = matrix.tryGet(0, 0);
+  // @ts-expect-error -- transposing keeps the mutable row widened
+  const transposed: 1 | 3 | 5 = matrix.transpose().get(0, 0);
+  // @ts-expect-error -- addition cannot use stale cells from the mutable arm
+  const added: 1 | 3 | 5 = matrix.add(matrix).get(0, 0);
+  // @ts-expect-error -- multiplication cannot use stale cells from the mutable arm
+  const multiplied: 1 | 3 | 5 = matrix.multiply(matrix).get(0, 0);
+
+  return [cell, tried, transposed, added, multiplied];
+};
+
+const checkRejectedOptionalHeap = (items: readonly [number?, number?]) => {
+  const pushed = Heap.from(items, (left, right) => (left ?? 0) - (right ?? 0)).push(3);
+  const [, rest] = pushed.pop();
+
+  // @ts-expect-error -- an optional heap slot keeps the size variable after a push
+  const size: 3 = pushed.size;
+  // @ts-expect-error -- popping a pushed optional slot still leaves a variable size
+  const restSize: 2 = rest.size;
+
+  return [size, restSize];
+};
+
 describe("literal collections", () => {
   it("tracks persistent positions across branching versions", () => {
     const stack = Stack.from([1, "a", true]);
@@ -194,6 +323,23 @@ describe("literal collections", () => {
     expect(dynamic.tryGet(0.5, 0)).toBeUndefined();
     expect(dynamic.tryGet(0, -1)).toBeUndefined();
     expect(dynamic.tryGet(0, 0.5)).toBeUndefined();
+  });
+
+  it("distributes matrix snapshots over row unions with mutable and variable rows", () => {
+    const mutable: [1, 2] = [1, 2];
+    mutable.reverse();
+
+    const readonlyRow: readonly [3, 4] = [3, 4];
+    const otherRow: readonly [5, 6] = [5, 6];
+    const variableRow: readonly [3, ...number[]] = [3, 4];
+
+    expect(checkMutableMatrixUnion(mutable)).toStrictEqual([2, 2, 2, 4, 11]);
+    expect(checkMutableMatrixUnion(readonlyRow)).toStrictEqual([3, 3, 3, 6, 37]);
+    expect(checkMixedMatrixUnion(mutable)).toStrictEqual([2, 1, 1, 2]);
+    expect(checkMixedMatrixUnion(variableRow)).toStrictEqual([3, 4, 4, 3]);
+    expect(checkMixedMatrixUnion(otherRow)).toStrictEqual([5, 6, 6, 5]);
+    expect(checkReadonlyMatrixUnion(readonlyRow)).toStrictEqual([3, 4, 4, 7]);
+    expect(checkReadonlyMatrixUnion(otherRow)).toStrictEqual([5, 6, 6, 7]);
   });
 
   it("preserves large signed values and widens only uncertain cells", () => {
@@ -393,6 +539,16 @@ describe("literal collections", () => {
     expect(next.size).toBe(3);
     expect(Heap.from([], compareStrings).size).toBe(0);
   });
+
+  it("keeps optional heap slots variable through pushes and pops", () => {
+    expect(checkOptionalHeap([])).toStrictEqual([0, 1, 3, 0]);
+    expect(checkOptionalHeap([2])).toStrictEqual([1, 2, 2, 1]);
+    expect(checkSeveralOptionalHeap([])).toStrictEqual([0, 1, 0]);
+    expect(checkSeveralOptionalHeap([2])).toStrictEqual([1, 2, 1]);
+    expect(checkSeveralOptionalHeap([4, 2])).toStrictEqual([2, 3, 2]);
+    expect(checkOptionalKnownOrder).toBeTypeOf("function");
+    expect(checkNaturalHeap([1, 2])).toStrictEqual([2, 3, 0, 0, 2]);
+  });
 });
 
 // These calls must remain invalid in strict consumer code.
@@ -419,6 +575,9 @@ export const rejected = (): void => {
   // @ts-expect-error -- mutable aliases cannot widen
   const alias: MutableQueue<number | string> = new MutableQueue<number>();
   alias.enqueue("unsafe");
+
+  checkRejectedUnionRows([1, 2]);
+  checkRejectedOptionalHeap([]);
 };
 
 describe("scientific notation literals", () => {

@@ -355,6 +355,73 @@ const countingSignal = (): {
   };
 };
 
+const collectUnhandled = async (action: () => Promise<void>): Promise<readonly unknown[]> => {
+  const unhandled: unknown[] = [];
+
+  const record = (reason: unknown): void => {
+    unhandled.push(reason);
+  };
+
+  const recordEvent = (event: unknown): void => {
+    if (typeof event === "object" && event !== null && "reason" in event) {
+      record(event.reason);
+    } else {
+      record(event);
+    }
+  };
+
+  const node =
+    typeof process === "object" &&
+    typeof process.on === "function" &&
+    typeof process.off === "function";
+
+  // SAFETY: The browser fallback only runs when the Node process guard above is false.
+  const browserTarget = globalThis as typeof globalThis & {
+    readonly addEventListener: (type: string, listener: (event: unknown) => void) => void;
+    readonly removeEventListener: (type: string, listener: (event: unknown) => void) => void;
+  };
+
+  if (node) {
+    process.on("unhandledRejection", record);
+  } else {
+    browserTarget.addEventListener("unhandledrejection", recordEvent);
+  }
+
+  try {
+    await action();
+    await new Promise((resolve) => {
+      setTimeout(resolve, 0);
+    });
+  } finally {
+    if (node) {
+      process.off("unhandledRejection", record);
+    } else {
+      browserTarget.removeEventListener("unhandledrejection", recordEvent);
+    }
+  }
+
+  return unhandled;
+};
+
+const settleAll = async <Value>(
+  promises: readonly Promise<Value>[]
+): Promise<readonly PromiseSettledResult<Value>[]> => {
+  let timer: ReturnType<typeof setTimeout> | undefined = undefined;
+
+  try {
+    return await Promise.race([
+      Promise.allSettled(promises),
+      new Promise<never>((_resolve, reject) => {
+        timer = setTimeout(() => {
+          reject(new Error("Timed out waiting for pooled jobs"));
+        }, 200);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+};
+
 describe("parallel pool", () => {
   it("runs all four jobs with 1, 2, 3 and 8 threads against normal methods", async () => {
     const random = createRandom(8_131_337);
@@ -1130,6 +1197,295 @@ describe("parallel pool", () => {
     disposed[Symbol.dispose]();
 
     await expect(disposed.findWords(WordMatcher.of("a"), ["a"])).rejects.toThrow(/closed/u);
+  });
+
+  it("fails all open jobs and removes abort listeners when a worker send throws", async () => {
+    const unhandled = await collectUnhandled(async () => {
+      const left = Matrix.from([[2]]);
+      const right = Matrix.from([[3]]);
+      const warmResults: number[] = [];
+
+      for (const warm of [false, true]) {
+        for (const failure of ["shared", "part"] as const) {
+          let failing = !warm;
+          const signals = [countingSignal(), countingSignal(), countingSignal()];
+
+          const pool = track(
+            createPool({
+              threads: 1,
+              createWorker: () => {
+                const base = fakeWorker({
+                  respond: (part) => ({
+                    message: makeFrame(part.kind, part.job, part.part, {
+                      ints: [],
+                      floats: [new Float64Array([6])],
+                      texts: [],
+                    }),
+                  }),
+                });
+
+                return {
+                  ...base,
+                  postMessage: (message, transfer) => {
+                    const frame = parseFrame(message);
+
+                    if (failing && (failure === "shared" ? frame.part < 0 : frame.part >= 0)) {
+                      throw new Error("send failed");
+                    }
+
+                    base.postMessage(message, transfer);
+                  },
+                };
+              },
+            })
+          );
+
+          if (warm) {
+            const first = await pool.multiply(left, right);
+
+            warmResults.push(first.get(0, 0));
+            failing = true;
+          }
+
+          const jobs = signals.map(
+            async (entry) => await pool.multiply(left, right, { signal: entry.signal })
+          );
+
+          const results = await settleAll(jobs);
+
+          const reasons = results.map((result) => {
+            expect(result.status).toBe("rejected");
+
+            if (result.status !== "rejected") {
+              throw new Error("Expected every job to reject");
+            }
+
+            expect(String(result.reason)).toMatch(/send failed/u);
+
+            return result.reason;
+          });
+
+          for (const signal of signals) {
+            expect(signal.listeners()).toBe(0);
+          }
+
+          expect(new Set(reasons).size).toBe(1);
+          await expect(pool.multiply(left, right)).rejects.toBe(reasons[0]);
+        }
+      }
+
+      expect(warmResults).toStrictEqual([6, 6]);
+    });
+
+    expect(unhandled).toStrictEqual([]);
+  });
+
+  it("terminates every worker when one terminate throws", async () => {
+    const stopped: number[] = [];
+    const disposed: number[] = [];
+    let created = 0;
+
+    const pool = track(
+      createPool({
+        threads: 2,
+        createWorker: () => {
+          const id = created;
+
+          created += 1;
+
+          return {
+            postMessage: () => undefined,
+            on: () => undefined,
+            off: () => {
+              disposed.push(id);
+            },
+            terminate: () => {
+              stopped.push(id);
+
+              if (id === 0) {
+                throw new Error("stop threw");
+              }
+            },
+          };
+        },
+      })
+    );
+
+    const signal = countingSignal();
+    const job = pool.findWords(WordMatcher.of("x"), ["y"], { signal: signal.signal });
+
+    expect(() => pool.close()).not.toThrow();
+    expect(() => pool[Symbol.dispose]()).not.toThrow();
+    await expect(job).rejects.toThrow(/closed/u);
+    expect(signal.listeners()).toBe(0);
+    expect(new Set(disposed)).toStrictEqual(new Set([0, 1]));
+    expect(new Set(stopped)).toStrictEqual(new Set([0, 1]));
+  });
+
+  it("terminates every worker without an unhandled rejection when one terminate rejects", async () => {
+    const unhandled = await collectUnhandled(async () => {
+      const stopped: number[] = [];
+      let started = 0;
+
+      const pool = track(
+        createPool({
+          threads: 2,
+          createWorker: () => {
+            const id = started;
+
+            started += 1;
+
+            return {
+              postMessage: () => undefined,
+              on: () => undefined,
+              off: () => undefined,
+              terminate: async () => {
+                stopped.push(id);
+                await Promise.resolve();
+
+                if (id === 0) {
+                  throw new Error("stop rejected");
+                }
+
+                return 0;
+              },
+            };
+          },
+        })
+      );
+
+      const signal = countingSignal();
+      const job = pool.findWords(WordMatcher.of("x"), ["y"], { signal: signal.signal });
+
+      expect(() => pool.close()).not.toThrow();
+      expect(() => pool[Symbol.dispose]()).not.toThrow();
+      await expect(job).rejects.toThrow(/closed/u);
+      expect(signal.listeners()).toBe(0);
+      expect(stopped).toHaveLength(2);
+    });
+
+    expect(unhandled).toStrictEqual([]);
+  });
+
+  it("continues cleanup of other workers when listener removal throws", async () => {
+    const unhandled = await collectUnhandled(async () => {
+      const disposed: number[] = [];
+      const stopped: number[] = [];
+      let created = 0;
+
+      const pool = track(
+        createPool({
+          threads: 2,
+          createWorker: () => {
+            const id = created;
+
+            created += 1;
+
+            return {
+              postMessage: () => undefined,
+              on: () => undefined,
+              off: () => {
+                disposed.push(id);
+
+                if (id === 0) {
+                  throw new Error("off failed");
+                }
+              },
+              terminate: () => {
+                stopped.push(id);
+              },
+            };
+          },
+        })
+      );
+
+      const signal = countingSignal();
+      const job = pool.findWords(WordMatcher.of("x"), ["y"], { signal: signal.signal });
+
+      expect(() => pool.close()).not.toThrow();
+      expect(() => pool[Symbol.dispose]()).not.toThrow();
+      await expect(job).rejects.toThrow(/closed/u);
+      expect(signal.listeners()).toBe(0);
+      expect(new Set(disposed)).toStrictEqual(new Set([0, 1]));
+      expect(new Set(stopped)).toStrictEqual(new Set([0, 1]));
+    });
+
+    expect(unhandled).toStrictEqual([]);
+  });
+
+  it("fails open jobs when a broken worker cannot remove its listeners", async () => {
+    const listeners = new Map<string, (event: unknown) => void>();
+
+    const pool = track(
+      createPool({
+        threads: 1,
+        createWorker: () => ({
+          postMessage: () => undefined,
+          on: (type, listener) => {
+            listeners.set(type, listener);
+          },
+          off: () => {
+            throw new Error("off failed");
+          },
+        }),
+      })
+    );
+
+    const job = pool.findWords(WordMatcher.of("x"), ["y"]);
+
+    listeners.get("error")?.(new Error("worker broke"));
+
+    await expect(job).rejects.toThrow(/worker broke/u);
+  });
+
+  it("handles failing termination when the pool closes during startup", async () => {
+    const unhandled = await collectUnhandled(async () => {
+      for (const mode of ["reject", "throw"] as const) {
+        let stopped = 0;
+        const holder: { pool?: ParallelPool } = {};
+
+        const pool = track(
+          createPool({
+            threads: 1,
+            createWorker: () => {
+              holder.pool?.close();
+
+              const terminate =
+                mode === "reject"
+                  ? async (): Promise<number> => {
+                      stopped += 1;
+                      await Promise.resolve();
+
+                      throw new Error("startup rejected");
+                    }
+                  : (): void => {
+                      stopped += 1;
+
+                      throw new Error("startup threw");
+                    };
+
+              return {
+                postMessage: () => undefined,
+                on: () => undefined,
+                off: () => undefined,
+                terminate,
+              };
+            },
+          })
+        );
+
+        holder.pool = pool;
+
+        const signal = countingSignal();
+        const job = pool.findWords(WordMatcher.of("x"), ["y"], { signal: signal.signal });
+
+        await expect(job).rejects.toThrow(/closed/u);
+        expect(signal.listeners()).toBe(0);
+        expect(stopped).toBe(1);
+      }
+    });
+
+    expect(unhandled).toStrictEqual([]);
   });
 
   it("rejects bad thread counts at runtime and compile time", () => {
@@ -2051,6 +2407,81 @@ describe("parallel protocol and validation", () => {
     }
   });
 
+  it("accepts overflowing distances on both sides of the nearest limit", async () => {
+    const pool = inProcessPool(1);
+
+    nearestJob.limit.value = 5000;
+
+    const tree = KdTree.from([
+      [[-1.7e308], "far"],
+      [[-1e308], "near"],
+    ]);
+
+    const single = KdTree.from([[[-1.7e308], "only"]]);
+    const query: readonly [number] = [1.7e308];
+
+    for (const length of [1, 4999, 5000, 5001]) {
+      const queries = Array.from({ length }, () => query);
+      const only = await pool.nearest(single, queries, 1);
+
+      expect(only).toHaveLength(length);
+
+      for (const hits of only) {
+        expect(hits).toStrictEqual(single.nearestMany(query, 1));
+        expect(hits[0]?.[2]).toBe(Number.POSITIVE_INFINITY);
+      }
+
+      const result = await pool.nearest(tree, queries, 2);
+      const expected = tree.nearestMany(query, 2);
+
+      expect(result).toHaveLength(length);
+
+      for (const hits of result) {
+        expect(hits).toStrictEqual(expected);
+        expect(hits[0]?.[1]).toBe("near");
+        expect(hits[0]?.[2]).toBe(Number.POSITIVE_INFINITY);
+        expect(hits[1]?.[1]).toBe("far");
+      }
+    }
+  });
+
+  it("keeps NaN, Infinity and negative zero through the matrix and graph jobs", async () => {
+    const pool = inProcessPool(1);
+    const cases: readonly (readonly number[])[] = [[Number.NaN], [Number.POSITIVE_INFINITY], [-0]];
+
+    for (const [value] of cases) {
+      const left = Matrix.from([[value ?? 0]]);
+      const right = Matrix.from([[1]]);
+      const local = left.multiply(right);
+      const threaded = await pool.multiply(left, right);
+
+      expect(Object.is(threaded.get(0, 0), local.get(0, 0))).toBe(true);
+    }
+
+    const graph = Graph.from({ a: ["b", "c"], b: ["c"], c: [] });
+
+    const weight = (from: string, to: string): number => {
+      if (from === "a" && to === "b") {
+        return -0;
+      }
+
+      return from === "b" && to === "c" ? Number.POSITIVE_INFINITY : 1;
+    };
+
+    const table = await pool.allDistances(graph, weight);
+    const localTable = directDistances(graph, weight);
+
+    for (const from of graph.vertices()) {
+      for (const to of graph.vertices()) {
+        expect(Object.is(table.distance(from, to), localTable.distance(from, to))).toBe(true);
+      }
+    }
+
+    expect(table.distance("a", "b")).toBe(0);
+    expect(table.distance("a", "c")).toBe(1);
+    expect(table.distance("b", "c")).toBeUndefined();
+  });
+
   it("checks stale worker frames and validates each job's frames", () => {
     const replies: Frame[] = [];
     let send: Listener = () => undefined;
@@ -2343,9 +2774,24 @@ const typeTests = (pool: ParallelPool): void => {
   >();
   expectTypeOf(pool.multiply(left, right, options)).toEqualTypeOf<Promise<typeof product>>();
   expectTypeOf(pool.allDistances(closed, { signal })).toEqualTypeOf<
-    Promise<DistanceTable<typeof closed, false>>
+    Promise<DistanceTable<typeof closed>>
+  >();
+  expectTypeOf(pool.allDistances(closed, options)).toEqualTypeOf<
+    Promise<DistanceTable<typeof closed>>
   >();
   expectTypeOf(pool.allDistances(closed, undefined, { signal })).toEqualTypeOf<
+    Promise<DistanceTable<typeof closed, false>>
+  >();
+  expectTypeOf(pool.allDistances(closed, undefined, options)).toEqualTypeOf<
+    Promise<DistanceTable<typeof closed, false>>
+  >();
+
+  const callableOptions: JobOptions = Object.assign(() => Number.POSITIVE_INFINITY, { signal });
+
+  expectTypeOf(pool.allDistances(closed, callableOptions)).toEqualTypeOf<
+    Promise<DistanceTable<typeof closed>>
+  >();
+  expectTypeOf(pool.allDistances(closed, undefined, callableOptions)).toEqualTypeOf<
     Promise<DistanceTable<typeof closed, false>>
   >();
   expectTypeOf(pool.allDistances(closed, () => 1, { signal })).toEqualTypeOf<

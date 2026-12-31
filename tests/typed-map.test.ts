@@ -812,3 +812,440 @@ describe("typedMap delete key lists and default key rules", () => {
     expect([fromFunction.get("name"), model.map.get("label")]).toStrictEqual(["Ada", "x"]);
   });
 });
+
+const sourceValue = <const Input>(value: Input): Input => value;
+const stringKey = (value: string): string => value;
+const templateIdKey = (value: `id${number}`): `id${number}` => value;
+const numberPatternKey = (value: `${number}`): `${number}` => value;
+
+const unionLeft = sourceValue({ a: 1, x: "x" });
+const unionRight = sourceValue({ a: "a", y: 2 });
+const unionMap = (leftFirst: boolean) => TypedMap.of(leftFirst ? unionLeft : unionRight);
+const reversedUnionMap = (rightFirst: boolean) => TypedMap.of(rightFirst ? unionRight : unionLeft);
+
+const mixedOpenSource = (value: Record<string, number>): Record<string, number> => value;
+const closedSource = sourceValue({ a: 1 });
+
+const mixedMap = (openFirst: boolean) =>
+  TypedMap.of(openFirst ? mixedOpenSource({ a: 1, hidden: 2 }) : closedSource);
+
+const optionalSource: { readonly a?: 2 } = {};
+
+const optionalUnionMap = (leftFirst: boolean) =>
+  TypedMap.of(leftFirst ? sourceValue({ a: 1 }) : optionalSource);
+
+const reversedOptionalMap = (rightFirst: boolean) =>
+  TypedMap.of(rightFirst ? optionalSource : sourceValue({ a: 1 }));
+
+const thirdOptionalSource: { readonly a?: number; readonly z: null } = { z: null };
+
+const threeWaySource = (choice: number) => {
+  if (choice === 0) {
+    return sourceValue({ a: 1, x: "x" });
+  }
+
+  if (choice === 1) {
+    return sourceValue({ a: 2, y: true });
+  }
+
+  return thirdOptionalSource;
+};
+
+const threeWayMap = (choice: number) => TypedMap.of(threeWaySource(choice));
+
+const guardedUnionKey = (
+  map: ReturnType<typeof unionMap>,
+  key: string
+): "a" | "x" | "y" | undefined => {
+  if (map.hasKey(key)) {
+    expectTypeOf(key).toEqualTypeOf<"a" | "x" | "y">();
+    expectTypeOf(map.get(key)).toEqualTypeOf<1 | "a" | "x" | 2 | undefined>();
+
+    return key;
+  }
+
+  expectTypeOf(key).toEqualTypeOf<string>();
+
+  return undefined;
+};
+
+const guardedThreeWayKey = (
+  map: ReturnType<typeof threeWayMap>,
+  key: string
+): "a" | "x" | "y" | "z" | undefined => {
+  if (map.hasKey(key)) {
+    expectTypeOf(key).toEqualTypeOf<"a" | "x" | "y" | "z">();
+
+    return key;
+  }
+
+  return undefined;
+};
+
+const guardedMixedKey = (map: ReturnType<typeof mixedMap>, key: string): string => {
+  if (map.hasKey(key)) {
+    expectTypeOf(key).toEqualTypeOf<string>();
+
+    return key;
+  }
+
+  return "";
+};
+
+const guardedOptionalKey = (
+  map: ReturnType<typeof optionalUnionMap>,
+  key: string
+): 1 | 2 | undefined => {
+  if (map.hasKey(key)) {
+    expectTypeOf(key).toEqualTypeOf<"a">();
+    expectTypeOf(map.get(key)).toEqualTypeOf<1 | 2 | undefined>();
+
+    return map.get(key);
+  }
+
+  return undefined;
+};
+
+const mixedTemplateKey = (useFirst: boolean): `id${number}` | "other" => {
+  if (useFirst) {
+    return templateIdKey("id1");
+  }
+
+  return "other";
+};
+
+const mixedHidden = { x: 1, y: 2 };
+const mixedWide: { x: number } = mixedHidden;
+
+const mixedGuardResult = (openFirst: boolean, key: string): string => {
+  const map = openFirst ? TypedMap.of(mixedWide) : TypedMap.of({ x: 1 });
+
+  if (map.hasKey(key)) {
+    expectTypeOf(key).toEqualTypeOf<string>();
+
+    // @ts-expect-error -- one receiver is open, so the guard cannot narrow
+    const narrowed: "x" = key;
+
+    return narrowed;
+  }
+
+  return "";
+};
+
+const closedGuardKey = (first: boolean, key: string): "x" | "y" | undefined => {
+  const map = first ? TypedMap.of({ x: 1 }) : TypedMap.of({ x: 2, y: "y" });
+
+  if (map.hasKey(key)) {
+    expectTypeOf(key).toEqualTypeOf<"x" | "y">();
+
+    return key;
+  }
+
+  return undefined;
+};
+
+const replacement = (): string => "own";
+
+const readonlyInherited = {
+  toString() {
+    return "own-text";
+  },
+} as const;
+
+const readonlyInheritedMap = TypedMap.of(readonlyInherited);
+
+const readReadonlyInherited = (
+  map: typeof readonlyInheritedMap,
+  key: string
+): "toString" | undefined => {
+  if (map.hasKey(key)) {
+    expectTypeOf(key).toEqualTypeOf<"toString">();
+    expectTypeOf(map.get(key)).toEqualTypeOf<(() => string) | undefined>();
+
+    return key;
+  }
+
+  return undefined;
+};
+
+describe("typedMap unions, dynamic keys and inherited fields", () => {
+  it("keeps every alternative's keys and merges answers in both source orders", () => {
+    const leftFirst = unionMap(true);
+    const rightFirst = unionMap(false);
+    const reversed = reversedUnionMap(true);
+
+    expectTypeOf(leftFirst.get("a")).toEqualTypeOf<1 | "a">();
+    expectTypeOf(leftFirst.has("a")).toEqualTypeOf<true>();
+    expectTypeOf(leftFirst.getMany("a", "a")).toEqualTypeOf<readonly [1 | "a", 1 | "a"]>();
+    expectTypeOf(leftFirst.set("a", 9).get("a")).toEqualTypeOf<9>();
+    expectTypeOf(reversed.get("a")).toEqualTypeOf<1 | "a">();
+    expectTypeOf(rightFirst.get("a")).toEqualTypeOf<1 | "a">();
+
+    expect(guardedUnionKey(leftFirst, "a")).toBe("a");
+    expect(guardedUnionKey(leftFirst, "x")).toBe("x");
+    expect(guardedUnionKey(rightFirst, "y")).toBe("y");
+    expect(guardedUnionKey(leftFirst, "missing")).toBeUndefined();
+    expect([leftFirst.get("a"), rightFirst.get("a"), leftFirst.getMany("a")]).toStrictEqual([
+      1,
+      "a",
+      [1],
+    ]);
+    expect([leftFirst.set("a", 9).get("a"), reversed.set("a", 9).get("a")]).toStrictEqual([9, 9]);
+    expect(leftFirst.delete("a").hasKey(stringKey("x"))).toBe(true);
+    expect(rightFirst.delete("a").hasKey(stringKey("y"))).toBe(true);
+
+    // @ts-expect-error -- only the left alternative has x
+    leftFirst.get("x");
+    // @ts-expect-error -- only the right alternative has y
+    leftFirst.has("y");
+    // @ts-expect-error -- only one alternative has x
+    leftFirst.getMany("x");
+    // @ts-expect-error -- only one alternative has x
+    leftFirst.set("x", "value");
+    // @ts-expect-error -- only one alternative has x
+    leftFirst.delete("x");
+    // @ts-expect-error -- a closed union rejects a broad dynamic read
+    leftFirst.get(textValue("a"));
+  });
+
+  it("keeps optional and readonly fields honest and closed", () => {
+    const optionalMap = optionalUnionMap(true);
+    const optionalFirst = reversedOptionalMap(true);
+
+    expectTypeOf(optionalMap.get("a")).toEqualTypeOf<1 | 2 | undefined>();
+    expectTypeOf(optionalFirst.get("a")).toEqualTypeOf<1 | 2 | undefined>();
+    expectTypeOf(optionalMap.has("a")).toEqualTypeOf<boolean>();
+    expectTypeOf(optionalMap.set("a", 9).get("a")).toEqualTypeOf<9>();
+
+    const optionalKey = stringKey("a");
+
+    expect(guardedOptionalKey(optionalMap, optionalKey)).toBe(1);
+    expect(guardedOptionalKey(optionalUnionMap(false), optionalKey)).toBeUndefined();
+    expect([
+      optionalMap.get("a"),
+      optionalUnionMap(false).get("a"),
+      optionalMap.has("a"),
+    ]).toStrictEqual([1, undefined, true]);
+    expect(optionalUnionMap(false).has("a")).toBe(false);
+
+    // @ts-expect-error -- a removed key cannot be read
+    optionalMap.delete("a").get("a");
+    // @ts-expect-error -- readonly closed union still rejects a broad dynamic key
+    optionalFirst.get(textValue("a"));
+  });
+
+  it("merges three alternatives without accepting a literal only some have", () => {
+    const first = threeWayMap(0);
+    const second = threeWayMap(1);
+    const third = threeWayMap(2);
+
+    expectTypeOf(first.get("a")).toEqualTypeOf<number | undefined>();
+    expectTypeOf(first.has("a")).toEqualTypeOf<boolean>();
+    expectTypeOf(guardedThreeWayKey(first, "z")).toEqualTypeOf<"a" | "x" | "y" | "z" | undefined>();
+
+    expect([first.get("a"), second.get("a"), third.get("a")]).toStrictEqual([1, 2, undefined]);
+    expect([first.has("a"), second.has("a"), third.has("a")]).toStrictEqual([true, true, false]);
+    expect(guardedThreeWayKey(first, "x")).toBe("x");
+    expect(guardedThreeWayKey(second, "y")).toBe("y");
+    expect(guardedThreeWayKey(third, "z")).toBe("z");
+
+    // @ts-expect-error -- x is absent from two alternatives
+    first.get("x");
+    // @ts-expect-error -- y is absent from two alternatives
+    first.set("y", true);
+    // @ts-expect-error -- z is absent from two alternatives
+    first.delete("z");
+  });
+
+  it("keeps one open alternative open and one closed alternative closed", () => {
+    const openFirst = mixedMap(true);
+    const closedFirst = mixedMap(false);
+
+    expectTypeOf(openFirst.get("a")).toEqualTypeOf<number | undefined>();
+    expectTypeOf(closedFirst.get("a")).toEqualTypeOf<number | undefined>();
+    expectTypeOf(openFirst.get(stringKey("hidden"))).toEqualTypeOf<unknown>();
+    expectTypeOf(closedFirst.get(stringKey("hidden"))).toEqualTypeOf<unknown>();
+    expectTypeOf(openFirst.hasKey(stringKey("hidden"))).toEqualTypeOf<boolean>();
+
+    expect(openFirst.get(stringKey("hidden"))).toBe(2);
+    expect(closedFirst.get(stringKey("hidden"))).toBeUndefined();
+    expect(openFirst.get("a")).toBe(1);
+    expect(closedFirst.get("a")).toBe(1);
+    expect(guardedMixedKey(openFirst, "hidden")).toBe("hidden");
+    expect(guardedMixedKey(closedFirst, "hidden")).toBe("");
+
+    // @ts-expect-error -- an unknown literal stays an error on the mixed union
+    openFirst.get("unknown");
+  });
+
+  it("reads template indexes only for covered query keys", () => {
+    const full = { id1: 1, other: "text" };
+    const narrow: Record<`id${number}`, number> = full;
+    const map = TypedMap.of(narrow);
+    const covered = templateIdKey("id1");
+    const uncovered = stringKey("other");
+    const mixedKey = mixedTemplateKey(true);
+
+    expectTypeOf(map.get(stringKey("other"))).toEqualTypeOf<unknown>();
+    expectTypeOf(map.get(covered)).toEqualTypeOf<number | undefined>();
+    expectTypeOf(map.get(mixedKey)).toEqualTypeOf<unknown>();
+    expectTypeOf(map.getMany(stringKey("other"), covered)).toEqualTypeOf<
+      readonly [unknown, number | undefined]
+    >();
+    expectTypeOf(map.has(stringKey("other"))).toEqualTypeOf<boolean>();
+    expectTypeOf(map.has(covered)).toEqualTypeOf<boolean>();
+
+    expect(map.get(uncovered)).toBe("text");
+    expect(map.get(covered)).toBe(1);
+    expect(map.has(uncovered)).toBe(true);
+    expect(map.has(covered)).toBe(true);
+
+    const changed = map.set(uncovered, 5);
+
+    expect(changed.get(uncovered)).toBe(5);
+    expect(map.delete(uncovered).has(uncovered)).toBe(false);
+
+    // @ts-expect-error -- an uncovered literal is not a declared key
+    map.get("other");
+    // @ts-expect-error -- an uncovered literal is not a declared key
+    map.set("other", 5);
+  });
+
+  it("keeps a full string index at the value type", () => {
+    const dictionarySource: Record<string, number> = { a: 1 };
+    const dictionary = TypedMap.of(dictionarySource);
+    const key = stringKey("01");
+
+    expectTypeOf(dictionary.get(key)).toEqualTypeOf<number | undefined>();
+    expectTypeOf(dictionary.get("01")).toEqualTypeOf<number | undefined>();
+    expectTypeOf(dictionary.getMany(key, "a")).toEqualTypeOf<
+      readonly [number | undefined, number | undefined]
+    >();
+
+    expect(dictionary.get("01")).toBeUndefined();
+    expect(dictionary.set(key, 2).get(key)).toBe(2);
+    expect(dictionary.set(key, 2).delete(key).has(key)).toBe(false);
+    expect(dictionary.delete("a").has("a")).toBe(false);
+  });
+
+  it("rejects noncanonical numeric spellings on a numeric index", () => {
+    const actualNumeric = { 1: 1, "01": "text" };
+    const numericSource: Record<number, number> = actualNumeric;
+    const map = TypedMap.of(numericSource);
+    const pattern = numberPatternKey("1");
+    const bad = stringKey("01");
+
+    expectTypeOf(map.get(stringKey("01"))).toEqualTypeOf<unknown>();
+    expectTypeOf(map.get(pattern)).toEqualTypeOf<number | undefined>();
+    expectTypeOf(map.get("01")).toEqualTypeOf<unknown>();
+    expectTypeOf(map.get("1e3")).toEqualTypeOf<unknown>();
+    expectTypeOf(map.get("1")).toEqualTypeOf<number | undefined>();
+    expectTypeOf(map.getMany(stringKey("01"), pattern)).toEqualTypeOf<
+      readonly [unknown, number | undefined]
+    >();
+    expectTypeOf(map.has(bad)).toEqualTypeOf<boolean>();
+
+    expect(map.get("01")).toBe("text");
+    expect(map.get("1")).toBe(1);
+    expect(map.get(pattern)).toBe(1);
+    expect(map.has("01")).toBe(true);
+
+    const setBad = map.set("01", 5);
+
+    expectTypeOf(setBad.get("01")).toEqualTypeOf<5>();
+
+    expect(setBad.get("01")).toBe(5);
+
+    const setPattern = map.set(pattern, 6);
+
+    expectTypeOf(setPattern.get(pattern)).toEqualTypeOf<number | undefined>();
+    expectTypeOf(setPattern.get("01")).toEqualTypeOf<unknown>();
+
+    const deleted = map.delete("01");
+
+    expectTypeOf(deleted.get("01")).toEqualTypeOf<unknown>();
+
+    expect(deleted.get("01")).toBeUndefined();
+    expect(map.delete(pattern).get(pattern)).toBeUndefined();
+  });
+
+  it("treats possibly inherited members as absent own fields", () => {
+    const inherited: { toString: () => string } = {};
+    const map = TypedMap.of(inherited);
+    const constructorInherited: { constructor: object } = {};
+    const constructorMap = TypedMap.of(constructorInherited);
+    const ownNumber: { toString: 5 } = { toString: 5 };
+    const ownNumberMap = TypedMap.of(ownNumber);
+    const ownExact: { toString: () => "x" } = { toString: () => "x" };
+    const ownExactMap = TypedMap.of(ownExact);
+    const changed = map.set("toString", replacement);
+
+    expectTypeOf(map.get("toString")).toEqualTypeOf<(() => string) | undefined>();
+    expectTypeOf(map.getMany("toString")).toEqualTypeOf<readonly [(() => string) | undefined]>();
+    expectTypeOf(map.has("toString")).toEqualTypeOf<boolean>();
+    expectTypeOf(changed.get("toString")).toEqualTypeOf<() => string>();
+    expectTypeOf(constructorMap.get("constructor")).toEqualTypeOf<object | undefined>();
+    expectTypeOf(ownNumberMap.get("toString")).toEqualTypeOf<5>();
+    expectTypeOf(ownNumberMap.has("toString")).toEqualTypeOf<true>();
+    expectTypeOf(ownExactMap.get("toString")).toEqualTypeOf<() => "x">();
+    expectTypeOf(ownExactMap.has("toString")).toEqualTypeOf<true>();
+
+    expect(map.get("toString")).toBeUndefined();
+    expect(map.has("toString")).toBe(false);
+    expect(map.getMany("toString")).toStrictEqual([undefined]);
+    expect(constructorMap.get("constructor")).toBeUndefined();
+    expect(constructorMap.has("constructor")).toBe(false);
+    expect(ownNumberMap.get("toString")).toBe(5);
+    expect(ownNumberMap.has("toString")).toBe(true);
+    expect(ownExactMap.get("toString")()).toBe("x");
+    expect(ownExactMap.has("toString")).toBe(true);
+    expect(changed.get("toString")).toBe(replacement);
+    expect(changed.has("toString")).toBe(true);
+  });
+
+  it("keeps a readonly literal map with an inherited member closed", () => {
+    const map = readonlyInheritedMap;
+    const key = stringKey("toString");
+
+    expectTypeOf(map.get("toString")).toEqualTypeOf<(() => string) | undefined>();
+    expectTypeOf(map.has("toString")).toEqualTypeOf<boolean>();
+
+    expect(readReadonlyInherited(map, key)).toBe("toString");
+    expect(map.get("toString")?.()).toBe("own-text");
+    expect(map.has("toString")).toBe(true);
+
+    // @ts-expect-error -- a closed readonly map rejects a broad dynamic key
+    map.get(textValue("toString"));
+  });
+
+  it("keeps a generic map wrapper usable with its methods", () => {
+    const wrap = <const Fields extends object>(fields: Fields) => {
+      const map = TypedMap.of(fields);
+
+      expectTypeOf(map.hasKey(stringKey("a"))).toEqualTypeOf<boolean>();
+
+      return map;
+    };
+
+    const wrapped = wrap(sourceValue({ a: 1, b: "x" }));
+
+    expectTypeOf(wrapped.get("a")).toEqualTypeOf<1>();
+    expectTypeOf(wrapped.get("b")).toEqualTypeOf<"x">();
+    expectTypeOf(wrapped.set("a", 2).get("a")).toEqualTypeOf<2>();
+    expectTypeOf(wrapped.delete("b").hasKey(stringKey("b"))).toEqualTypeOf<boolean>();
+
+    expect(wrapped.get("a")).toBe(1);
+    expect(wrapped.get("b")).toBe("x");
+    expect(wrapped.delete("b").hasKey(stringKey("b"))).toBe(false);
+  });
+
+  it("does not narrow a mixed open and closed map guard in either order", () => {
+    expect([
+      mixedGuardResult(true, "x"),
+      mixedGuardResult(false, "x"),
+      mixedGuardResult(true, "y"),
+      mixedGuardResult(false, "y"),
+    ]).toStrictEqual(["x", "x", "y", ""]);
+    expect([closedGuardKey(true, "y"), closedGuardKey(false, "y")]).toStrictEqual([undefined, "y"]);
+  });
+});

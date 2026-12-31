@@ -18,19 +18,21 @@ export type ReachabilityOf<
   Keys extends PropertyKey = keyof G,
 > = true extends IsUntyped<From> | IsUntyped<To>
   ? boolean
-  : NameLookup<
-      G,
-      Keys,
-      From,
-      NameLookup<
+  : G extends unknown
+    ? NameLookup<
         G,
         Keys,
-        To,
-        Reachability<G, Settle<From, keyof G & string>, Settle<To, keyof G & string>>,
+        From,
+        NameLookup<
+          G,
+          Keys,
+          To,
+          Reachability<G, Settle<From, keyof G & string>, Settle<To, keyof G & string>>,
+          boolean
+        >,
         boolean
-      >,
-      boolean
-    >;
+      >
+    : never;
 
 type AdjacencyOf<S extends AnyGraph> = S extends Graph<infer A, infer _Keys> ? A : never;
 

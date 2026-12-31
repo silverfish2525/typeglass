@@ -510,3 +510,396 @@ describe("mutable write receivers", () => {
     expect(methodTarget).toBe(stackWithMethodTarget);
   });
 });
+
+export const rejectedBorrowedWrites = (): void => {
+  const narrowStack = MutableStack.of("red");
+  const wideStack = MutableStack.from<string>(["red"]);
+  const narrowQueue = MutableQueue.of("red");
+  const wideQueue = MutableQueue.from<string>(["red"]);
+  const narrowDeque = MutableDeque.of("red");
+  const wideDeque = MutableDeque.from<string>(["red"]);
+  const narrowSequence = MutableSequence.of("red");
+  const wideSequence = MutableSequence.from<string>(["red"]);
+  const narrowHeap = MutableHeap.of(compareNumbers, 1);
+  const wideHeap = MutableHeap.from([1], compareNumbers);
+  const narrowOrderedMap = new MutableOrderedMap<1, "a">(compareNumbers);
+  const wideOrderedMap = new MutableOrderedMap<number, string>(compareNumbers);
+  const narrowOrderedSet = new MutableOrderedSet<1>(compareNumbers);
+  const wideOrderedSet = new MutableOrderedSet<number>(compareNumbers);
+  const narrowIntervalMap = new MutableIntervalMap<1 | 2, "a">(compareNumbers);
+  const wideIntervalMap = new MutableIntervalMap<number, string>(compareNumbers);
+  const narrowMultiMap = new MutableMultiMap<1, "a">(compareNumbers);
+  const wideMultiMap = new MutableMultiMap<number, string>(compareNumbers);
+  const narrowMultiSet = new MutableMultiSet<1>(compareNumbers);
+  const wideMultiSet = new MutableMultiSet<number>(compareNumbers);
+  const narrowDisjoint = DisjointSet.of("a");
+  const wideDisjoint = DisjointSet.from<string>(["a"]);
+  const narrowIndexedHeap = IndexedHeap.from<"a", 1>([["a", 1]], compareNumbers);
+  const wideIndexedHeap = IndexedHeap.from<string, number>([["a", 1]], compareNumbers);
+  const narrowLru = LruCache.from<"a", 1>([["a", 1]], 2);
+  const wideLru = LruCache.from<string, number>([["a", 1]], 2);
+  const narrowLfu = LfuCache.from<"a", 1>([["a", 1]], 2);
+  const wideLfu = LfuCache.from<string, number>([["a", 1]], 2);
+  const segmentItems: readonly [1, 2] = [1, 2];
+
+  const narrowSegment = SegmentTree.from<typeof segmentItems, 1 | 2>(
+    segmentItems,
+    (left: 1 | 2, right: 1 | 2) => (left === 2 && right === 2 ? 2 : 1),
+    1
+  );
+
+  const wideSegment = SegmentTree.from<typeof segmentItems, number>(
+    segmentItems,
+    (left, right) => left + right,
+    0
+  );
+
+  const narrowLazy = LazySegmentTree.from<typeof segmentItems, 1 | 2, 1 | 2>(segmentItems, {
+    combine: (left: 1 | 2, right: 1 | 2) => (left === 2 && right === 2 ? 2 : 1),
+    identity: 1,
+    apply: (update: 1 | 2, value: 1 | 2) => (update === 2 ? 2 : value),
+    compose: (newer: 1 | 2, older: 1 | 2) => (newer === 2 ? 2 : older),
+  });
+
+  const wideLazy = LazySegmentTree.from<typeof segmentItems, number, number>(segmentItems, {
+    combine: (left, right) => left + right,
+    identity: 0,
+    apply: (update, value) => value + update,
+    compose: (newer, older) => newer + older,
+  });
+
+  // @ts-expect-error -- a borrowed push call rejects a differently typed receiver
+  narrowStack.push.call(wideStack, "red");
+  // @ts-expect-error -- a borrowed push apply rejects a differently typed receiver
+  narrowStack.push.apply(wideStack, ["red"]);
+  // @ts-expect-error -- binding push to a differently typed receiver is rejected
+  narrowStack.push.bind(wideStack);
+  // @ts-expect-error -- a borrowed push call rejects a differently typed receiver
+  wideStack.push.call(narrowStack, "red");
+  // @ts-expect-error -- a borrowed push apply rejects a differently typed receiver
+  wideStack.push.apply(narrowStack, ["red"]);
+  // @ts-expect-error -- binding push to a differently typed receiver is rejected
+  wideStack.push.bind(narrowStack);
+  // @ts-expect-error -- a borrowed enqueue call rejects a differently typed receiver
+  narrowQueue.enqueue.call(wideQueue, "red");
+  // @ts-expect-error -- a borrowed enqueue apply rejects a differently typed receiver
+  narrowQueue.enqueue.apply(wideQueue, ["red"]);
+  // @ts-expect-error -- binding enqueue to a differently typed receiver is rejected
+  narrowQueue.enqueue.bind(wideQueue);
+  // @ts-expect-error -- a borrowed enqueue call rejects a differently typed receiver
+  wideQueue.enqueue.call(narrowQueue, "red");
+  // @ts-expect-error -- a borrowed enqueue apply rejects a differently typed receiver
+  wideQueue.enqueue.apply(narrowQueue, ["red"]);
+  // @ts-expect-error -- binding enqueue to a differently typed receiver is rejected
+  wideQueue.enqueue.bind(narrowQueue);
+  // @ts-expect-error -- a borrowed pushFront call rejects a differently typed receiver
+  narrowDeque.pushFront.call(wideDeque, "red");
+  // @ts-expect-error -- a borrowed pushFront apply rejects a differently typed receiver
+  narrowDeque.pushFront.apply(wideDeque, ["red"]);
+  // @ts-expect-error -- binding pushFront to a differently typed receiver is rejected
+  narrowDeque.pushFront.bind(wideDeque);
+  // @ts-expect-error -- a borrowed pushFront call rejects a differently typed receiver
+  wideDeque.pushFront.call(narrowDeque, "red");
+  // @ts-expect-error -- a borrowed pushFront apply rejects a differently typed receiver
+  wideDeque.pushFront.apply(narrowDeque, ["red"]);
+  // @ts-expect-error -- binding pushFront to a differently typed receiver is rejected
+  wideDeque.pushFront.bind(narrowDeque);
+  // @ts-expect-error -- a borrowed pushBack call rejects a differently typed receiver
+  narrowDeque.pushBack.call(wideDeque, "red");
+  // @ts-expect-error -- a borrowed pushBack apply rejects a differently typed receiver
+  narrowDeque.pushBack.apply(wideDeque, ["red"]);
+  // @ts-expect-error -- binding pushBack to a differently typed receiver is rejected
+  narrowDeque.pushBack.bind(wideDeque);
+  // @ts-expect-error -- a borrowed pushBack call rejects a differently typed receiver
+  wideDeque.pushBack.call(narrowDeque, "red");
+  // @ts-expect-error -- a borrowed pushBack apply rejects a differently typed receiver
+  wideDeque.pushBack.apply(narrowDeque, ["red"]);
+  // @ts-expect-error -- binding pushBack to a differently typed receiver is rejected
+  wideDeque.pushBack.bind(narrowDeque);
+  // @ts-expect-error -- a borrowed set call rejects a differently typed receiver
+  narrowSequence.set.call(wideSequence, 0, "red");
+  // @ts-expect-error -- a borrowed set apply rejects a differently typed receiver
+  narrowSequence.set.apply(wideSequence, [0, "red"]);
+  // @ts-expect-error -- binding set to a differently typed receiver is rejected
+  narrowSequence.set.bind(wideSequence);
+  // @ts-expect-error -- a borrowed set call rejects a differently typed receiver
+  wideSequence.set.call(narrowSequence, 0, "red");
+  // @ts-expect-error -- a borrowed set apply rejects a differently typed receiver
+  wideSequence.set.apply(narrowSequence, [0, "red"]);
+  // @ts-expect-error -- binding set to a differently typed receiver is rejected
+  wideSequence.set.bind(narrowSequence);
+  // @ts-expect-error -- a borrowed push call rejects a differently typed receiver
+  narrowSequence.push.call(wideSequence, "red");
+  // @ts-expect-error -- a borrowed push apply rejects a differently typed receiver
+  narrowSequence.push.apply(wideSequence, ["red"]);
+  // @ts-expect-error -- binding push to a differently typed receiver is rejected
+  narrowSequence.push.bind(wideSequence);
+  // @ts-expect-error -- a borrowed push call rejects a differently typed receiver
+  wideSequence.push.call(narrowSequence, "red");
+  // @ts-expect-error -- a borrowed push apply rejects a differently typed receiver
+  wideSequence.push.apply(narrowSequence, ["red"]);
+  // @ts-expect-error -- binding push to a differently typed receiver is rejected
+  wideSequence.push.bind(narrowSequence);
+  // @ts-expect-error -- a borrowed insert call rejects a differently typed receiver
+  narrowSequence.insert.call(wideSequence, 0, "red");
+  // @ts-expect-error -- a borrowed insert apply rejects a differently typed receiver
+  narrowSequence.insert.apply(wideSequence, [0, "red"]);
+  // @ts-expect-error -- binding insert to a differently typed receiver is rejected
+  narrowSequence.insert.bind(wideSequence);
+  // @ts-expect-error -- a borrowed insert call rejects a differently typed receiver
+  wideSequence.insert.call(narrowSequence, 0, "red");
+  // @ts-expect-error -- a borrowed insert apply rejects a differently typed receiver
+  wideSequence.insert.apply(narrowSequence, [0, "red"]);
+  // @ts-expect-error -- binding insert to a differently typed receiver is rejected
+  wideSequence.insert.bind(narrowSequence);
+  // @ts-expect-error -- a borrowed append call rejects a differently typed receiver
+  narrowSequence.append.call(wideSequence, narrowSequence);
+  // @ts-expect-error -- a borrowed append apply rejects a differently typed receiver
+  narrowSequence.append.apply(wideSequence, [narrowSequence]);
+  // @ts-expect-error -- binding append to a differently typed receiver is rejected
+  narrowSequence.append.bind(wideSequence);
+  // @ts-expect-error -- a borrowed append call rejects a differently typed receiver
+  wideSequence.append.call(narrowSequence, wideSequence);
+  // @ts-expect-error -- a borrowed append apply rejects a differently typed receiver
+  wideSequence.append.apply(narrowSequence, [wideSequence]);
+  // @ts-expect-error -- binding append to a differently typed receiver is rejected
+  wideSequence.append.bind(narrowSequence);
+  // @ts-expect-error -- a borrowed push call rejects a differently typed receiver
+  narrowHeap.push.call(wideHeap, 1);
+  // @ts-expect-error -- a borrowed push apply rejects a differently typed receiver
+  narrowHeap.push.apply(wideHeap, [1]);
+  // @ts-expect-error -- binding push to a differently typed receiver is rejected
+  narrowHeap.push.bind(wideHeap);
+  // @ts-expect-error -- a borrowed push call rejects a differently typed receiver
+  wideHeap.push.call(narrowHeap, 1);
+  // @ts-expect-error -- a borrowed push apply rejects a differently typed receiver
+  wideHeap.push.apply(narrowHeap, [1]);
+  // @ts-expect-error -- binding push to a differently typed receiver is rejected
+  wideHeap.push.bind(narrowHeap);
+  // @ts-expect-error -- a borrowed set call rejects a differently typed receiver
+  narrowOrderedMap.set.call(wideOrderedMap, 1, "a");
+  // @ts-expect-error -- a borrowed set apply rejects a differently typed receiver
+  narrowOrderedMap.set.apply(wideOrderedMap, [1, "a"]);
+  // @ts-expect-error -- binding set to a differently typed receiver is rejected
+  narrowOrderedMap.set.bind(wideOrderedMap);
+  // @ts-expect-error -- a borrowed set call rejects a differently typed receiver
+  wideOrderedMap.set.call(narrowOrderedMap, 1, "a");
+  // @ts-expect-error -- a borrowed set apply rejects a differently typed receiver
+  wideOrderedMap.set.apply(narrowOrderedMap, [1, "a"]);
+  // @ts-expect-error -- binding set to a differently typed receiver is rejected
+  wideOrderedMap.set.bind(narrowOrderedMap);
+  // @ts-expect-error -- a borrowed add call rejects a differently typed receiver
+  narrowOrderedSet.add.call(wideOrderedSet, 1);
+  // @ts-expect-error -- a borrowed add apply rejects a differently typed receiver
+  narrowOrderedSet.add.apply(wideOrderedSet, [1]);
+  // @ts-expect-error -- binding add to a differently typed receiver is rejected
+  narrowOrderedSet.add.bind(wideOrderedSet);
+  // @ts-expect-error -- a borrowed add call rejects a differently typed receiver
+  wideOrderedSet.add.call(narrowOrderedSet, 1);
+  // @ts-expect-error -- a borrowed add apply rejects a differently typed receiver
+  wideOrderedSet.add.apply(narrowOrderedSet, [1]);
+  // @ts-expect-error -- binding add to a differently typed receiver is rejected
+  wideOrderedSet.add.bind(narrowOrderedSet);
+  // @ts-expect-error -- a borrowed set call rejects a differently typed receiver
+  narrowIntervalMap.set.call(wideIntervalMap, 1, 2, "a");
+  // @ts-expect-error -- a borrowed set apply rejects a differently typed receiver
+  narrowIntervalMap.set.apply(wideIntervalMap, [1, 2, "a"]);
+  // @ts-expect-error -- binding set to a differently typed receiver is rejected
+  narrowIntervalMap.set.bind(wideIntervalMap);
+  // @ts-expect-error -- a borrowed set call rejects a differently typed receiver
+  wideIntervalMap.set.call(narrowIntervalMap, 1, 2, "a");
+  // @ts-expect-error -- a borrowed set apply rejects a differently typed receiver
+  wideIntervalMap.set.apply(narrowIntervalMap, [1, 2, "a"]);
+  // @ts-expect-error -- binding set to a differently typed receiver is rejected
+  wideIntervalMap.set.bind(narrowIntervalMap);
+  // @ts-expect-error -- a borrowed add call rejects a differently typed receiver
+  narrowMultiMap.add.call(wideMultiMap, 1, "a");
+  // @ts-expect-error -- a borrowed add apply rejects a differently typed receiver
+  narrowMultiMap.add.apply(wideMultiMap, [1, "a"]);
+  // @ts-expect-error -- binding add to a differently typed receiver is rejected
+  narrowMultiMap.add.bind(wideMultiMap);
+  // @ts-expect-error -- a borrowed add call rejects a differently typed receiver
+  wideMultiMap.add.call(narrowMultiMap, 1, "a");
+  // @ts-expect-error -- a borrowed add apply rejects a differently typed receiver
+  wideMultiMap.add.apply(narrowMultiMap, [1, "a"]);
+  // @ts-expect-error -- binding add to a differently typed receiver is rejected
+  wideMultiMap.add.bind(narrowMultiMap);
+  // @ts-expect-error -- a borrowed add call rejects a differently typed receiver
+  narrowMultiSet.add.call(wideMultiSet, 1);
+  // @ts-expect-error -- a borrowed add apply rejects a differently typed receiver
+  narrowMultiSet.add.apply(wideMultiSet, [1]);
+  // @ts-expect-error -- binding add to a differently typed receiver is rejected
+  narrowMultiSet.add.bind(wideMultiSet);
+  // @ts-expect-error -- a borrowed add call rejects a differently typed receiver
+  wideMultiSet.add.call(narrowMultiSet, 1);
+  // @ts-expect-error -- a borrowed add apply rejects a differently typed receiver
+  wideMultiSet.add.apply(narrowMultiSet, [1]);
+  // @ts-expect-error -- binding add to a differently typed receiver is rejected
+  wideMultiSet.add.bind(narrowMultiSet);
+  // @ts-expect-error -- a borrowed add call rejects a differently typed receiver
+  narrowDisjoint.add.call(wideDisjoint, "a");
+  // @ts-expect-error -- a borrowed add apply rejects a differently typed receiver
+  narrowDisjoint.add.apply(wideDisjoint, ["a"]);
+  // @ts-expect-error -- binding add to a differently typed receiver is rejected
+  narrowDisjoint.add.bind(wideDisjoint);
+  // @ts-expect-error -- a borrowed add call rejects a differently typed receiver
+  wideDisjoint.add.call(narrowDisjoint, "a");
+  // @ts-expect-error -- a borrowed add apply rejects a differently typed receiver
+  wideDisjoint.add.apply(narrowDisjoint, ["a"]);
+  // @ts-expect-error -- binding add to a differently typed receiver is rejected
+  wideDisjoint.add.bind(narrowDisjoint);
+  // @ts-expect-error -- a borrowed union call rejects a differently typed receiver
+  narrowDisjoint.union.call(wideDisjoint, "a", "a");
+  // @ts-expect-error -- a borrowed union apply rejects a differently typed receiver
+  narrowDisjoint.union.apply(wideDisjoint, ["a", "a"]);
+  // @ts-expect-error -- binding union to a differently typed receiver is rejected
+  narrowDisjoint.union.bind(wideDisjoint);
+  // @ts-expect-error -- a borrowed union call rejects a differently typed receiver
+  wideDisjoint.union.call(narrowDisjoint, "a", "a");
+  // @ts-expect-error -- a borrowed union apply rejects a differently typed receiver
+  wideDisjoint.union.apply(narrowDisjoint, ["a", "a"]);
+  // @ts-expect-error -- binding union to a differently typed receiver is rejected
+  wideDisjoint.union.bind(narrowDisjoint);
+  // @ts-expect-error -- a borrowed set call rejects a differently typed receiver
+  narrowIndexedHeap.set.call(wideIndexedHeap, "a", 1);
+  // @ts-expect-error -- a borrowed set apply rejects a differently typed receiver
+  narrowIndexedHeap.set.apply(wideIndexedHeap, ["a", 1]);
+  // @ts-expect-error -- binding set to a differently typed receiver is rejected
+  narrowIndexedHeap.set.bind(wideIndexedHeap);
+  // @ts-expect-error -- a borrowed set call rejects a differently typed receiver
+  wideIndexedHeap.set.call(narrowIndexedHeap, "a", 1);
+  // @ts-expect-error -- a borrowed set apply rejects a differently typed receiver
+  wideIndexedHeap.set.apply(narrowIndexedHeap, ["a", 1]);
+  // @ts-expect-error -- binding set to a differently typed receiver is rejected
+  wideIndexedHeap.set.bind(narrowIndexedHeap);
+  // @ts-expect-error -- a borrowed improve call rejects a differently typed receiver
+  narrowIndexedHeap.improve.call(wideIndexedHeap, "a", 1);
+  // @ts-expect-error -- a borrowed improve apply rejects a differently typed receiver
+  narrowIndexedHeap.improve.apply(wideIndexedHeap, ["a", 1]);
+  // @ts-expect-error -- binding improve to a differently typed receiver is rejected
+  narrowIndexedHeap.improve.bind(wideIndexedHeap);
+  // @ts-expect-error -- a borrowed improve call rejects a differently typed receiver
+  wideIndexedHeap.improve.call(narrowIndexedHeap, "a", 1);
+  // @ts-expect-error -- a borrowed improve apply rejects a differently typed receiver
+  wideIndexedHeap.improve.apply(narrowIndexedHeap, ["a", 1]);
+  // @ts-expect-error -- binding improve to a differently typed receiver is rejected
+  wideIndexedHeap.improve.bind(narrowIndexedHeap);
+  // @ts-expect-error -- a borrowed set call rejects a differently typed receiver
+  narrowLru.set.call(wideLru, "a", 1);
+  // @ts-expect-error -- a borrowed set apply rejects a differently typed receiver
+  narrowLru.set.apply(wideLru, ["a", 1]);
+  // @ts-expect-error -- binding set to a differently typed receiver is rejected
+  narrowLru.set.bind(wideLru);
+  // @ts-expect-error -- a borrowed set call rejects a differently typed receiver
+  wideLru.set.call(narrowLru, "a", 1);
+  // @ts-expect-error -- a borrowed set apply rejects a differently typed receiver
+  wideLru.set.apply(narrowLru, ["a", 1]);
+  // @ts-expect-error -- binding set to a differently typed receiver is rejected
+  wideLru.set.bind(narrowLru);
+  // @ts-expect-error -- a borrowed set call rejects a differently typed receiver
+  narrowLfu.set.call(wideLfu, "a", 1);
+  // @ts-expect-error -- a borrowed set apply rejects a differently typed receiver
+  narrowLfu.set.apply(wideLfu, ["a", 1]);
+  // @ts-expect-error -- binding set to a differently typed receiver is rejected
+  narrowLfu.set.bind(wideLfu);
+  // @ts-expect-error -- a borrowed set call rejects a differently typed receiver
+  wideLfu.set.call(narrowLfu, "a", 1);
+  // @ts-expect-error -- a borrowed set apply rejects a differently typed receiver
+  wideLfu.set.apply(narrowLfu, ["a", 1]);
+  // @ts-expect-error -- binding set to a differently typed receiver is rejected
+  wideLfu.set.bind(narrowLfu);
+  // @ts-expect-error -- a borrowed set call rejects a differently typed receiver
+  narrowSegment.set.call(wideSegment, 0, 1);
+  // @ts-expect-error -- a borrowed set apply rejects a differently typed receiver
+  narrowSegment.set.apply(wideSegment, [0, 1]);
+  // @ts-expect-error -- binding set to a differently typed receiver is rejected
+  narrowSegment.set.bind(wideSegment);
+  // @ts-expect-error -- a borrowed set call rejects a differently typed receiver
+  wideSegment.set.call(narrowSegment, 0, 1);
+  // @ts-expect-error -- a borrowed set apply rejects a differently typed receiver
+  wideSegment.set.apply(narrowSegment, [0, 1]);
+  // @ts-expect-error -- binding set to a differently typed receiver is rejected
+  wideSegment.set.bind(narrowSegment);
+  // @ts-expect-error -- a borrowed set call rejects a differently typed receiver
+  narrowLazy.set.call(wideLazy, 0, 1);
+  // @ts-expect-error -- a borrowed set apply rejects a differently typed receiver
+  narrowLazy.set.apply(wideLazy, [0, 1]);
+  // @ts-expect-error -- binding set to a differently typed receiver is rejected
+  narrowLazy.set.bind(wideLazy);
+  // @ts-expect-error -- a borrowed set call rejects a differently typed receiver
+  wideLazy.set.call(narrowLazy, 0, 1);
+  // @ts-expect-error -- a borrowed set apply rejects a differently typed receiver
+  wideLazy.set.apply(narrowLazy, [0, 1]);
+  // @ts-expect-error -- binding set to a differently typed receiver is rejected
+  wideLazy.set.bind(narrowLazy);
+  // @ts-expect-error -- a borrowed update call rejects a differently typed receiver
+  narrowLazy.update.call(wideLazy, 0, 1, 1);
+  // @ts-expect-error -- a borrowed update apply rejects a differently typed receiver
+  narrowLazy.update.apply(wideLazy, [0, 1, 1]);
+  // @ts-expect-error -- binding update to a differently typed receiver is rejected
+  narrowLazy.update.bind(wideLazy);
+  // @ts-expect-error -- a borrowed update call rejects a differently typed receiver
+  wideLazy.update.call(narrowLazy, 0, 1, 1);
+  // @ts-expect-error -- a borrowed update apply rejects a differently typed receiver
+  wideLazy.update.apply(narrowLazy, [0, 1, 1]);
+  // @ts-expect-error -- binding update to a differently typed receiver is rejected
+  wideLazy.update.bind(narrowLazy);
+
+  expect([
+    narrowStack,
+    narrowQueue,
+    narrowDeque,
+    narrowSequence,
+    narrowHeap,
+    narrowOrderedMap,
+    narrowOrderedSet,
+    narrowIntervalMap,
+    narrowMultiMap,
+    narrowMultiSet,
+    narrowDisjoint,
+    narrowIndexedHeap,
+    narrowLru,
+    narrowLfu,
+    narrowSegment,
+    narrowLazy,
+  ]).toHaveLength(16);
+};
+
+class DerivedWriteStack extends MutableStack<string> {
+  public readonly label = "derived";
+}
+
+const pushGeneric = <T>(stack: MutableStack<T>, item: T): T | undefined => {
+  stack.push(item);
+
+  return stack.peek();
+};
+
+describe("borrowed writes and write evidence", () => {
+  it("keeps same-type borrowed calls working without a runtime field", () => {
+    const stack = MutableStack.from<string>(["red"]);
+    const bound = stack.push.bind(stack);
+
+    bound("green");
+
+    const genericStack = MutableStack.from<string>(["red"]);
+
+    expectTypeOf(pushGeneric(genericStack, "blue")).toEqualTypeOf<string | undefined>();
+
+    const pick: Pick<MutableStack<"red">, "push"> = MutableStack.of("red");
+    const readonly: Readonly<MutableStack<"red">> = MutableStack.of("red");
+    const derived = new DerivedWriteStack();
+
+    pick.push("red");
+    readonly.push("red");
+    derived.push("string");
+
+    expect(pushGeneric(genericStack, "pink")).toBe("pink");
+    expect(Object.keys(stack)).toStrictEqual([]);
+    expect(Object.keys(derived)).toStrictEqual(["label"]);
+    expect(Object.hasOwn(stack, "~writes")).toBe(false);
+    expect(stack.size).toBe(2);
+    expect(derived.peek()).toBe("string");
+    expect(readonly.peek()).toBe("red");
+  });
+});

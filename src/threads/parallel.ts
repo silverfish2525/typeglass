@@ -67,7 +67,7 @@ type WordOf<S> =
       ? Words
       : never;
 
-interface WordMatch<Word extends string> {
+export interface WordMatch<Word extends string> {
   word: Word;
   start: number;
   end: number;
@@ -91,7 +91,7 @@ type NearestHit<S> = readonly [TreePoint<S>, TreeValue<S>, number];
 
 type Hit = readonly [readonly number[], unknown, number];
 
-interface AllDistances {
+export interface AllDistances {
   /** Find shortest distances from every vertex; `options.signal` cancels the job, see `JobOptions`. */
   <S extends AnyGraph>(
     graph: S,
@@ -109,8 +109,12 @@ interface AllDistances {
     weight: WeightOf<S> | undefined,
     options?: JobOptions
   ): Promise<PoolDistanceTable<S>>;
-  /** Find shortest distances from every vertex with an options object as the second argument. */
-  <S extends AnyGraph>(graph: S, options: JobOptions): Promise<PoolDistanceTable<S, false>>;
+  /**
+   * Find shortest distances with the options as the second argument. An options object that is also
+   * a function counts as a weight, so this form cannot promise a distance for every edge. Pass
+   * `undefined` before the options for the exact result.
+   */
+  <S extends AnyGraph>(graph: S, options: JobOptions): Promise<PoolDistanceTable<S>>;
 }
 
 export interface ParallelPool {
@@ -192,6 +196,15 @@ const errorOf = (value: unknown): Error =>
   value instanceof Error ? value : new Error(describeError(value));
 
 const noop = (): void => undefined;
+
+// oxlint-disable-next-line oxc/no-async-await -- Cleanup awaits termination so a rejection is observed.
+const stopWorker = async (item: PoolWorker): Promise<void> => {
+  try {
+    await item.terminate?.();
+  } catch {
+    // The worker is given up, and the others still have to stop.
+  }
+};
 
 // oxlint-disable-next-line only-throw-error -- An abort signal's reason may be any value.
 const throwIfAborted = (signal: AbortSignalLike | undefined): void => {
@@ -291,7 +304,7 @@ class Pool implements ParallelPool {
     for (const worker of this.#workers ?? []) {
       worker.disposed = true;
       worker.dispose();
-      void worker.item.terminate?.();
+      void stopWorker(worker.item);
     }
 
     this.#workers = null;
@@ -309,7 +322,7 @@ class Pool implements ParallelPool {
       const item = this.#makeWorker();
 
       if (this.#stopped()) {
-        void item.terminate?.();
+        void stopWorker(item);
         break;
       }
 
@@ -339,10 +352,16 @@ class Pool implements ParallelPool {
         },
       });
 
-      state.dispose = dispose;
+      state.dispose = (): void => {
+        try {
+          dispose();
+        } catch {
+          // A worker that cannot remove its listeners must not stop the cleanup of the others.
+        }
+      };
 
       if (state.disposed || this.#stopped()) {
-        dispose();
+        state.dispose();
       }
 
       if (this.#stopped()) {
@@ -404,26 +423,36 @@ class Pool implements ParallelPool {
       }
 
       state.busy = task;
-      state.item.ref?.();
       const taskJob = task.job;
 
-      if (state.job !== taskJob.id) {
-        state.job = taskJob.id;
-        const { shared } = taskJob;
+      try {
+        state.item.ref?.();
 
-        const copied: FrameData = {
-          ints: shared.ints.map((view) => new Int32Array(view)),
-          floats: shared.floats.map((view) => new Float64Array(view)),
-          texts: [...shared.texts],
-        };
+        if (state.job !== taskJob.id) {
+          state.job = taskJob.id;
+          const { shared } = taskJob;
 
-        state.item.postMessage(makeFrame(taskJob.kind, taskJob.id, -1, copied), buffersOf(copied));
+          const copied: FrameData = {
+            ints: shared.ints.map((view) => new Int32Array(view)),
+            floats: shared.floats.map((view) => new Float64Array(view)),
+            texts: [...shared.texts],
+          };
+
+          state.item.postMessage(
+            makeFrame(taskJob.kind, taskJob.id, -1, copied),
+            buffersOf(copied)
+          );
+        }
+
+        state.item.postMessage(
+          makeFrame(taskJob.kind, taskJob.id, task.id, task.data),
+          buffersOf(task.data)
+        );
+      } catch (error) {
+        this.#fail(describeError(error));
+
+        return;
       }
-
-      state.item.postMessage(
-        makeFrame(taskJob.kind, taskJob.id, task.id, task.data),
-        buffersOf(task.data)
-      );
     }
   }
 
@@ -629,10 +658,7 @@ class Pool implements ParallelPool {
     weight: WeightOf<S> | undefined,
     options?: JobOptions
   ): Promise<PoolDistanceTable<S>>;
-  allDistances<S extends AnyGraph>(
-    graph: S,
-    options: JobOptions
-  ): Promise<PoolDistanceTable<S, false>>;
+  allDistances<S extends AnyGraph>(graph: S, options: JobOptions): Promise<PoolDistanceTable<S>>;
   // oxlint-disable-next-line oxc/no-async-await -- The pool API returns promises settled by worker messages.
   async allDistances(
     graph: AnyGraph,
