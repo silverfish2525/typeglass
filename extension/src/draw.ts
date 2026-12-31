@@ -101,29 +101,42 @@ export type StructureModel =
 const drawingWidth = 70;
 const graphemeSegmenter = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 
-export const escapeText = (text: string): string => text.replaceAll("```", "\\`\\`\\`");
+const controlCharacter = /[\p{Cc}\u2028\u2029]/gu;
 
-const truncateText = (text: string, limit: number): string => {
-  if (stringWidth(text) <= limit) {
-    return text;
-  }
+/** JSON has the short escapes, such as \n, but leaves some control characters as they are. */
+const escapeControl = (character: string): string => {
+  const escaped = JSON.stringify(character).slice(1, -1);
 
-  const target = Math.max(0, limit - 1);
-  let result = "";
+  return escaped === character
+    ? `\\u${(character.codePointAt(0) ?? 0).toString(16).padStart(4, "0")}`
+    : escaped;
+};
+
+const escapeText = (text: string): string => text.replaceAll(controlCharacter, escapeControl);
+
+/** Show text on one line, cut to the limit. Quotes make an empty or blank name visible. */
+const formatText = (text: string, limit: number): string => {
+  const visible = text.trim() === "" ? JSON.stringify(text) : text;
+  let shown = "";
+  let shortened = "";
   let width = 0;
 
-  for (const { segment } of graphemeSegmenter.segment(text)) {
-    const segmentWidth = stringWidth(segment);
+  for (const { segment } of graphemeSegmenter.segment(visible)) {
+    const escaped = escapeText(segment);
+    width += stringWidth(escaped);
 
-    if (width + segmentWidth > target) {
-      break;
+    if (width > limit) {
+      return `${shortened}…`;
     }
 
-    result += segment;
-    width += segmentWidth;
+    shown += escaped;
+
+    if (width < limit) {
+      shortened = shown;
+    }
   }
 
-  return `${result}…`;
+  return shown;
 };
 
 const centerText = (text: string, width: number): string => {
@@ -133,19 +146,22 @@ const centerText = (text: string, width: number): string => {
   return `${" ".repeat(left)}${text}${" ".repeat(remaining - left)}`;
 };
 
-const formatLabel = (text: string, width: number): string => escapeText(truncateText(text, width));
+const fitHeading = (before: string, text: string, after: string): string => {
+  const width = Math.max(0, drawingWidth - stringWidth(before) - stringWidth(after));
+
+  return `${before}${formatText(text, width)}${after}`;
+};
 
 const fitLabels = (
   texts: readonly string[],
   measure: (labels: readonly string[]) => number
 ): readonly string[] => {
-  const widest = Math.max(0, ...texts.map((text) => stringWidth(text)));
   let low = 0;
-  let high = widest;
+  let high = drawingWidth;
 
   while (low < high) {
     const limit = Math.ceil((low + high) / 2);
-    const labels = texts.map((text) => formatLabel(text, limit));
+    const labels = texts.map((text) => formatText(text, limit));
 
     if (measure(labels) <= drawingWidth) {
       low = limit;
@@ -154,7 +170,7 @@ const fitLabels = (
     }
   }
 
-  return texts.map((text) => formatLabel(text, low));
+  return texts.map((text) => formatText(text, low));
 };
 
 const pushMore = (lines: string[], more: number, indent: string): void => {
@@ -293,7 +309,9 @@ const drawStack = (model: StackModel): string => {
   const more = hasItems ? contents.more : 0;
 
   lines.push(
-    hasItems ? `${name}, last in is first out:` : `${name}, holds ${escapeText(contents.itemType)}:`
+    hasItems
+      ? `${name}, last in is first out:`
+      : fitHeading(`${name}, holds `, contents.itemType, ":")
   );
 
   const innerWidth =
@@ -346,7 +364,7 @@ const drawQueue = (model: QueueModel): string => {
   const indent = " ".repeat(queuePrefix.length);
 
   lines.push(
-    hasItems ? `${name}:` : `${name}, holds ${escapeText(contents.itemType)}:`,
+    hasItems ? `${name}:` : fitHeading(`${name}, holds `, contents.itemType, ":"),
     `${indent}${row.top}`,
     `${queuePrefix} ${row.middle}${queueSuffix}`,
     `${indent}${row.bottom}`
@@ -501,7 +519,7 @@ const drawList = (model: ListModel): string => {
   const { contents } = model;
 
   if ("itemType" in contents) {
-    lines.push(`List, holds ${escapeText(contents.itemType)}:`, ...emptyBoxLines(baseIndent));
+    lines.push(fitHeading("List, holds ", contents.itemType, ":"), ...emptyBoxLines(baseIndent));
 
     return lines.join("\n");
   }
@@ -509,6 +527,8 @@ const drawList = (model: ListModel): string => {
   lines.push("List:");
 
   if (contents.items.length === 0) {
+    pushMore(lines, contents.more, baseIndent);
+
     return lines.join("\n");
   }
 
@@ -533,7 +553,10 @@ const drawOrderedSet = (model: OrderedSetModel): string => {
   const { contents } = model;
 
   if ("itemType" in contents) {
-    lines.push(`${title}, holds ${escapeText(contents.itemType)}:`, ...emptyBoxLines(baseIndent));
+    lines.push(
+      fitHeading(`${title}, holds `, contents.itemType, ":"),
+      ...emptyBoxLines(baseIndent)
+    );
 
     return lines.join("\n");
   }
@@ -541,6 +564,8 @@ const drawOrderedSet = (model: OrderedSetModel): string => {
   lines.push(`${title}:`);
 
   if (contents.items.length === 0) {
+    pushMore(lines, contents.more, baseIndent);
+
     return lines.join("\n");
   }
 
@@ -557,13 +582,17 @@ const drawOrderedSet = (model: OrderedSetModel): string => {
 
 const drawTypedMap = (model: TypedMapModel): string => {
   if ("itemType" in model) {
-    return `TypedMap, holds ${escapeText(model.itemType)} under ${model.keyType} keys:`;
+    return fitHeading("TypedMap, holds ", model.itemType, ` under ${model.keyType} keys:`);
   }
 
   const { entries, more } = model;
 
   if (entries.length === 0) {
-    return "TypedMap, empty:";
+    const lines = [more > 0 ? "TypedMap:" : "TypedMap, empty:"];
+
+    pushMore(lines, more, "  ");
+
+    return lines.join("\n");
   }
 
   const rawNames = entries.map((entry) => entry.name);
@@ -596,60 +625,48 @@ const drawTypedMap = (model: TypedMapModel): string => {
 
 interface TrieNode {
   readonly segment: string;
-  wordEnd: boolean;
-  readonly children: TrieNode[];
+  readonly wordEnd: boolean;
+  readonly children: readonly TrieNode[];
 }
 
-const buildTrie = (words: readonly string[]): TrieNode => {
-  const root: TrieNode = {
-    segment: "",
-    wordEnd: false,
-    children: [],
-  };
+const sharedPrefix = ([first = "", ...others]: readonly string[]): string => {
+  let length = 0;
 
-  for (const word of words) {
-    let node = root;
+  for (const character of first) {
+    const start = length;
 
-    for (const character of word) {
-      let child = node.children.find((candidate) => candidate.segment === character);
-
-      if (child === undefined) {
-        child = { segment: character, wordEnd: false, children: [] };
-        node.children.push(child);
-      }
-
-      node = child;
+    if (!others.every((word) => word.startsWith(character, start))) {
+      break;
     }
 
-    node.wordEnd = true;
+    length = start + character.length;
   }
 
-  const compress = (node: TrieNode): TrieNode => {
-    const children = node.children.map((child) => compress(child));
+  return first.slice(0, length);
+};
 
-    if (children.length === 1 && !node.wordEnd) {
-      const [only] = children;
+/** Each level splits the words, so the depth depends on their number and not on their length. */
+const buildTrie = (words: readonly string[]): TrieNode => {
+  const segment = sharedPrefix(words);
+  const rests = words.map((word) => word.slice(segment.length));
 
-      if (only !== undefined) {
-        return {
-          segment: node.segment + only.segment,
-          wordEnd: only.wordEnd,
-          children: only.children,
-        };
-      }
-    }
+  const groups = Map.groupBy(
+    rests.filter((rest) => rest !== ""),
+    (rest) => rest.codePointAt(0)
+  );
 
-    return { segment: node.segment, wordEnd: node.wordEnd, children };
+  return {
+    segment,
+    wordEnd: rests.includes(""),
+    children: Array.from(groups.values(), (group) => buildTrie(group)),
   };
-
-  return compress(root);
 };
 
 const trieLabel = (node: TrieNode, linePrefix: string): string => {
   const end = node.wordEnd ? "·" : "";
   const width = Math.max(0, drawingWidth - stringWidth(linePrefix) - stringWidth(end));
 
-  return `${escapeText(truncateText(node.segment, width))}${end}`;
+  return `${formatText(node.segment, width)}${end}`;
 };
 
 const drawTrie = (model: TrieModel): string => {
@@ -659,10 +676,12 @@ const drawTrie = (model: TrieModel): string => {
   if (model.mayAlsoHold !== undefined) {
     const prefix = "  may also hold ";
     const width = Math.max(0, drawingWidth - stringWidth(prefix));
-    lines.push(`${prefix}${escapeText(truncateText(model.mayAlsoHold, width))}`);
+    lines.push(`${prefix}${formatText(model.mayAlsoHold, width)}`);
   }
 
   if (model.words.length === 0) {
+    pushMore(lines, model.more, "  ");
+
     return lines.join("\n");
   }
 
@@ -680,6 +699,8 @@ const drawTrie = (model: TrieModel): string => {
 
   if (root.segment.length > 0) {
     lines.push(`${baseIndent}${trieLabel(root, baseIndent)}`);
+  } else if (root.wordEnd) {
+    lines.push(`${baseIndent}·`);
   }
 
   renderChildren(root.children, "");
@@ -714,7 +735,7 @@ const drawBits = (model: BitsModel): string => {
   return lines.join("\n");
 };
 
-const edgeKey = (from: string, to: string): string => `${from}\u0000${to}`;
+const edgeKey = (from: string, to: string): string => JSON.stringify([from, to]);
 
 const longestSimplePath = (vertices: readonly GraphVertex[]): readonly string[] => {
   const names = vertices.map((vertex) => vertex.name);
@@ -739,7 +760,7 @@ const longestSimplePath = (vertices: readonly GraphVertex[]): readonly string[] 
 
     if (
       path.length > best.length ||
-      (path.length === best.length && path.join("\u0000") < best.join("\u0000"))
+      (path.length === best.length && JSON.stringify(path) < JSON.stringify(best))
     ) {
       best = [...path];
     }
@@ -758,6 +779,16 @@ const longestSimplePath = (vertices: readonly GraphVertex[]): readonly string[] 
   }
 
   return best;
+};
+
+const graphTargetSuffix = (vertex: GraphVertex): string => {
+  const moreTargets = vertex.moreTargets ?? 0;
+
+  if (moreTargets <= 0) {
+    return "";
+  }
+
+  return moreTargets === 1 ? ", …" : `, … ${moreTargets} more`;
 };
 
 const drawGraphList = (vertices: readonly GraphVertex[], more: number): string => {
@@ -786,21 +817,19 @@ const drawGraphList = (vertices: readonly GraphVertex[], more: number): string =
 
     const labels = fitLabels([vertex.name, ...vertex.targets], (items) => {
       const [name, ...targets] = items;
-      const extra = (vertex.moreTargets ?? 0) > 0 ? ", …" : "";
 
       return (
         stringWidth("  ") +
         stringWidth(name ?? "") +
         stringWidth(" → ") +
         stringWidth(targets.join(", ")) +
-        stringWidth(extra)
+        stringWidth(graphTargetSuffix(vertex))
       );
     });
 
     const [name, ...targets] = labels;
-    const extra = (vertex.moreTargets ?? 0) > 0 ? ", …" : "";
 
-    lines.push(`  ${name ?? ""} → ${targets.join(", ")}${extra}`);
+    lines.push(`  ${name ?? ""} → ${targets.join(", ")}${graphTargetSuffix(vertex)}`);
   }
 
   pushMore(lines, more, "  ");
@@ -832,7 +861,7 @@ const fitsGraphPicture = (vertices: readonly GraphVertex[], more: number): boole
 
 const drawGraph = (model: GraphModel): string => {
   if ("itemType" in model) {
-    return `Graph, holds ${escapeText(model.itemType)}:`;
+    return fitHeading("Graph, holds ", model.itemType, ":");
   }
 
   const { vertices, more } = model;
@@ -918,7 +947,7 @@ const drawMatrix = (model: MatrixModel): string => {
   const title = `Matrix ${model.rows ?? "?"} × ${model.cols ?? "?"}`;
 
   if ("itemType" in model) {
-    return `${title}, holds ${escapeText(model.itemType)}:`;
+    return fitHeading(`${title}, holds `, model.itemType, ":");
   }
 
   if (model.cells === null) {
@@ -926,12 +955,38 @@ const drawMatrix = (model: MatrixModel): string => {
   }
 
   const lines = [`${title}:`];
-  const cells = model.cells.map((row) => row.map(escapeText));
-  const columnCount = Math.max(0, ...cells.map((row) => row.length));
+  const rawRows = model.cells;
+  const columnCount = Math.max(0, ...rawRows.map((row) => row.length));
+  const rawCells = rawRows.flat();
 
-  const columnWidths = Array.from({ length: columnCount }, (_, column) =>
-    Math.max(1, ...cells.map((row) => stringWidth(row[column] ?? "·")))
-  );
+  const widthsFor = (labels: readonly string[]): number[] => {
+    const widths = Array.from({ length: columnCount }, () => 1);
+    let offset = 0;
+
+    for (const row of rawRows) {
+      for (let column = 0; column < row.length; column += 1) {
+        const text = labels[offset] ?? "·";
+
+        widths[column] = Math.max(widths[column] ?? 1, stringWidth(text));
+        offset += 1;
+      }
+    }
+
+    return widths;
+  };
+
+  const labels = fitLabels(rawCells, (items) => {
+    const widths = widthsFor(items);
+
+    const innerWidth =
+      columnCount === 0
+        ? 0
+        : widths.reduce((sum, width) => sum + width, 0) + 2 * (columnCount - 1) + 2;
+
+    return innerWidth + 4;
+  });
+
+  const columnWidths = widthsFor(labels);
 
   const innerWidth =
     columnCount === 0
@@ -940,13 +995,21 @@ const drawMatrix = (model: MatrixModel): string => {
 
   lines.push(`  ┌${" ".repeat(innerWidth)}┐`);
 
-  for (const row of cells) {
-    const formatted = Array.from({ length: columnCount }, (_, column) => {
-      const text = row[column] ?? "·";
+  let offset = 0;
+
+  for (const row of rawRows) {
+    const rowLabels = labels.slice(offset, offset + row.length);
+
+    offset += row.length;
+
+    const formatted: string[] = [];
+
+    for (let column = 0; column < columnCount; column += 1) {
+      const text = rowLabels[column] ?? "·";
       const width = columnWidths[column] ?? 1;
 
-      return `${" ".repeat(Math.max(0, width - stringWidth(text)))}${text}`;
-    });
+      formatted.push(`${" ".repeat(Math.max(0, width - stringWidth(text)))}${text}`);
+    }
 
     lines.push(`  │ ${formatted.join("  ")} │`);
   }

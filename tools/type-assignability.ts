@@ -690,7 +690,7 @@ const writeConfig = (name: string, include: readonly string[]): string => {
 };
 
 const expectedAssignmentCode = 2322;
-const viewRejectionCodes = new Set([2322, 2375]);
+const viewRejectionCodes = new Set([2322, 2375, 2379, 2345, 2769]);
 const runTsrs = (config: string): readonly CompilerDiagnostic[] => configDiagnostics(config);
 
 const pairs: PairInfo[] = [];
@@ -1119,6 +1119,141 @@ const mutableViews: readonly MutableViewCase[] = [
   },
 ];
 
+interface BorrowedMethodCase {
+  readonly name: string;
+  readonly narrowArgs: readonly string[];
+  readonly wideArgs: readonly string[];
+}
+
+interface BorrowedPairCase {
+  readonly prefix: string;
+  readonly narrow: string;
+  readonly wide: string;
+  readonly methods: readonly BorrowedMethodCase[];
+}
+
+const borrowedPairs: readonly BorrowedPairCase[] = [
+  {
+    prefix: "Stack",
+    narrow: 'MutableStack.of("red")',
+    wide: 'MutableStack.from<string>(["red"])',
+    methods: [{ name: "push", narrowArgs: ['"red"'], wideArgs: ['"red"'] }],
+  },
+  {
+    prefix: "Queue",
+    narrow: 'MutableQueue.of("red")',
+    wide: 'MutableQueue.from<string>(["red"])',
+    methods: [{ name: "enqueue", narrowArgs: ['"red"'], wideArgs: ['"red"'] }],
+  },
+  {
+    prefix: "Deque",
+    narrow: 'MutableDeque.of("red")',
+    wide: 'MutableDeque.from<string>(["red"])',
+    methods: [
+      { name: "pushFront", narrowArgs: ['"red"'], wideArgs: ['"red"'] },
+      { name: "pushBack", narrowArgs: ['"red"'], wideArgs: ['"red"'] },
+    ],
+  },
+  {
+    prefix: "Sequence",
+    narrow: 'MutableSequence.of("red")',
+    wide: 'MutableSequence.from<string>(["red"])',
+    methods: [
+      { name: "set", narrowArgs: ["0", '"red"'], wideArgs: ["0", '"red"'] },
+      { name: "push", narrowArgs: ['"red"'], wideArgs: ['"red"'] },
+      { name: "insert", narrowArgs: ["0", '"red"'], wideArgs: ["0", '"red"'] },
+      {
+        name: "append",
+        narrowArgs: ["borrowedNarrowSequence"],
+        wideArgs: ["borrowedWideSequence"],
+      },
+    ],
+  },
+  {
+    prefix: "Heap",
+    narrow: "MutableHeap.of(compareNumbers, 1)",
+    wide: "MutableHeap.from([1], compareNumbers)",
+    methods: [{ name: "push", narrowArgs: ["1"], wideArgs: ["1"] }],
+  },
+  {
+    prefix: "OrderedMap",
+    narrow: 'new MutableOrderedMap<1, "a">(compareNumbers)',
+    wide: "new MutableOrderedMap<number, string>(compareNumbers)",
+    methods: [{ name: "set", narrowArgs: ["1", '"a"'], wideArgs: ["1", '"a"'] }],
+  },
+  {
+    prefix: "OrderedSet",
+    narrow: "new MutableOrderedSet<1>(compareNumbers)",
+    wide: "new MutableOrderedSet<number>(compareNumbers)",
+    methods: [{ name: "add", narrowArgs: ["1"], wideArgs: ["1"] }],
+  },
+  {
+    prefix: "IntervalMap",
+    narrow: 'new MutableIntervalMap<1 | 2, "a">(compareNumbers)',
+    wide: "new MutableIntervalMap<number, string>(compareNumbers)",
+    methods: [{ name: "set", narrowArgs: ["1", "2", '"a"'], wideArgs: ["1", "2", '"a"'] }],
+  },
+  {
+    prefix: "MultiMap",
+    narrow: 'new MutableMultiMap<1, "a">(compareNumbers)',
+    wide: "new MutableMultiMap<number, string>(compareNumbers)",
+    methods: [{ name: "add", narrowArgs: ["1", '"a"'], wideArgs: ["1", '"a"'] }],
+  },
+  {
+    prefix: "MultiSet",
+    narrow: "new MutableMultiSet<1>(compareNumbers)",
+    wide: "new MutableMultiSet<number>(compareNumbers)",
+    methods: [{ name: "add", narrowArgs: ["1"], wideArgs: ["1"] }],
+  },
+  {
+    prefix: "DisjointSet",
+    narrow: 'DisjointSet.of("a")',
+    wide: 'DisjointSet.from<string>(["a"])',
+    methods: [
+      { name: "add", narrowArgs: ['"a"'], wideArgs: ['"a"'] },
+      { name: "union", narrowArgs: ['"a"', '"a"'], wideArgs: ['"a"', '"a"'] },
+    ],
+  },
+  {
+    prefix: "IndexedHeap",
+    narrow: 'IndexedHeap.from<"a", 1>([["a", 1]], compareNumbers)',
+    wide: 'IndexedHeap.from<string, number>([["a", 1]], compareNumbers)',
+    methods: [
+      { name: "set", narrowArgs: ['"a"', "1"], wideArgs: ['"a"', "1"] },
+      { name: "improve", narrowArgs: ['"a"', "1"], wideArgs: ['"a"', "1"] },
+    ],
+  },
+  {
+    prefix: "Lru",
+    narrow: 'LruCache.from<"a", 1>([["a", 1]], 2)',
+    wide: 'LruCache.from<string, number>([["a", 1]], 2)',
+    methods: [{ name: "set", narrowArgs: ['"a"', "1"], wideArgs: ['"a"', "1"] }],
+  },
+  {
+    prefix: "Lfu",
+    narrow: 'LfuCache.from<"a", 1>([["a", 1]], 2)',
+    wide: 'LfuCache.from<string, number>([["a", 1]], 2)',
+    methods: [{ name: "set", narrowArgs: ['"a"', "1"], wideArgs: ['"a"', "1"] }],
+  },
+  {
+    prefix: "Segment",
+    narrow:
+      "SegmentTree.from<typeof mutableNarrow, 1 | 2>(mutableNarrow, (left: 1 | 2, right: 1 | 2) => (left === 2 && right === 2 ? 2 : 1), 1)",
+    wide: "SegmentTree.from<typeof mutableNarrow, number>(mutableNarrow, (left, right) => left + right, 0)",
+    methods: [{ name: "set", narrowArgs: ["0", "1"], wideArgs: ["0", "1"] }],
+  },
+  {
+    prefix: "Lazy",
+    narrow:
+      "LazySegmentTree.from<typeof mutableNarrow, 1 | 2, 1 | 2>(mutableNarrow, { combine: (left: 1 | 2, right: 1 | 2) => (left === 2 && right === 2 ? 2 : 1), identity: 1, apply: (update: 1 | 2, value: 1 | 2) => (update === 2 ? 2 : value), compose: (newer: 1 | 2, older: 1 | 2) => (newer === 2 ? 2 : older) })",
+    wide: "LazySegmentTree.from<typeof mutableNarrow, number, number>(mutableNarrow, { combine: (left, right) => left + right, identity: 0, apply: (update, value) => value + update, compose: (newer, older) => newer + older })",
+    methods: [
+      { name: "set", narrowArgs: ["0", "1"], wideArgs: ["0", "1"] },
+      { name: "update", narrowArgs: ["0", "1", "1"], wideArgs: ["0", "1", "1"] },
+    ],
+  },
+];
+
 const mutableNames = [
   ...new Set([...mutableViews.map((item) => item.className), "compareNumbers"]),
 ];
@@ -1141,6 +1276,47 @@ for (const item of mutableViews) {
   for (const [kind, target] of views) {
     viewsLines.push(`export const view_${item.className}_${kind}: ${target} = ${item.expression};`);
     viewLineInfo.set(viewsLines.length, `${item.className} ${kind}: ${target}`);
+  }
+}
+
+for (const pair of borrowedPairs) {
+  viewsLines.push(
+    `const borrowedNarrow${pair.prefix} = ${pair.narrow};`,
+    `const borrowedWide${pair.prefix} = ${pair.wide};`
+  );
+}
+
+for (const pair of borrowedPairs) {
+  for (const method of pair.methods) {
+    for (const [direction, receiver, target, args] of [
+      [
+        "narrowToWide",
+        `borrowedNarrow${pair.prefix}`,
+        `borrowedWide${pair.prefix}`,
+        method.narrowArgs,
+      ],
+      [
+        "wideToNarrow",
+        `borrowedWide${pair.prefix}`,
+        `borrowedNarrow${pair.prefix}`,
+        method.wideArgs,
+      ],
+    ] as const) {
+      const callLine = `${receiver}.${method.name}.call(${target}, ${args.join(", ")});`;
+      const applyLine = `${receiver}.${method.name}.apply(${target}, [${args.join(", ")}]);`;
+      const bindLine = `${receiver}.${method.name}.bind(${target});`;
+
+      for (const [kind, expression] of [
+        ["call", callLine],
+        ["apply", applyLine],
+        ["bind", bindLine],
+      ] as const) {
+        viewsLines.push(
+          `export const borrowed_${pair.prefix}_${method.name}_${direction}_${kind} = ${expression}`
+        );
+        viewLineInfo.set(viewsLines.length, `${pair.prefix}.${method.name} ${direction} ${kind}`);
+      }
+    }
   }
 }
 

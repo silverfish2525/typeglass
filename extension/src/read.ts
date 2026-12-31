@@ -13,8 +13,9 @@ const itemLimit = 8;
 const workLimit = 100_000;
 const valueDepthLimit = 3;
 
-// The compiler's private name for the Matrix expression field.
-const expressionSymbolName = "__@expression@";
+/** The field that holds the formula of a calculated matrix. Before typeglass 0.4 it was a symbol. */
+const isExpressionName = (name: string): boolean =>
+  name === "~expression" || name.startsWith("__@expression@");
 
 // oxlint-disable-next-line unicorn/custom-error-definition -- The budget error is named OverBudget.
 export class OverBudget extends Error {
@@ -104,14 +105,15 @@ interface ContentsValue {
   readonly contents: Contents;
 }
 
+const withMore = (items: readonly string[], more: number): readonly string[] =>
+  more > 0 ? [...items, `… ${more} more`] : items;
+
 const formatContentsValue = ({ name, contents }: ContentsValue): string | null => {
   if (!("items" in contents)) {
     return null;
   }
 
-  const items = contents.more > 0 ? [...contents.items, "…"] : contents.items;
-
-  return `${name}(${items.join(", ")})`;
+  return `${name}(${withMore(contents.items, contents.more).join(", ")})`;
 };
 
 const formatModelValue = (model: StructureModel): string | null => {
@@ -139,9 +141,8 @@ const formatModelValue = (model: StructureModel): string | null => {
     }
 
     const entries = model.entries.map((entry) => `${entry.name}: ${entry.value}`);
-    const items = model.more > 0 ? [...entries, "…"] : entries;
 
-    return `TypedMap { ${items.join(", ")} }`;
+    return `TypedMap { ${withMore(entries, model.more).join(", ")} }`;
   }
 
   if (model.kind === "matrix") {
@@ -158,9 +159,8 @@ const formatModelValue = (model: StructureModel): string | null => {
     }
 
     const words = model.words.map((word) => JSON.stringify(word));
-    const items = model.more > 0 ? [...words, "…"] : words;
 
-    return `Trie(${items.join(", ")})`;
+    return `Trie(${withMore(words, model.more).join(", ")})`;
   }
 
   if (model.kind === "bits") {
@@ -765,7 +765,7 @@ const formulaOperation = async (
 
   const expressionProperty = propertyLists
     .flat()
-    .find((property) => property.name.startsWith(expressionSymbolName));
+    .find((property) => isExpressionName(property.name));
 
   return expressionProperty === undefined
     ? undefined

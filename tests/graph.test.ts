@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, expectTypeOf, it } from "vite-plus/test";
 
 import { Graph } from "../src";
 import { read } from "../src/internal/array";
@@ -450,3 +450,171 @@ describe("graph edges", () => {
     expect(mismatches).toStrictEqual([]);
   });
 });
+
+const graphSource = <const Input>(value: Input): Input => value;
+const graphStringKey = (value: string): string => value;
+
+const graphWideSource = (
+  value: Record<string, readonly string[]>
+): Record<string, readonly string[]> => value;
+
+const graphUnionLeft = graphSource({ a: ["b"], b: [] });
+const graphUnionRight = graphSource({ a: [], b: [] });
+const graphUnion = (leftFirst: boolean) => Graph.from(leftFirst ? graphUnionLeft : graphUnionRight);
+
+const graphReversed = (rightFirst: boolean) =>
+  Graph.from(rightFirst ? graphUnionRight : graphUnionLeft);
+
+const graphSplitLeft = graphSource({ a: ["x"], x: [] });
+const graphSplitRight = graphSource({ a: ["y"], y: [] });
+const graphSplit = (leftFirst: boolean) => Graph.from(leftFirst ? graphSplitLeft : graphSplitRight);
+const graphSplitValue = graphSplit(true);
+
+const graphClosed = Graph.from({ a: ["b"], b: [] });
+const graphClosedThird = Graph.from({ a: ["b"], b: [], c: [] });
+
+const graphClosedUnion = (first: boolean, key: string): "a" | "b" | "c" | undefined => {
+  const graph = first ? graphClosed : graphClosedThird;
+
+  if (graph.hasVertex(key)) {
+    expectTypeOf(key).toEqualTypeOf<"a" | "b" | "c">();
+
+    return key;
+  }
+
+  return undefined;
+};
+
+const graphMixed = (openFirst: boolean) =>
+  Graph.from(
+    openFirst
+      ? graphWideSource({ a: ["b"], b: [], hidden: ["a"] })
+      : graphSource({ a: ["b"], b: [] })
+  );
+
+const graphMixedGuard = (openFirst: boolean, key: string): string => {
+  const graph = openFirst ? Graph.from(graphWideSource({ x: [] })) : Graph.from({ x: [] });
+
+  if (graph.hasVertex(key)) {
+    expectTypeOf(key).toEqualTypeOf<string>();
+
+    // @ts-expect-error -- one receiver is open, so the guard cannot narrow
+    const narrowed: "x" = key;
+
+    return narrowed;
+  }
+
+  return "";
+};
+
+const graphNarrowSplit = (key: string): "a" | "x" | "y" | undefined => {
+  if (graphSplitValue.hasVertex(key)) {
+    expectTypeOf(key).toEqualTypeOf<"a" | "x" | "y">();
+
+    return key;
+  }
+
+  expectTypeOf(key).toEqualTypeOf<string>();
+
+  return undefined;
+};
+
+const numericLeft = graphSource({ 1: ["2"], 2: [] });
+const numericRight = graphSource({ 1: [], 2: [] });
+const numericGraph = (leftFirst: boolean) => Graph.from(leftFirst ? numericLeft : numericRight);
+
+describe("union graph sources and mixed guards", () => {
+  it("lists every alternative's vertices and merges path answers in both orders", () => {
+    const leftFirst = graphUnion(true);
+    const rightFirst = graphUnion(false);
+    const reversed = graphReversed(true);
+
+    expectTypeOf(leftFirst.vertices()).toEqualTypeOf<readonly ("a" | "b")[]>();
+    expectTypeOf(rightFirst.vertices()).toEqualTypeOf<readonly ("a" | "b")[]>();
+    expectTypeOf(leftFirst.neighbors("a")).toEqualTypeOf<readonly [] | readonly ["b"]>();
+    expectTypeOf(leftFirst.canReach("a", "b")).toEqualTypeOf<boolean>();
+    expectTypeOf(leftFirst.hasEdge("a", "b")).toEqualTypeOf<boolean>();
+    expectTypeOf(reversed.canReach("a", "b")).toEqualTypeOf<boolean>();
+
+    expect(leftFirst.vertices()).toStrictEqual(["a", "b"]);
+    expect([leftFirst.canReach("a", "b"), rightFirst.canReach("a", "b")]).toStrictEqual([
+      true,
+      false,
+    ]);
+    expect([leftFirst.hasEdge("a", "b"), rightFirst.hasEdge("a", "b")]).toStrictEqual([
+      true,
+      false,
+    ]);
+    expect([leftFirst.neighbors("a"), rightFirst.neighbors("a")]).toStrictEqual([["b"], []]);
+
+    const split = graphSplit(true);
+    const splitRight = graphSplit(false);
+
+    expectTypeOf(split.vertices()).toEqualTypeOf<readonly ("a" | "x" | "y")[]>();
+    expectTypeOf(split.neighbors("a")).toEqualTypeOf<readonly ["x"] | readonly ["y"]>();
+
+    expect(split.vertices()).toStrictEqual(["a", "x"]);
+    expect(splitRight.vertices()).toStrictEqual(["a", "y"]);
+    expect([split.neighbors("a"), splitRight.neighbors("a")]).toStrictEqual([["x"], ["y"]]);
+
+    // @ts-expect-error -- x is absent from one alternative
+    split.neighbors("x");
+    // @ts-expect-error -- y is absent from one alternative
+    split.canReach("a", "y");
+    // @ts-expect-error -- only the shared name is accepted
+    split.hasEdge("a", "x");
+  });
+
+  it("narrows dynamic vertices for closed unions and keeps mixed unions wide", () => {
+    expect([graphNarrowSplit("x"), graphNarrowSplit("z")]).toStrictEqual(["x", undefined]);
+    expect([graphClosedUnion(true, "b"), graphClosedUnion(false, "c")]).toStrictEqual(["b", "c"]);
+    expect([graphMixedGuard(true, "x"), graphMixedGuard(false, "x")]).toStrictEqual(["x", "x"]);
+  });
+
+  it("keeps vertices, paths and open answers honest when one alternative is open", () => {
+    const openFirst = graphMixed(true);
+    const closedFirst = graphMixed(false);
+    const dynamic = graphStringKey("hidden");
+
+    expectTypeOf(openFirst.vertices()).toEqualTypeOf<readonly string[]>();
+    expectTypeOf(closedFirst.vertices()).toEqualTypeOf<readonly string[]>();
+    expectTypeOf(openFirst.canReach("a", "b")).toEqualTypeOf<boolean>();
+    expectTypeOf(closedFirst.canReach("a", "b")).toEqualTypeOf<boolean>();
+    expectTypeOf(openFirst.neighbors("a")).toEqualTypeOf<readonly string[] | readonly ["b"]>();
+    expectTypeOf(openFirst.neighbors(dynamic)).toEqualTypeOf<readonly string[]>();
+    expectTypeOf(openFirst.hasVertex(dynamic)).toEqualTypeOf<boolean>();
+
+    expect(openFirst.vertices()).toStrictEqual(["a", "b", "hidden"]);
+    expect(closedFirst.vertices()).toStrictEqual(["a", "b"]);
+    expect([openFirst.canReach("a", "b"), closedFirst.canReach("a", "b")]).toStrictEqual([
+      true,
+      true,
+    ]);
+    expect(openFirst.hasVertex("hidden")).toBe(true);
+    expect(closedFirst.hasVertex("hidden")).toBe(false);
+    expect(openFirst.neighbors(dynamic)).toStrictEqual(["a"]);
+
+    // @ts-expect-error -- hidden is not common to both alternatives
+    openFirst.neighbors("hidden");
+  });
+
+  it("normalizes numeric names on union graphs", () => {
+    const reached = numericGraph(true);
+    const missed = numericGraph(false);
+
+    expectTypeOf(reached.vertices()).toEqualTypeOf<readonly ("1" | "2")[]>();
+    expectTypeOf(reached.canReach("1", "2")).toEqualTypeOf<boolean>();
+    expectTypeOf(reached.hasEdge("1", "2")).toEqualTypeOf<boolean>();
+
+    expect(reached.vertices()).toStrictEqual(["1", "2"]);
+    expect([reached.canReach("1", "2"), missed.canReach("1", "2")]).toStrictEqual([true, false]);
+    expect([reached.hasEdge("1", "2"), missed.hasEdge("1", "2")]).toStrictEqual([true, false]);
+  });
+});
+
+export const rejectedVariableTargets = (): void => {
+  const misspelled: { a: "typo"[]; b: "a"[] } = { a: [], b: ["a"] };
+
+  // @ts-expect-error -- a target must be a vertex, also when the object comes from a variable
+  Graph.from(misspelled);
+};

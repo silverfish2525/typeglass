@@ -1,5 +1,12 @@
 import { read } from "../internal/array";
-import type { Guaranteed, IsOpenKey, IsUnion, Settle } from "../types/literal";
+import type {
+  Guaranteed,
+  IsDynamicName,
+  IsOpenKey,
+  IsOpenKeySet,
+  IsUnion,
+  Settle,
+} from "../types/literal";
 import type { DistinctOrder } from "../types/order";
 
 type HasWord<Words extends string, Known extends string, Query extends string> = [
@@ -27,11 +34,9 @@ type Matches<W extends string, P extends string> = W extends string
 
 type IsCertain<S extends string> = true extends IsUnion<S> | IsOpenKey<S> ? false : true;
 
-type IsOpenKeySet<Keys extends string> = false extends IsOpenKey<Keys> ? false : true;
-
 type WordGuard<Words extends string, Text extends string> =
   IsOpenKeySet<Words> extends false
-    ? IsOpenKeySet<Text> extends true
+    ? IsDynamicName<Text> extends true
       ? [keyof Text] extends [keyof string]
         ? unknown
         : never

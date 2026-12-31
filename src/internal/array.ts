@@ -11,6 +11,27 @@ export function read<T>(items: readonly T[], index: number): T | undefined {
   return item;
 }
 
+const isArray = <T>(items: Iterable<T>): items is readonly T[] => Array.isArray(items);
+
+/**
+ * Copy the items of an iterable. An array type promises one item for every position, but a hole or
+ * an iterator of its own can break that. So an array is copied by position, and a hole throws.
+ */
+export const toItems = <T>(items: Iterable<T>): T[] => {
+  if (!isArray(items)) {
+    return [...items];
+  }
+
+  // oxlint-disable-next-line unicorn/prefer-spread -- A spread would run the iterator of the array.
+  const values = items.slice();
+
+  for (let index = 0; index < values.length; index += 1) {
+    read(values, index);
+  }
+
+  return values;
+};
+
 /** Outside of `at`, so that engines still inline the read itself. */
 export const missingTypedValue = (): never => {
   throw new RangeError("Missing typed array element");

@@ -34,6 +34,8 @@ const entryComparator =
  * @typeParam T - Member type. Invariant because members are both accepted and yielded by the set.
  */
 export class MutableMultiSet<in out T> implements Iterable<T> {
+  /** Phantom write evidence, never set at runtime. */
+  declare readonly "~writes"?: (item: T) => T;
   readonly #compare: Comparator<T>;
   readonly #entries: MutableOrderedSet<Entry<T>>;
   #nextId = 0;
@@ -140,7 +142,8 @@ export class MutableMultiSet<in out T> implements Iterable<T> {
    *
    * @param value - Value to remove.
    * @returns The number of removed values.
-   * @remarks Time O(k log n) for `k` removed values, Space O(1).
+   * @remarks Time O(k log n) for `k` removed values, Space O(1). When the comparator throws, the
+   * part already done stays.
    */
   deleteAll(value: T): number {
     const low = probe(value, LOW_ID);

@@ -569,7 +569,7 @@ Pass `createWorker` only for a worker file at another place, for example `create
 
 Bundlers find the default worker file through `new Worker(new URL("./parallel-worker.js", import.meta.url), { type: "module" })`. In Node the pool takes `Worker` from `node:worker_threads` without an import. Workers start with the first job that needs them, and the pool's `close()` method, or `using`, ends them.
 
-Every job takes an optional `{ signal }` with a standard `AbortSignal` as its last argument (`allDistances` accepts it as the second argument when it is not a weight, or after a weight); an aborted job rejects with `signal.reason`, as `fetch` does. Aborting a running job rejects at once, and a part already in a worker finishes in the background. A small job on the calling thread cannot stop once it has started, and an already aborted signal rejects before any work begins. Other jobs and the pool are not affected, and the listener is removed when the job settles.
+Every job takes an optional `{ signal }` with a standard `AbortSignal` as its last argument (`allDistances` takes it after the weight; pass `undefined` when there is no weight, to keep the exact type); an aborted job rejects with `signal.reason`, as `fetch` does. Aborting a running job rejects at once, and a part already in a worker finishes in the background. A small job on the calling thread cannot stop once it has started, and an already aborted signal rejects before any work begins. Other jobs and the pool are not affected, and the listener is removed when the job settles.
 
 ```ts
 import { Matrix } from "typeglass";

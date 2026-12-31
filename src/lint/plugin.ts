@@ -7,7 +7,7 @@ const plugin = {
   rules: { "no-ignored-result": noIgnoredResult },
 } satisfies Plugin;
 
-interface PublishedPlugin {
+export interface PublishedPlugin {
   readonly meta: { readonly name: string };
   readonly rules: { readonly "no-ignored-result": object };
 }

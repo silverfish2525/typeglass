@@ -258,6 +258,53 @@ const graph = (): void => {
   observe(`stronglyConnectedComponents(${argument})`);
   const guardedName = random(2) === 0 ? `widen(${query()})` : 'widen("missing")';
   observe(`guardGraphReach(${first}, ${guardedName}, ${query()})`);
+
+  if (random(2) === 0) {
+    const reachLeft = 'source({ a: ["b"], b: [] })';
+    const reachRight = "source({ a: [], b: [] })";
+
+    const reachOrder =
+      random(2) === 0
+        ? `firstOf(${reachLeft}, ${reachRight})`
+        : `firstOf(${reachRight}, ${reachLeft})`;
+
+    const unionReach = `Graph.from(${reachOrder})`;
+
+    observe(`${unionReach}.canReach("a", "b")`);
+    observe(`${unionReach}.hasEdge("a", "b")`);
+    observe(`${unionReach}.neighbors("a")`);
+    observe(`${unionReach}.vertices()`);
+    observe(`topologicalSort(${unionReach})`);
+    observe(`shortestPath(${unionReach}, "a", "b")`);
+
+    const splitLeft = 'source({ a: ["x"], x: [] })';
+    const splitRight = 'source({ a: ["y"], y: [] })';
+    const firstSplitLeft = random(2) === 0;
+
+    const splitOrder = firstSplitLeft
+      ? `firstOf(${splitLeft}, ${splitRight})`
+      : `firstOf(${splitRight}, ${splitLeft})`;
+
+    const splitGraph = `Graph.from(${splitOrder})`;
+    const splitExtra = firstSplitLeft ? "x" : "y";
+
+    observe(`${splitGraph}.vertices()`);
+    observe(`${splitGraph}.neighbors("a")`);
+    observe(
+      `(() => { const graph = ${splitGraph}; const name: string = "${splitExtra}"; if (graph.hasVertex(name)) { return name; } return ""; })()`
+    );
+
+    if (random(2) === 0) {
+      const mixed = `Graph.from(firstOf(openGraphSource({ a: ["b"], b: [], hidden: ["a"] }), source({ a: ["b"], b: [] })))`;
+
+      observe(`${mixed}.vertices()`);
+      observe(`${mixed}.canReach("a", "b")`);
+      observe(`${mixed}.neighbors("a")`);
+      observe(
+        `(() => { const graph = ${mixed}; const name = widen("hidden"); if (graph.hasVertex(name)) { return name; } return ""; })()`
+      );
+    }
+  }
 };
 
 const trie = (): void => {
@@ -332,6 +379,72 @@ const typedMap = (): void => {
   observe(`${last}.getMany(${key()}, pick(${key()}, ${key()}))`);
   const guardedKey = random(2) === 0 ? `widen(${key()})` : 'widen("missing")';
   observe(`guardMapGet(${value}, ${guardedKey})`);
+
+  if (random(3) === 0) {
+    const leftSource = `source({ a: ${integer()}, x: ${word()} })`;
+    const rightSource = `source({ a: ${word()}, y: ${integer()} })`;
+    const firstLeft = random(2) === 0;
+
+    const ordered = firstLeft
+      ? `firstOf(${leftSource}, ${rightSource})`
+      : `firstOf(${rightSource}, ${leftSource})`;
+
+    const unionMap = `TypedMap.of(${ordered})`;
+    const extraKey = firstLeft ? "x" : "y";
+
+    observe(`${unionMap}.get("a")`);
+    observe(`${unionMap}.has("a")`);
+    observe(`${unionMap}.getMany("a")`);
+    observe(
+      `(() => { const map = ${unionMap}; const key: string = "${extraKey}"; if (map.hasKey(key)) { return key; } return ""; })()`
+    );
+    observe(`${unionMap}.set("a", ${integer()}).get("a")`);
+    observe(
+      `(() => { const map = ${unionMap}.delete("a"); const key: string = "${extraKey}"; if (map.hasKey(key)) { return key; } return ""; })()`
+    );
+
+    if (random(2) === 0) {
+      const mixedOrder = `firstOf(openMapSource({ a: ${integer()}, hidden: ${integer()} }), source({ a: ${integer()} }))`;
+      const mixedMap = `TypedMap.of(${mixedOrder})`;
+
+      observe(`${mixedMap}.get("a")`);
+      observe(`${mixedMap}.get(widen("hidden"))`);
+      observe(`${mixedMap}.hasKey(widen("hidden"))`);
+      observe(
+        `(() => { const map = ${mixedMap}; const key = widen("hidden"); if (map.hasKey(key)) { return key; } return ""; })()`
+      );
+    }
+  }
+
+  if (random(3) === 0) {
+    const templateMap = `TypedMap.of(templateRecord())`;
+
+    observe(`${templateMap}.get(widen("other"))`);
+    observe(`${templateMap}.get(templateKey("id1"))`);
+    observe(`${templateMap}.get(templateMixedKey())`);
+    observe(`${templateMap}.getMany(widen("other"), templateKey("id1"))`);
+    observe(`${templateMap}.has(widen("other"))`);
+    observe(`${templateMap}.set(widen("other"), ${integer()}).get(widen("other"))`);
+    observe(`${templateMap}.delete(templateKey("id1")).get(templateKey("id1"))`);
+
+    const numericMap = `TypedMap.of(numericRecord())`;
+
+    observe(`${numericMap}.get(widen("01"))`);
+    observe(`${numericMap}.get("01")`);
+    observe(`${numericMap}.get(numberKey("1"))`);
+    observe(`${numericMap}.get("1e3")`);
+    observe(`${numericMap}.getMany(widen("01"), numberKey("1"))`);
+    observe(`${numericMap}.has("01")`);
+    observe(`${numericMap}.set("01", ${integer()}).get("01")`);
+    observe(`${numericMap}.delete(widen("01")).get(widen("01"))`);
+
+    const inheritedMap = `TypedMap.of(inheritedRecord())`;
+
+    observe(`${inheritedMap}.get("toString")`);
+    observe(`${inheritedMap}.has("toString")`);
+    observe(`${inheritedMap}.getMany("toString")`);
+    observe(`TypedMap.of(ownToStringRecord()).get("toString")?.()`);
+  }
 };
 
 const dictionaryKey = (): string => blur(() => choose(['"a"', '"b"', '"c"']));
@@ -539,6 +652,19 @@ const helpers = `
 let turn = 0;
 const either = <First, Second>(first: First, second: Second): First | Second => ((turn += 1) % 2 === 0 ? first : second);
 const pick = <const T extends readonly unknown[]>(...options: T): T[number] => options[(turn += 1) % options.length];
+const source = <const Value>(value: Value): Value => value;
+const firstOf = <First, Second>(first: First, _second: Second): First | Second => first;
+const openGraphSource = (value: Record<string, readonly string[]>): Record<string, readonly string[]> => value;
+const openMapSource = (value: Record<string, number>): Record<string, number> => value;
+const templateKey = (value: \`id\${number}\`): \`id\${number}\` => value;
+const numberKey = (value: \`\${number}\`): \`\${number}\` => value;
+const templateMixedKey = (): \`id\${number}\` | "other" => "other";
+const templateFull = { id1: 1, other: "text" };
+const templateRecord = (): Record<\`id\${number}\`, number> => templateFull;
+const numericFull = { 1: 1, "01": "text" };
+const numericRecord = (): Record<number, number> => numericFull;
+const inheritedRecord = (): { toString(): string } => ({});
+const ownToStringRecord = (): { toString: () => "x" } => ({ toString: () => "x" });
 function widen(value: number): number;
 function widen(value: string): string;
 function widen(value: bigint): bigint;

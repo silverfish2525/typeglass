@@ -27,6 +27,8 @@ const occupied = <T>(items: readonly Slot<T>[], slot: number): T => {
  * so a throw leaves an existing heap unchanged. Iteration order is unspecified.
  */
 export class IndexedHeap<in out K, in out P> implements Iterable<readonly [K, P]> {
+  /** Phantom write evidence, never set at runtime. */
+  declare readonly "~writes"?: (item: [K, P]) => [K, P];
   readonly #slots = new Map<K, number>();
   #keys: Slot<K>[] = [];
   #priorities: Slot<P>[] = [];

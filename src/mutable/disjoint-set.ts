@@ -55,6 +55,8 @@ type SetFind<S, Query> =
 export class DisjointSet<in out T, Known extends T = never> implements Iterable<T> {
   /** Phantom evidence, never set at runtime. A stronger `Known` claim is rejected. */
   declare readonly "~evidence"?: readonly [T, (known: Known) => void];
+  /** Phantom write evidence, never set at runtime. */
+  declare readonly "~writes"?: (item: T) => T;
   readonly #ids: Map<T, number> = new Map<T, number>();
   readonly #values: T[] = [];
   readonly #parents: number[] = [];

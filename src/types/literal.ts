@@ -23,6 +23,15 @@ export type IsOpenKey<K extends string> = K extends string
     : false
   : never;
 
+/** A set of stored names is open as soon as one of them is a pattern. */
+export type IsOpenKeySet<Keys extends string> = true extends IsOpenKey<Keys> ? true : false;
+
+/**
+ * A guard narrows a name only when every alternative is dynamic. A literal may be missing from the
+ * collection, and a failed check would then rule it out.
+ */
+export type IsDynamicName<Name extends string> = false extends IsOpenKey<Name> ? false : true;
+
 /**
  * Whether a type is any or unknown. The usual `0 extends 1 & Value` test fails on a constrained
  * parameter, because the compiler reduces `1 & string` to never before it sees the argument.

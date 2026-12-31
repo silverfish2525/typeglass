@@ -250,3 +250,27 @@ export const nestedCollections = Stack.of(
 );
 
 export const deepCollections = Stack.of(List.of(List.of(List.of(List.of(1)))));
+
+export const trieEmpty = Trie.of("");
+
+export const trieEmptyWithWord = Trie.of("", "car");
+
+export const specialMap = TypedMap.of({
+  "": 1,
+  " ": 2,
+  "a\nb": 3,
+});
+
+export const specialGraph = Graph.from({
+  "": ["x"],
+  " ": ["x"],
+  "a\nb": [],
+  x: [],
+});
+
+export const nestedMore = Stack.of(
+  List.of(1, 2, 3, 4, 5, 6, 7, 8, 9),
+  List.of(1, 2, 3, 4, 5, 6, 7, 8, 9, 10),
+  TypedMap.of({ a: 1, b: 2, c: 3, d: 4, e: 5, f: 6, g: 7, h: 8, i: 9, j: 10 }),
+  Trie.of("a", "b", "c", "d", "e", "f", "g", "h", "i", "j")
+);

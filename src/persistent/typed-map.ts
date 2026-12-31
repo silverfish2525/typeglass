@@ -7,21 +7,28 @@ import type {
   NameLookup,
   SourceFields,
 } from "../types/fields";
-import type { IsOpenKey, IsUnion, IsUntyped, Settle, Simplify } from "../types/literal";
+import type {
+  IsDynamicName,
+  IsOpenKey,
+  IsUnion,
+  IsUntyped,
+  Settle,
+  Simplify,
+} from "../types/literal";
 
 type StringKeyOf<Fields> = Extract<keyof Fields, string>;
 
 type HasStringIndex<Fields> = true extends IsOpenKey<StringKeyOf<Fields>> ? true : false;
-
-type IsOpenKeySet<Keys extends string> = false extends IsOpenKey<Keys> ? false : true;
 
 /** An untyped key can name a field that does not exist. */
 type IsPresent<Fields, Key extends StringKeyOf<Fields>> = true extends
   | IsUntyped<Key>
   | IsOpenKey<Key>
   ? boolean
-  : [Fields] extends [Required<Pick<Fields, Key>>]
-    ? true
+  : Pick<Fields, Key> extends Required<Pick<Fields, Key>>
+    ? [Fields] extends [Required<Pick<Fields, Key>>]
+      ? true
+      : boolean
     : boolean;
 
 type LookupValue<Fields, Key extends StringKeyOf<Fields>> =
@@ -72,26 +79,85 @@ const readField = <Fields extends object, Key extends keyof Fields>(
 ): Fields[Key] | undefined => (Object.hasOwn(entries, key) ? entries[key] : undefined);
 
 /** The keys that any possible map has. */
-type AnyMapKey<S> = S extends TypedMap<infer F, infer _Keys> ? StringKeyOf<F> : never;
+type AnyMapKey<S> =
+  S extends TypedMap<infer _F, infer MapKeys>
+    ? IsClosedKeys<MapKeys> extends true
+      ? Extract<MapKeys, string>
+      : string
+    : never;
 
-type DynamicValue<Fields extends object> =
-  HasStringIndex<Fields> extends true ? Fields[StringKeyOf<Fields>] | undefined : unknown;
+type IsFullStringIndex<Fields extends object> = string extends StringKeyOf<Fields> ? true : false;
 
-type ExactMapValue<Fields, Key extends string> =
-  Key extends StringKeyOf<Fields> ? LookupValue<Fields, Key> : never;
+type HasNumericIndex<Fields extends object> =
+  IsFullStringIndex<Fields> extends true
+    ? false
+    : `${number}` extends StringKeyOf<Fields>
+      ? true
+      : false;
 
-type ExactMapHas<Fields, Key extends string> =
-  Key extends StringKeyOf<Fields> ? IsPresent<Fields, Key> : never;
+/** A numeric-looking literal that is not its canonical number spelling. */
+type IsBadNumberName<Name extends string> = Name extends `${infer NumberValue extends number}`
+  ? `${NumberValue}` extends Name
+    ? false
+    : true
+  : false;
+
+type DynamicValueOne<Fields extends object, Key extends string> = [Key] extends [
+  StringKeyOf<Fields>,
+]
+  ? HasNumericIndex<Fields> extends true
+    ? true extends IsBadNumberName<Key>
+      ? unknown
+      : Fields[Key & keyof Fields] | undefined
+    : Fields[Key & keyof Fields] | undefined
+  : unknown;
+
+type DynamicValue<Fields extends object, Key extends string> = Fields extends unknown
+  ? DynamicValueOne<Fields, Key>
+  : never;
+
+type ExactMapValueOne<Fields extends object, Key extends string> =
+  Key extends StringKeyOf<Fields>
+    ? IsPresent<Fields, Key> extends true
+      ? Fields[Key]
+      : HasNumericIndex<Fields> extends true
+        ? true extends IsBadNumberName<Key>
+          ? unknown
+          : LookupValue<Fields, Key>
+        : LookupValue<Fields, Key>
+    : undefined;
+
+type ExactMapValue<Fields extends object, Key extends string> = Fields extends unknown
+  ? ExactMapValueOne<Fields, Key>
+  : never;
+
+type ExactMapHasOne<Fields extends object, Key extends string> =
+  Key extends StringKeyOf<Fields> ? IsPresent<Fields, Key> : false;
+
+type ExactMapHas<Fields extends object, Key extends string> = Fields extends unknown
+  ? ExactMapHasOne<Fields, Key>
+  : never;
 
 type MapFieldsOf<S> = S extends TypedMap<infer F, infer _Keys> ? F : never;
 
 type AcceptsRead<S, Key extends string> =
   S extends TypedMap<infer F, infer MapKeys> ? AcceptsName<F, MapKeys, Key> : false;
 
+type AcceptsWriteName<Fields extends object, MapKeys extends PropertyKey, Key extends string> =
+  true extends IsOpenKey<Key>
+    ? IsClosedKeys<MapKeys> extends true
+      ? false
+      : true
+    : [Key] extends [keyof Fields]
+      ? true
+      : IsUntyped<Key> extends true
+        ? true
+        : false;
+
 /** A dynamic name can only be written when an index signature gives it a value type. */
 type AcceptsWrite<S, Key extends string> =
   S extends TypedMap<infer F, infer MapKeys>
-    ? AcceptsName<F, MapKeys, Key> extends true
+    ? AcceptsWriteName<F, MapKeys, Key> extends true
       ? true extends IsOpenKey<Key>
         ? HasStringIndex<F>
         : true
@@ -121,7 +187,7 @@ type MapGet<S, Key extends string> =
   S extends TypedMap<infer F, infer MapKeys>
     ? IsClosedKeys<MapKeys> extends true
       ? ExactMapValue<F, Key>
-      : NameLookup<F, MapKeys, Key, ExactMapValue<F, Key>, DynamicValue<F>>
+      : NameLookup<F, MapKeys, Key, ExactMapValue<F, Key>, DynamicValue<F, Key>>
     : never;
 
 type MapSelected<S, Keys extends readonly string[]> =
@@ -141,24 +207,66 @@ type MapSettledKey<Fields, Key extends string> = Settle<
   StringKeyOf<Fields>
 >;
 
+type PatternKey<Key> = Key extends string ? (IsOpenKey<Key> extends true ? Key : never) : never;
+
+/** One tuple for each named field: its name, its type, and whether it may be missing. */
+type FieldEntries<Fields> = {
+  [Key in keyof Fields as Key extends PatternKey<Key> ? never : Key]-?: readonly [
+    Key,
+    Required<Fields>[Key],
+    IsPresent<Fields, Key & StringKeyOf<Fields>>,
+  ];
+};
+
+type EntryUnion<Entries> = Entries[keyof Entries];
+
+type RequiredEntry = readonly [PropertyKey, unknown, true];
+
+type FromEntries<Entry> = [Entry] extends [RequiredEntry]
+  ? { readonly [Item in Entry as Item[0]]: Item[1] }
+  : FromEntries<Extract<Entry, RequiredEntry>> & {
+      readonly [Item in Exclude<Entry, RequiredEntry> & OptionalEntry as Item[0]]?: Item[1];
+    };
+
+type OptionalEntry = readonly [PropertyKey, unknown, boolean];
+
+/**
+ * Build the fields again from plain entries. Without this every update would wrap the type of the
+ * one before, and a chain of about 30 updates would exceed the depth that TypeScript allows.
+ */
+type SettledFields<Fields> =
+  HasStringIndex<Fields> extends true
+    ? FromEntries<EntryUnion<FieldEntries<Fields>>> &
+        Readonly<Record<PatternKey<keyof Fields>, Fields[PatternKey<keyof Fields> & keyof Fields]>>
+    : FromEntries<EntryUnion<FieldEntries<Fields>>>;
+
+type MapRemovedFields<F, Key extends string> = F extends unknown
+  ? SettledFields<Removed<F, MapSettledKey<F, Key>>>
+  : never;
+
+type MapUpdatedFields<F, Key extends string, Value> = F extends unknown
+  ? SettledFields<UpdatedFields<F, MapSettledKey<F, Key>, Value>>
+  : never;
+
 type MapDelete<S, Key extends string> =
   S extends TypedMap<infer F, infer MapKeys>
-    ? TypedMap<Removed<F, MapSettledKey<F, Key>>, RemovedKeyList<MapKeys, MapSettledKey<F, Key>>>
+    ? TypedMap<MapRemovedFields<F, Key>, RemovedKeyList<MapKeys, Key>>
     : never;
 
 type MapSet<S, Key extends string, Value> =
   S extends TypedMap<infer F, infer MapKeys>
-    ? TypedMap<UpdatedFields<F, MapSettledKey<F, Key>, Value>, MapKeys>
+    ? TypedMap<MapUpdatedFields<F, Key, Value>, MapKeys>
     : never;
 
-type MapGuard<S, Key extends string> =
+type AllClosedMaps<S> =
   S extends TypedMap<object, infer MapKeys>
     ? IsClosedKeys<MapKeys> extends true
-      ? IsOpenKeySet<Key> extends true
-        ? unknown
-        : never
-      : never
-    : never;
+      ? true
+      : false
+    : false;
+
+type MapGuard<S, Key extends string> =
+  false extends AllClosedMaps<S> ? never : IsDynamicName<Key> extends true ? unknown : never;
 
 /** A structural evidence shape for overload implementations. */
 interface TypedMapEvidence {

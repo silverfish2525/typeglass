@@ -223,6 +223,8 @@ const requireRange = (start: number, end: number, size: number): void => {
 export class MutableSequence<
   in out T = Rejected<"Write the item type: new MutableSequence<number>()">,
 > implements Iterable<T> {
+  /** Phantom write evidence, never set at runtime. */
+  declare readonly "~writes"?: (item: T) => T;
   #root: TreapNode<T> | null = null;
   #changes = 0;
 

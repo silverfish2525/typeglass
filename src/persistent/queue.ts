@@ -1,4 +1,4 @@
-import { read } from "../internal/array";
+import { read, toItems } from "../internal/array";
 import { cons, nodeAt } from "../internal/sequence";
 import type {
   Append,
@@ -408,7 +408,7 @@ export class Queue<Items extends readonly unknown[]> implements Iterable<ItemOf<
   static from<const A extends readonly unknown[]>(items: A): Queue<Snapshot<A>>;
   static from<T>(items: Iterable<T>): Queue<readonly T[]>;
   static from<T>(items: Iterable<T>): Queue<readonly T[]> {
-    const values = [...items];
+    const values = toItems(items);
 
     return new Queue<readonly T[]>(queueToken, chainOf(values), values.length, undefined, 0);
   }

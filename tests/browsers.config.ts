@@ -14,6 +14,7 @@ export default defineConfig({
     // The lint rule runs inside Vite+, not in a browser.
     // Messages run the TypeScript compiler, and package checks need Node's build output.
     exclude: [
+      "tests/declarations.test.ts",
       "tests/inspect.test.ts",
       "tests/lint-plugin.test.ts",
       "tests/messages.test.ts",

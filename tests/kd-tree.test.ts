@@ -1,3 +1,5 @@
+// oxlint-disable vitest/no-conditional-in-test, eslint/max-depth -- The overflow table compares against a BigInt reference.
+
 import { describe, expect, expectTypeOf, it } from "vite-plus/test";
 
 import { KdTree } from "../src/persistent/kd-tree";
@@ -392,5 +394,186 @@ describe("kdTree mutable tuple inputs", () => {
 
     expect(hit[1]).toBe("one");
     expect(hit[2]).toBe(0);
+  });
+});
+
+const maxDistanceSquared = BigInt(Number.MAX_VALUE) ** 2n;
+
+const exactOrder = (
+  entries: readonly (readonly [readonly number[], string])[],
+  query: readonly number[]
+): { readonly index: number; readonly value: string; readonly squared: bigint }[] =>
+  entries
+    .map(([point, value], index) => {
+      let squared = 0n;
+
+      for (let axis = 0; axis < query.length; axis += 1) {
+        const difference = BigInt(readPoint(point, axis)) - BigInt(query[axis] ?? 0);
+
+        squared += difference * difference;
+      }
+
+      return { index, value, squared };
+    })
+    .toSorted((left, right) => {
+      if (left.squared !== right.squared) {
+        return left.squared < right.squared ? -1 : 1;
+      }
+
+      return left.index - right.index;
+    });
+
+const overflowEntries = (dimensions: number): (readonly [readonly number[], string])[] => {
+  const values = [1.7e308, 1e308, 9e307, 1.5e308, -1.7e308, -1e308, -9e307, -1.5e308];
+  const entries: (readonly [readonly number[], string])[] = [];
+  let state = 123_456_789 + dimensions;
+
+  const next = (): number => {
+    state = (state * 48_271) % 2_147_483_647;
+
+    return state;
+  };
+
+  for (let index = 0; index < 12; index += 1) {
+    const point = Array.from({ length: dimensions }, () => values[next() % values.length] ?? 0);
+
+    entries.push([point, `p${String(index)}`]);
+  }
+
+  entries.push([[...(entries[0]?.[0] ?? [])], "tie"]);
+
+  return entries;
+};
+
+const hitKeys = (hits: readonly (readonly [readonly number[], string, number])[]): string =>
+  hits
+    .map(([, value, distance]) => `${value}:${Object.is(distance, -0) ? "-0" : String(distance)}`)
+    .join(",");
+
+describe("kdTree overflow ranking", () => {
+  it("matches exact BigInt ordering with overflow and ties in 1, 2, 3 and 8 dimensions", () => {
+    const failures: string[] = [];
+
+    for (const dimensions of [1, 2, 3, 8]) {
+      const entries = overflowEntries(dimensions);
+      const tree = KdTree.from(entries);
+
+      const queries = [
+        Array.from({ length: dimensions }, () => -1.7e308),
+        Array.from({ length: dimensions }, () => 1.7e308),
+        Array.from({ length: dimensions }, () => 0),
+        Array.from({ length: dimensions }, (_value, axis) => (axis % 2 === 0 ? -1.7e308 : 1.7e308)),
+      ];
+
+      for (const query of queries) {
+        const expected = exactOrder(entries, query);
+        const nearest = tree.nearest(query);
+
+        if (nearest?.[1] !== expected[0]?.value) {
+          failures.push(
+            `nearest dimensions ${dimensions} query ${JSON.stringify(query)}: ${nearest?.[1]} != ${expected[0]?.value}`
+          );
+        }
+
+        for (const count of [1, 3, 5, entries.length - 1, entries.length + 2]) {
+          const actual = tree.nearestMany(query, count);
+          const wanted = expected.slice(0, Math.min(count, entries.length));
+          const actualValues = actual.map((hit) => hit[1]).join(",");
+          const wantedValues = wanted.map((hit) => hit.value).join(",");
+
+          if (actualValues !== wantedValues) {
+            failures.push(
+              `nearestMany dimensions ${dimensions} count ${count} query ${JSON.stringify(query)}: ${actualValues} != ${wantedValues}`
+            );
+          }
+
+          for (const [index, hit] of actual.entries()) {
+            const reference = wanted[index];
+
+            if (reference === undefined) {
+              continue;
+            }
+
+            if (reference.squared > maxDistanceSquared) {
+              if (hit[2] !== Number.POSITIVE_INFINITY) {
+                failures.push(
+                  `expected Infinity dimensions ${dimensions} value ${reference.value}: ${hit[2]}`
+                );
+              }
+            } else if (!Number.isFinite(hit[2])) {
+              failures.push(
+                `expected finite dimensions ${dimensions} value ${reference.value}: ${hit[2]}`
+              );
+            }
+
+            if (reference.squared === 0n && hit[2] !== 0) {
+              failures.push(`expected zero dimensions ${dimensions} value ${reference.value}`);
+            }
+          }
+        }
+
+        const all = tree.nearestMany(query, entries.length + 3);
+        const within = tree.within(query, Number.POSITIVE_INFINITY);
+
+        if (hitKeys(all) !== hitKeys(within)) {
+          failures.push(
+            `within disagrees dimensions ${dimensions} query ${JSON.stringify(query)}: ${hitKeys(within)} != ${hitKeys(all)}`
+          );
+        }
+      }
+    }
+
+    expect(failures).toStrictEqual([]);
+  });
+
+  it("ranks overflowing distances on opposite signs", () => {
+    const tree = KdTree.from([
+      [[-1.7e308], "far"],
+      [[-1e308], "near"],
+      [[1.7e308], "same"],
+    ]);
+
+    expect(tree.nearest([1.7e308]).slice(1)).toStrictEqual(["same", 0]);
+    expect(tree.nearest([0])[1]).toBe("near");
+    expect(tree.nearest([0])[2]).toBe(1e308);
+    expect(tree.nearestMany([1.7e308], 3).map((hit) => hit[1])).toStrictEqual([
+      "same",
+      "near",
+      "far",
+    ]);
+    expect(tree.within([1.7e308], Number.POSITIVE_INFINITY).map((hit) => hit[1])).toStrictEqual([
+      "same",
+      "near",
+      "far",
+    ]);
+
+    const overflow = KdTree.from([
+      [[-1.7e308], "far"],
+      [[-1e308], "near"],
+    ]);
+
+    expect(overflow.nearest([1.7e308])[1]).toBe("near");
+    expect(overflow.nearest([1.7e308])[2]).toBe(Number.POSITIVE_INFINITY);
+  });
+
+  it("reports only the overflow hit as Infinity for the audit probe", () => {
+    const tree = KdTree.from([
+      [[-1.7e308], "far"],
+      [[-1e308], "near"],
+    ]);
+
+    const nearest = tree.nearest([1.7e308]);
+
+    expect(nearest[1]).toBe("near");
+    expect(nearest[2]).toBe(Number.POSITIVE_INFINITY);
+    expect(tree.nearestMany([1.7e308], 2).map((hit) => hit[1])).toStrictEqual(["near", "far"]);
+    expect(tree.within([1.7e308], Number.POSITIVE_INFINITY).map((hit) => hit[1])).toStrictEqual([
+      "near",
+      "far",
+    ]);
+
+    const single = KdTree.from([[[-1.7e308], "only"]]);
+
+    expect(single.nearest([1.7e308])[2]).toBe(Number.POSITIVE_INFINITY);
   });
 });

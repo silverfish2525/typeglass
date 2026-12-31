@@ -386,7 +386,7 @@ describe("lfu cache", () => {
     expect([...huge]).toStrictEqual([]);
   });
 
-  it("builds from entries and keeps the last entries", () => {
+  it("builds from entries in order, counting updates as uses and evicting least used first", () => {
     const cache = LfuCache.from(
       [
         ["a", 1],
@@ -406,6 +406,22 @@ describe("lfu cache", () => {
     expect(cache.frequency("c")).toBe(1);
     expect(cache.frequency("b")).toBe(0);
     expect(cache.capacity).toBe(2);
+
+    const documented = LfuCache.from(
+      [
+        ["a", 1],
+        ["a", 2],
+        ["b", 3],
+        ["c", 4],
+      ],
+      2
+    );
+
+    expect([...documented]).toStrictEqual([
+      ["c", 4],
+      ["a", 2],
+    ]);
+    expect(documented.leastRecent()).toStrictEqual(["c", 4]);
 
     const fromGenerator = LfuCache.from(numberEntries(), 1);
 

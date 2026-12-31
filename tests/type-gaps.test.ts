@@ -154,6 +154,66 @@ const checkOpenWord = (text: string): boolean => {
   return openWords.hasWord(text);
 };
 
+const checkLiteralAndPattern = (stored: `x${string}`, query: `x${string}` | `y${string}`) => {
+  const trie = Trie.of("fixed", stored);
+
+  expectTypeOf(trie.hasWord(query)).toEqualTypeOf<boolean>();
+
+  if (trie.hasWord(query)) {
+    expectTypeOf(query).toEqualTypeOf<`x${string}` | `y${string}`>();
+  } else {
+    expectTypeOf(query).toEqualTypeOf<`x${string}` | `y${string}`>();
+  }
+
+  return [trie.hasWord(query), query];
+};
+
+const checkReceiverUnion = (
+  stored: `x${string}`,
+  open: boolean,
+  query: `x${string}` | `y${string}`
+) => {
+  const trie = open ? Trie.of(stored) : Trie.of("a", "b");
+
+  expectTypeOf(trie.hasWord(query)).toEqualTypeOf<boolean>();
+
+  if (trie.hasWord(query)) {
+    expectTypeOf(query).toEqualTypeOf<`x${string}` | `y${string}`>();
+  } else {
+    expectTypeOf(query).toEqualTypeOf<`x${string}` | `y${string}`>();
+  }
+
+  return [trie.hasWord(query), query];
+};
+
+const checkMixedQuery = (query: "a" | `x${string}`) => {
+  const trie = Trie.of("a", "b");
+
+  expectTypeOf(trie.hasWord(query)).toEqualTypeOf<boolean>();
+
+  if (trie.hasWord(query)) {
+    expectTypeOf(query).toEqualTypeOf<"a" | `x${string}`>();
+  } else {
+    expectTypeOf(query).toEqualTypeOf<"a" | `x${string}`>();
+  }
+
+  return [trie.hasWord(query), query];
+};
+
+const checkPatternUnion = (query: `x${string}` | `y${string}`) => {
+  const trie = Trie.of("a", "b");
+
+  expectTypeOf(trie.hasWord(query)).toEqualTypeOf<boolean>();
+
+  if (trie.hasWord(query)) {
+    expectTypeOf(query).toEqualTypeOf<never>();
+  } else {
+    expectTypeOf(query).toEqualTypeOf<`x${string}` | `y${string}`>();
+  }
+
+  return trie.hasWord(query);
+};
+
 const fenwick = FenwickTree.from([10, 20, 30]);
 const segment = SegmentTree.from([10, 20, 30], (left: number, right: number) => left + right, 0);
 const emptyFenwick = FenwickTree.zeros(0);
@@ -666,6 +726,18 @@ describe("trie.hasWord", () => {
       checkBrandedWord(branded),
     ]).toStrictEqual([true, false, true]);
   });
+
+  it("keeps mixed literal, pattern and receiver-union word sets open", () => {
+    expect(checkLiteralAndPattern("x1", "x2")).toStrictEqual([false, "x2"]);
+    expect(checkLiteralAndPattern("x1", "y2")).toStrictEqual([false, "y2"]);
+    expect(checkLiteralAndPattern("x1", "x1")).toStrictEqual([true, "x1"]);
+    expect(checkReceiverUnion("x1", true, "x2")).toStrictEqual([false, "x2"]);
+    expect(checkReceiverUnion("x1", true, "x1")).toStrictEqual([true, "x1"]);
+    expect(checkReceiverUnion("x1", false, "x2")).toStrictEqual([false, "x2"]);
+    expect(checkMixedQuery("a")).toStrictEqual([true, "a"]);
+    expect(checkMixedQuery("x2")).toStrictEqual([false, "x2"]);
+    expect(checkPatternUnion("x2")).toBe(false);
+  });
 });
 
 describe("fenwickTree and SegmentTree indexes", () => {
@@ -885,6 +957,39 @@ describe("fenwickTree and SegmentTree indexes", () => {
   });
 });
 
+const checkRejectedMixedWords = (
+  stored: `x${string}`,
+  query: `x${string}` | `y${string}`
+): `y${string}` => {
+  const trie = Trie.of("fixed", stored);
+
+  if (!trie.hasWord(query)) {
+    // @ts-expect-error -- a mixed literal and pattern word set stays open
+    const y: `y${string}` = query;
+
+    return y;
+  }
+
+  return "y";
+};
+
+const checkRejectedUnionWords = (
+  stored: `x${string}`,
+  flag: boolean,
+  query: `x${string}` | `y${string}`
+): `y${string}` => {
+  const trie = flag ? Trie.of(stored) : Trie.of("a", "b");
+
+  if (!trie.hasWord(query)) {
+    // @ts-expect-error -- an open alternative keeps a union receiver open
+    const y: `y${string}` = query;
+
+    return y;
+  }
+
+  return "y";
+};
+
 export const rejected = (): void => {
   const heap = MutableHeap.of(compareNumbers, 1, 2);
 
@@ -935,4 +1040,7 @@ export const rejected = (): void => {
   lru.has("c");
   // @ts-expect-error -- closed key set rejects unknown keys
   lru.delete("c");
+
+  checkRejectedMixedWords("x", "x");
+  checkRejectedUnionWords("x", true, "x");
 };

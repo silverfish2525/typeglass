@@ -147,7 +147,7 @@ export const join = (
         const distance = at(distances, cursor);
         cursor += 1;
         check(entry >= 0 && entry < pointCount, "Parallel nearest entry is outside the tree");
-        check(Number.isFinite(distance) && distance >= 0, "Parallel nearest distance is invalid");
+        check(distance >= 0, "Parallel nearest distance is invalid");
         hits.push(Object.freeze([read(data.points, entry), read(data.values, entry), distance]));
       }
 

@@ -436,10 +436,7 @@ describe("readModel with the real TypeScript 7.1 API", () => {
   it("draws numbers for a calculated matrix", async () => {
     const model = await readModel(await typeFor("multiplied"), checker, signal);
 
-    expect(
-      model,
-      "tsrs may have renamed the __@expression@ private symbol; update expressionSymbolName in read.ts"
-    ).toStrictEqual({
+    expect(model).toStrictEqual({
       kind: "matrix",
       rows: 2,
       cols: 2,
@@ -530,6 +527,37 @@ describe("readModel with the real TypeScript 7.1 API", () => {
       words: ["car"],
       more: 0,
       mayAlsoHold: "string",
+    });
+    await expect(readModel(await typeFor("trieEmpty"), checker, signal)).resolves.toStrictEqual({
+      kind: "trie",
+      words: [""],
+      more: 0,
+    });
+    await expect(
+      readModel(await typeFor("trieEmptyWithWord"), checker, signal)
+    ).resolves.toStrictEqual({
+      kind: "trie",
+      words: ["", "car"],
+      more: 0,
+    });
+    await expect(readModel(await typeFor("specialMap"), checker, signal)).resolves.toStrictEqual({
+      kind: "typed-map",
+      entries: [
+        { name: "", value: "1" },
+        { name: " ", value: "2" },
+        { name: "a\nb", value: "3" },
+      ],
+      more: 0,
+    });
+    await expect(readModel(await typeFor("specialGraph"), checker, signal)).resolves.toStrictEqual({
+      kind: "graph",
+      vertices: [
+        { name: "", targets: ["x"] },
+        { name: " ", targets: ["x"] },
+        { name: "a\nb", targets: [] },
+        { name: "x", targets: [] },
+      ],
+      more: 0,
     });
     await expect(readModel(await typeFor("longTrie"), checker, signal)).resolves.toStrictEqual({
       kind: "trie",
@@ -670,6 +698,18 @@ describe("readModel with the real TypeScript 7.1 API", () => {
       kind: "stack",
       contents: {
         items: ["List(List(List(List<readonly [1]>)))"],
+        more: 0,
+      },
+    });
+    await expect(readModel(await typeFor("nestedMore"), checker, signal)).resolves.toStrictEqual({
+      kind: "stack",
+      contents: {
+        items: [
+          "List(1, 2, 3, 4, 5, 6, 7, 8, … 1 more)",
+          "List(1, 2, 3, 4, 5, 6, 7, 8, … 2 more)",
+          "TypedMap { a: 1, b: 2, c: 3, d: 4, e: 5, f: 6, g: 7, h: 8, … 2 more }",
+          'Trie("a", "b", "c", "d", "e", "f", "g", "h", … 2 more)',
+        ],
         more: 0,
       },
     });

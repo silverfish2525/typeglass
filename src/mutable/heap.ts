@@ -11,6 +11,8 @@ import type { Writes } from "../types/literal";
  * item under that order sits at the root, making `peek` O(1) and `push`/`pop` O(log n).
  */
 export class MutableHeap<in out T> implements Iterable<T> {
+  /** Phantom write evidence, never set at runtime. */
+  declare readonly "~writes"?: (item: T) => T;
   readonly #items: T[] = [];
   readonly #comparator: Comparator<T>;
 
@@ -39,8 +41,32 @@ export class MutableHeap<in out T> implements Iterable<T> {
    */
   push(this: Writes<T>, value: T): void;
   push(value: T): void {
-    this.#items.push(value);
-    this.#siftUp(this.#items.length - 1);
+    const items = this.#items;
+    const compare = this.#comparator;
+    let index = items.length;
+
+    while (index > 0) {
+      const parentIndex = (index - 1) >>> 1;
+      const parent = read(items, parentIndex);
+
+      if (compare(value, parent) >= 0) {
+        break;
+      }
+
+      index = parentIndex;
+    }
+
+    items.push(value);
+
+    let current = items.length - 1;
+
+    while (current > index) {
+      const parentIndex = (current - 1) >>> 1;
+      items[current] = read(items, parentIndex);
+      current = parentIndex;
+    }
+
+    items[index] = value;
   }
 
   /**
@@ -64,9 +90,54 @@ export class MutableHeap<in out T> implements Iterable<T> {
       return top;
     }
 
-    const last = read(this.#items, count - 1);
-    this.#items.pop();
-    this.#replaceRoot(last);
+    const items = this.#items;
+    const compare = this.#comparator;
+    const last = read(items, count - 1);
+    const size = count - 1;
+    let leaf = 0;
+
+    for (;;) {
+      const leftIndex = leaf * 2 + 1;
+
+      if (leftIndex >= size) {
+        break;
+      }
+
+      const rightIndex = leftIndex + 1;
+
+      if (rightIndex < size) {
+        const left = read(items, leftIndex);
+        const right = read(items, rightIndex);
+
+        leaf = compare(right, left) < 0 ? rightIndex : leftIndex;
+      } else {
+        leaf = leftIndex;
+      }
+    }
+
+    let destination = leaf;
+
+    while (destination > 0) {
+      if (compare(last, read(items, destination)) >= 0) {
+        break;
+      }
+
+      destination = (destination - 1) >>> 1;
+    }
+
+    items.pop();
+
+    let carry = read(items, destination);
+    items[destination] = last;
+    let current = destination;
+
+    while (current > 0) {
+      const parentIndex = (current - 1) >>> 1;
+      const parentValue = read(items, parentIndex);
+      items[parentIndex] = carry;
+      carry = parentValue;
+      current = parentIndex;
+    }
 
     return top;
   }
@@ -126,57 +197,6 @@ export class MutableHeap<in out T> implements Iterable<T> {
     }
 
     return heap;
-  }
-
-  /**
-   * Walk the hole to a leaf, then sift the former last item up (bottom-up heapsort). The former
-   * last item rarely belongs far above a leaf, so this averages about log2(n) + O(1) comparisons
-   * instead of 2 log2(n).
-   */
-  #replaceRoot(value: T): void {
-    const items = this.#items;
-    const compare = this.#comparator;
-    const size = items.length;
-    let index = 0;
-    let rightIndex = 2;
-
-    while (rightIndex < size) {
-      const left = read(items, rightIndex - 1);
-      const right = read(items, rightIndex);
-      const takeRight = compare(right, left) < 0;
-      items[index] = takeRight ? right : left;
-      index = takeRight ? rightIndex : rightIndex - 1;
-      rightIndex = index * 2 + 2;
-    }
-
-    if (rightIndex === size) {
-      items[index] = read(items, rightIndex - 1);
-      index = rightIndex - 1;
-    }
-
-    items[index] = value;
-    this.#siftUp(index);
-  }
-
-  #siftUp(fromIndex: number): void {
-    const items = this.#items;
-    const compare = this.#comparator;
-    const node = read(items, fromIndex);
-    let index = fromIndex;
-
-    while (index > 0) {
-      const parentIndex = (index - 1) >>> 1;
-      const parent = read(items, parentIndex);
-
-      if (compare(node, parent) >= 0) {
-        break;
-      }
-
-      items[index] = parent;
-      index = parentIndex;
-    }
-
-    items[index] = node;
   }
 
   #siftDown(fromIndex: number): void {

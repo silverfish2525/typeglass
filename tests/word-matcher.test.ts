@@ -63,6 +63,77 @@ const naiveReplace = (
   return parts.join("");
 };
 
+const indexOfMatches = (
+  text: string,
+  words: readonly string[]
+): { word: string; start: number; end: number }[] => {
+  const unique = [...new Set(words)];
+  const found: { word: string; start: number; end: number }[] = [];
+
+  for (const word of unique) {
+    let start = text.indexOf(word);
+
+    while (start !== -1) {
+      found.push({ word, start, end: start + word.length });
+      start = text.indexOf(word, start + 1);
+    }
+  }
+
+  return found.toSorted(
+    (left, right) => left.end - right.end || right.word.length - left.word.length
+  );
+};
+
+const isCallable = (value: unknown): value is () => void => typeof value === "function";
+
+const exposeGarbageCollector = (): (() => void) | undefined => {
+  if (typeof process === "undefined") {
+    return undefined;
+  }
+
+  const v8 = process.getBuiltinModule("node:v8");
+  const vm = process.getBuiltinModule("node:vm");
+
+  v8.setFlagsFromString("--expose-gc");
+  const candidate: unknown = vm.runInNewContext("gc");
+
+  if (!isCallable(candidate)) {
+    return undefined;
+  }
+
+  return () => {
+    candidate();
+  };
+};
+
+const checkAgainstIndexOf = (words: readonly string[], text: string, failures: string[]): void => {
+  const matcher = WordMatcher.from(words);
+  const expected = indexOfMatches(text, words);
+  const actual = [...matcher.matches(text)];
+  const label = `${JSON.stringify(words)} in ${JSON.stringify(text)}`;
+
+  if (JSON.stringify(actual) !== JSON.stringify(expected)) {
+    failures.push(`${label}: matches ${JSON.stringify(actual)} != ${JSON.stringify(expected)}`);
+  }
+
+  if (JSON.stringify(matcher.first(text)) !== JSON.stringify(expected[0])) {
+    failures.push(
+      `${label}: first ${JSON.stringify(matcher.first(text))} != ${JSON.stringify(expected[0])}`
+    );
+  }
+
+  if (matcher.has(text) !== expected.length > 0) {
+    failures.push(`${label}: has mismatch`);
+  }
+
+  const replaced = matcher.replace(text, bracket);
+  const wanted = naiveReplace(text, words, bracket);
+
+  if (replaced !== wanted) {
+    failures.push(`${label}: replace ${JSON.stringify(replaced)} != ${JSON.stringify(wanted)}`);
+  }
+};
+
 describe("wordMatcher", () => {
   it("finds words inside words and overlapping matches in order", () => {
     const matcher = WordMatcher.of("he", "she", "hers", "his");
@@ -172,6 +243,106 @@ describe("wordMatcher", () => {
           `${label}: replace ${JSON.stringify(replaced)} != ${JSON.stringify(expectedReplaced)}`
         );
       }
+    }
+
+    expect(failures).toStrictEqual([]);
+  });
+
+  it("builds suffix-heavy words in linear memory", () => {
+    const n = 256;
+    const suffix = "a".repeat(n);
+    const words = Array.from({ length: n }, (_value, index) => suffix.slice(index));
+
+    for (let index = 0; index < n; index += 1) {
+      words.push(String.fromCodePoint(256 + index) + suffix);
+    }
+
+    const gc = exposeGarbageCollector();
+
+    gc?.();
+    const before = gc === undefined ? 0 : process.memoryUsage().heapUsed;
+    const matcher = WordMatcher.from(words);
+
+    gc?.();
+
+    const used = gc === undefined ? 0 : process.memoryUsage().heapUsed - before;
+
+    expect(used).toBeLessThan(32 * 1024 * 1024);
+    expect(matcher.has(suffix)).toBe(true);
+    expect(matcher.has(String.fromCodePoint(256) + suffix)).toBe(true);
+    expect([...matcher.matches(suffix)]).toHaveLength(32_896);
+  });
+
+  it("matches, finds, tests and replaces suffix-heavy and surrogate words against indexOf", () => {
+    const failures: string[] = [];
+
+    const explicitWords = [
+      "a",
+      "ba",
+      "cba",
+      "ab",
+      "bab",
+      "\u{1F600}",
+      "a\u{1F600}",
+      "\u{1F600}a",
+      "\u{1F600}\u{1F600}",
+      "\uDE00",
+      "\uDE00a",
+    ];
+
+    const explicitTexts = [
+      "",
+      "abcba",
+      "abababa",
+      "a\u{1F600}a\u{1F600}a",
+      "\u{1F600}\u{1F600}a\uDE00",
+      "cbabab",
+    ];
+
+    for (const text of explicitTexts) {
+      checkAgainstIndexOf(explicitWords, text, failures);
+    }
+
+    let state = 94_613_751;
+
+    const random = (limit: number): number => {
+      state = (state * 48_271) % 2_147_483_647;
+
+      return state % limit;
+    };
+
+    const tokens = ["a", "b", "\u{1F600}"];
+
+    for (let round = 0; round < 250; round += 1) {
+      const wordSet = new Set<string>();
+      const wordCount = 1 + random(4);
+
+      while (wordSet.size < wordCount) {
+        let word = "";
+        const length = 1 + random(3);
+
+        for (let index = 0; index < length; index += 1) {
+          word += tokens[random(tokens.length)] ?? "a";
+        }
+
+        wordSet.add(word);
+
+        const suffix = word.slice(1);
+
+        if (suffix.length > 0 && random(2) === 0) {
+          wordSet.add(suffix);
+        }
+      }
+
+      const words = [...wordSet];
+      let text = "";
+      const textLength = random(14);
+
+      for (let index = 0; index < textLength; index += 1) {
+        text += tokens[random(tokens.length)] ?? "a";
+      }
+
+      checkAgainstIndexOf(words, text, failures);
     }
 
     expect(failures).toStrictEqual([]);

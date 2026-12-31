@@ -7,6 +7,10 @@
 - A map or graph with unknown content is no longer drawn as empty.
 - Only classes of the typeglass package are drawn, not another class with the same name.
 - A large graph or matrix can no longer keep the editor busy.
+- Long type names and matrix cells stay within the width as well.
+- Hidden items are counted, for example `… 2 more`, also inside a nested collection.
+- Empty and blank names show in quotes, a line break in a name shows as `\n`, and the empty word of a trie is drawn.
+- A very long word no longer stops the drawing of a trie.
 - After a failed connection, the next hover tries again.
 
 ## 0.1.1

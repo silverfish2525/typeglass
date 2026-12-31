@@ -31,6 +31,8 @@ const memberOf = <K>(entry: readonly [K, undefined] | undefined): K | undefined 
  * @typeParam K - Member type. Invariant because members are both accepted and yielded by the set.
  */
 export class MutableOrderedSet<in out K> implements Iterable<K> {
+  /** Phantom write evidence, never set at runtime. */
+  declare readonly "~writes"?: (item: K) => K;
   readonly #entries: MutableOrderedMap<K, undefined>;
 
   /**

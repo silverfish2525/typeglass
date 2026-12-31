@@ -1,5 +1,6 @@
 import type { Comparator, Direction, NaturalComparator } from "../comparator";
 import { compareBigInts, compareNumbers, compareStrings, requireRealOrder } from "../comparator";
+import { toItems } from "../internal/array";
 import type { Checked, Meet, Widen } from "../types/literal";
 import type { BuiltInOrder, IsKnownDirection, PossibleOrder, Run, Scalar } from "../types/order";
 
@@ -61,13 +62,15 @@ type Pushed<
   D extends Direction,
 > = number extends Values["length"]
   ? readonly (Values[number] | V)[]
-  : IsKnownDirection<D> extends true
-    ? readonly [...Values, V] extends infer Input extends Run
-      ? BuiltInOrder<Input, D, true> extends infer Sorted extends readonly T[]
-        ? Sorted
+  : Values extends Required<Values>
+    ? IsKnownDirection<D> extends true
+      ? readonly [...Values, V] extends infer Input extends Run
+        ? BuiltInOrder<Input, D, true> extends infer Sorted extends readonly T[]
+          ? Sorted
+          : readonly T[]
         : readonly T[]
-      : readonly T[]
-    : PossibleOrder<readonly [...Values, V], Values[number] | V>;
+      : PossibleOrder<readonly [...Values, V], Values[number] | V>
+    : readonly (Values[number] | V)[];
 
 type HasItems<Items extends readonly unknown[]> = Items extends readonly []
   ? false
@@ -239,7 +242,7 @@ export class Heap<
     requireRealOrder(compare);
     const forest: (Branch<T> | null)[] = [];
 
-    for (const item of items) {
+    for (const item of toItems(items)) {
       forest.push(leaf(item));
     }
 

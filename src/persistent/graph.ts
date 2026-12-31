@@ -7,14 +7,10 @@ import type {
   NameLookup,
   SourceFields,
 } from "../types/fields";
-import type { IsOpenKey, IsUnion, Meet, Settle } from "../types/literal";
+import type { IsDynamicName, IsOpenKey, IsUnion, Meet, Settle } from "../types/literal";
 import type { Reachability } from "../types/reachability";
 
 type Adjacency = Readonly<Record<string, readonly string[]>>;
-
-type Vertex<A> = keyof A & string;
-
-type IsOpenKeySet<Keys extends string> = false extends IsOpenKey<Keys> ? false : true;
 
 type Neighbors<L extends readonly string[]> = L extends string[]
   ? readonly L[number][]
@@ -42,48 +38,96 @@ type Edge<L extends readonly string[], V extends string> = L extends readonly st
   : never;
 
 /** An open dictionary can omit the source even when all of its stored lists contain the target. */
-type HasEdge<A extends Adjacency, From extends Vertex<A>, To extends Vertex<A>> =
-  Edge<A[From], To> extends false
+type HasEdgeAlt<A extends Adjacency, From extends string, To extends string> = [From] extends [
+  keyof A & string,
+]
+  ? Edge<A[From], To> extends false
     ? false
     : true extends IsOpenKey<From>
       ? boolean
-      : [A] extends [Required<Pick<A, From>>]
+      : [A] extends [Required<Pick<A, From & keyof A>>]
         ? Edge<A[From], To>
-        : boolean;
+        : boolean
+  : false;
+
+type HasEdgeFor<A extends Adjacency, From extends string, To extends string> = A extends unknown
+  ? From extends unknown
+    ? To extends unknown
+      ? HasEdgeAlt<A, From, To>
+      : never
+    : never
+  : never;
 
 /** A `__proto__` key may be missing at runtime, so the graph cannot rely on the rest of its keys. */
-type GraphKeys<A extends Adjacency> = "__proto__" extends keyof A
+type GraphKeysOne<A extends Adjacency> = "__proto__" extends keyof A
   ? PropertyKey
   : FieldKeys<SourceFields<A>>;
+
+type GraphKeys<A extends Adjacency> = A extends unknown ? GraphKeysOne<A> : never;
+
+/** Every alternative must name the targets of its own edges. */
+type HasKnownTargets<A extends Adjacency> = A extends unknown
+  ? [A[keyof A][number]] extends [keyof SourceFields<A> & string]
+    ? true
+    : false
+  : never;
 
 /** A graph whose vertex names are not known here. */
 export type AnyGraph = Graph<Adjacency, PropertyKey>;
 
 /** A closed key set names its vertices; an open one can contain any string. */
-type AnyVertexOf<A, Keys extends PropertyKey> =
-  IsClosedKeys<Keys> extends true ? Vertex<A> : string;
+type AnyVertexOf<Keys extends PropertyKey> =
+  IsClosedKeys<Keys> extends true ? Extract<Keys, string> : string;
 
-type VertexBox<S> = S extends Graph<infer A, infer Keys> ? [AnyVertexOf<A, Keys>] : never;
+type VertexBox<S> = S extends Graph<infer _A, infer Keys> ? [AnyVertexOf<Keys>] : never;
 
 /** The vertices that every possible graph has. */
 export type SharedVertex<S> =
   IsUnion<S> extends true
     ? string & Meet<VertexBox<S>>
-    : S extends Graph<infer A, infer Keys>
-      ? string & AnyVertexOf<A, Keys>
+    : S extends Graph<infer _A, infer Keys>
+      ? string & AnyVertexOf<Keys>
       : never;
 
 /** The vertices that any possible graph has. */
-export type AnyVertex<S> = S extends Graph<infer A, infer Keys> ? AnyVertexOf<A, Keys> : never;
+export type AnyVertex<S> = S extends Graph<infer _A, infer Keys> ? AnyVertexOf<Keys> : never;
 
 /** Whether a graph may have keys outside the ones named in its type. */
 export type IsOpenGraph<S> =
   S extends Graph<infer _A, infer Keys> ? (IsClosedKeys<Keys> extends true ? false : true) : true;
 
+type NeighborsFor<A extends Adjacency, K extends string> = A extends unknown
+  ? K extends unknown
+    ? [K] extends [keyof A & string]
+      ? Neighbors<A[K & keyof A]>
+      : never
+    : never
+  : never;
+
 type GraphNeighbors<S, K extends string> =
   S extends Graph<infer A, infer Keys>
-    ? NameLookup<A, Keys, K, Neighbors<A[Settle<K & Vertex<A>, Vertex<A>>]>, readonly string[]>
+    ? NameLookup<A, Keys, K, NeighborsFor<A, Settle<K, keyof A & string>>, readonly string[]>
     : never;
+
+type ReachabilityFor<
+  A extends Adjacency,
+  From extends string,
+  To extends string,
+> = A extends unknown
+  ? From extends unknown
+    ? To extends unknown
+      ? [From] extends [keyof A & string]
+        ? [To] extends [keyof A & string]
+          ? Reachability<
+              A,
+              Settle<From & keyof A & string, keyof A & string>,
+              Settle<To & keyof A & string, keyof A & string>
+            >
+          : false
+        : false
+      : never
+    : never
+  : never;
 
 type GraphCanReach<S, From extends string, To extends string> =
   S extends Graph<infer A, infer Keys>
@@ -91,32 +135,14 @@ type GraphCanReach<S, From extends string, To extends string> =
         A,
         Keys,
         From,
-        NameLookup<
-          A,
-          Keys,
-          To,
-          Reachability<A, Settle<From & Vertex<A>, Vertex<A>>, Settle<To & Vertex<A>, Vertex<A>>>,
-          boolean
-        >,
+        NameLookup<A, Keys, To, ReachabilityFor<A, From, To>, boolean>,
         boolean
       >
     : never;
 
 type GraphHasEdge<S, From extends string, To extends string> =
   S extends Graph<infer A, infer Keys>
-    ? NameLookup<
-        A,
-        Keys,
-        From,
-        NameLookup<
-          A,
-          Keys,
-          To,
-          HasEdge<A, Settle<From & Vertex<A>, Vertex<A>>, Settle<To & Vertex<A>, Vertex<A>>>,
-          boolean
-        >,
-        boolean
-      >
+    ? NameLookup<A, Keys, From, NameLookup<A, Keys, To, HasEdgeFor<A, From, To>, boolean>, boolean>
     : never;
 
 type GraphFields<S> = S extends Graph<infer A, infer _Keys> ? A : never;
@@ -125,14 +151,11 @@ type GraphFields<S> = S extends Graph<infer A, infer _Keys> ? A : never;
 type GraphAcceptsName<S, Name extends string> =
   S extends Graph<infer A, infer Keys> ? AcceptsName<A, Keys, Name> : false;
 
+type AllClosedGraphs<S> =
+  S extends Graph<infer _A, infer Keys> ? (IsClosedKeys<Keys> extends true ? true : false) : false;
+
 type GraphVertexGuard<S, Name extends string> =
-  S extends Graph<infer _A, infer Keys>
-    ? IsClosedKeys<Keys> extends true
-      ? IsOpenKeySet<Name> extends true
-        ? unknown
-        : never
-      : never
-    : never;
+  false extends AllClosedGraphs<S> ? never : IsDynamicName<Name> extends true ? unknown : never;
 
 /**
  * A declared name, or another accepted name. The declared names of several possible graphs are the
@@ -236,7 +259,7 @@ export class Graph<const A extends Adjacency, Keys extends PropertyKey = FieldKe
    * dynamic input.
    */
   static from<const A extends Adjacency>(
-    adjacency: A & ([A[keyof A][number]] extends [Vertex<SourceFields<A>>] ? unknown : never)
+    adjacency: A & (false extends HasKnownTargets<A> ? never : unknown)
   ): Graph<SourceFields<A>, GraphKeys<A>>;
   static from(adjacency: Adjacency): Graph<Adjacency, PropertyKey> {
     const vertices = new Map<string, VertexNode>();

@@ -35,6 +35,8 @@ const keyComparator =
  * @typeParam V - Value type. Invariant because values are both accepted and yielded by the map.
  */
 export class MutableMultiMap<in out K, in out V> implements Iterable<readonly [K, V]> {
+  /** Phantom write evidence, never set at runtime. */
+  declare readonly "~writes"?: (item: [K, V]) => [K, V];
   readonly #compare: Comparator<K>;
   readonly #map: MutableOrderedMap<KeyEntry<K>, V>;
   #nextId = 0;
@@ -165,7 +167,8 @@ export class MutableMultiMap<in out K, in out V> implements Iterable<readonly [K
    *
    * @param key - Key to remove.
    * @returns The number of removed entries.
-   * @remarks Time O(k log n) for `k` removed entries, Space O(1).
+   * @remarks Time O(k log n) for `k` removed entries, Space O(1). When the comparator throws, the
+   * part already done stays.
    */
   deleteAll(key: K): number {
     const lower = probe(key, LOW_ID);

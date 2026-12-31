@@ -16,6 +16,8 @@ const check = (value: number, maximum: number): void => {
  * Iterative bottom-up storage uses O(n) space; range updates are not supported.
  */
 export class SegmentTree<in out T, out N extends number = number> implements Iterable<T> {
+  /** Phantom write evidence, never set at runtime. */
+  declare readonly "~writes"?: (item: T) => T;
   readonly #tree: T[];
   readonly #combine: (left: T, right: T) => T;
   readonly #size: N;

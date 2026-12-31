@@ -48,6 +48,8 @@ export class LfuCache<
   in out K = Rejected<"Write the key type: new LfuCache<string, number>()">,
   in out V = Rejected<"Write the value type: new LfuCache<string, number>()">,
 > implements Iterable<readonly [K, V]> {
+  /** Phantom write evidence, never set at runtime. */
+  declare readonly "~writes"?: (item: [K, V]) => [K, V];
   readonly #capacity: number;
   readonly #nodes = new Map<K, LfuNode<K, V>>();
   #first: LfuBucket<K, V> | null = null;
@@ -68,7 +70,7 @@ export class LfuCache<
   /**
    * Build a cache from entries while keeping literal keys and a wide value type.
    * @param capacity - Positive safe integer maximum entry count.
-   * @param entries - Source entries from least to most recently inserted.
+   * @param entries - Source entries, passed to `from` in the given order.
    * @returns A new cache restricted to the inferred key union.
    * @throws RangeError when `capacity` is not a positive safe integer.
    * @remarks Time O(n), Space O(capacity).
@@ -82,12 +84,16 @@ export class LfuCache<
   }
 
   /**
-   * Build a cache by setting each entry in iteration order, so the last entries survive.
+   * Build a cache by setting each entry in iteration order. Setting a key again counts as a use,
+   * and when the cache is full the least used entry is evicted, with the oldest of equally used
+   * entries going first. For example, with capacity 2 the entries `["a", 1]`, `["a", 2]`, `["b", 3]`
+   * and `["c", 4]` leave `["c", 4]` and `["a", 2]`, because the repeated `"a"` has two uses while
+   * `"b"` is the oldest of the entries with one.
    * @typeParam K - Key type.
    * @typeParam V - Value type.
-   * @param entries - Source entries from least to most recently inserted.
+   * @param entries - Source entries, set one after another in iteration order.
    * @param capacity - Positive safe integer maximum entry count.
-   * @returns A new cache containing the final `capacity` or fewer entries.
+   * @returns A new cache containing at most `capacity` entries.
    * @throws RangeError when `capacity` is not a positive safe integer.
    * @remarks Time O(n), Space O(capacity).
    */

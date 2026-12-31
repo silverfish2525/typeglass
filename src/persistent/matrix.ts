@@ -213,15 +213,18 @@ type TypedCells<Row extends readonly number[]> = {
   readonly [J in keyof Row]: Settle<Row[J], number>;
 };
 
+/** Distribute over row alternatives so a mutable or variable-length arm cannot fix positions. */
+type SnapshotRow<Row extends readonly number[]> = Row extends number[]
+  ? readonly number[]
+  : number extends Row["length"]
+    ? readonly number[]
+    : TypedCells<Row>;
+
 type Snapshot<Input extends NumberRows> = [ReadonlyTupleRows<Input>] extends [never]
   ? NumberRows
   : {
       readonly [I in keyof Input]: Input[I] extends readonly number[]
-        ? Input[I] extends number[]
-          ? readonly number[]
-          : number extends Input[I]["length"]
-            ? readonly number[]
-            : TypedCells<Input[I]>
+        ? SnapshotRow<Input[I]>
         : never;
     };
 

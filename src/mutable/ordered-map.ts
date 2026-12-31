@@ -160,6 +160,8 @@ const fillIndex = <K, V>(node: AvlNode<K, V> | null, index: Map<K, V>): void => 
  * @typeParam V - Value type. Invariant because values are both accepted and yielded by the map.
  */
 export class MutableOrderedMap<in out K, in out V> implements Iterable<readonly [K, V]> {
+  /** Phantom write evidence, never set at runtime. */
+  declare readonly "~writes"?: (item: [K, V]) => [K, V];
   readonly #compare: Comparator<K>;
   #root: AvlNode<K, V> | null = null;
   #last: AvlNode<K, V> | null = null;

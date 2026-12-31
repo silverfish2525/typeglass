@@ -1,4 +1,4 @@
-import type { IsOpenKey, IsUntyped } from "./literal";
+import type { IsOpenKey, IsUnion, IsUntyped } from "./literal";
 
 /** Fields with their current modifiers; comparing these detects readonly, which assignability ignores. */
 // oxlint-disable-next-line typescript/consistent-indexed-object-style -- The mapped type preserves property modifiers.
@@ -28,8 +28,7 @@ type NormalizedFields<Fields> = {
 
 type HasNumericKey<Fields> = [Extract<keyof Fields, number>] extends [never] ? false : true;
 
-/** Normalize only when a numeric or `__proto__` key needs it, keeping other field types untouched. */
-export type SourceFields<Fields> =
+type NormalizedSourceFields<Fields> =
   HasProtoKey<Fields> extends true
     ? Omit<NormalizedFields<Fields>, "__proto__"> & {
         [
@@ -40,13 +39,57 @@ export type SourceFields<Fields> =
       ? NormalizedFields<Fields>
       : Fields;
 
-/** Finite closed keys stay literal; an open string index or a mutable field opens the set. */
-export type FieldKeys<Fields extends object> =
+type PrototypeMembers = typeof Object.prototype;
+
+/**
+ * An empty object satisfies `{ toString(): string }` through its prototype, yet has no such own
+ * field. A field that the prototype could supply is therefore optional.
+ */
+type InheritedKeys<Fields> = Extract<keyof Fields, keyof PrototypeMembers> & string;
+
+type CompatibleInheritedKey<Fields, Key extends keyof Fields> = Key extends keyof PrototypeMembers
+  ? [PrototypeMembers[Key]] extends [Fields[Key]]
+    ? true
+    : false
+  : false;
+
+type OptionalInheritedKeys<Fields> = [InheritedKeys<Fields>] extends [never]
+  ? never
+  : {
+      [Key in InheritedKeys<Fields>]: CompatibleInheritedKey<Fields, Key> extends true
+        ? Key
+        : never;
+    }[InheritedKeys<Fields>];
+
+type RelaxInheritedFields<Fields> = [OptionalInheritedKeys<Fields>] extends [never]
+  ? Fields
+  : {
+      [Key in keyof Fields as Key extends OptionalInheritedKeys<Fields> ? never : Key]: Fields[Key];
+    } & {
+      [
+        Key in keyof Fields as Key extends OptionalInheritedKeys<Fields> ? Key : never
+      ]?: Fields[Key];
+    };
+
+type SourceFieldsOne<Fields> = RelaxInheritedFields<NormalizedSourceFields<Fields>>;
+
+/** Normalize each shape when a numeric or `__proto__` key needs it, keeping other field types untouched. */
+export type SourceFields<Fields> = Fields extends unknown ? SourceFieldsOne<Fields> : never;
+
+type FieldKeysOne<Fields extends object> =
   HasOpenStringKey<Fields> extends true
     ? PropertyKey
     : AllReadonlyFields<Fields> extends true
       ? keyof Fields
       : PropertyKey;
+
+/**
+ * Finite closed keys stay literal; an open string index or a mutable field opens the set. A union of
+ * shapes gives the keys of every alternative, and one open alternative opens them all.
+ */
+export type FieldKeys<Fields extends object> = Fields extends unknown
+  ? FieldKeysOne<Fields>
+  : never;
 
 /** Whether a key list proves all keys are known. */
 export type IsClosedKeys<Keys extends PropertyKey> = [Keys] extends [never]
@@ -56,6 +99,18 @@ export type IsClosedKeys<Keys extends PropertyKey> = [Keys] extends [never]
       ? false
       : true
     : false;
+
+/**
+ * The literal names a lookup accepts. One name must be in every alternative of Fields, so a typo or
+ * a name that may be missing is refused. A union, as a guard produces, may span the alternatives of
+ * a closed key set.
+ */
+type KnownNames<Fields extends object, Keys extends PropertyKey, Name extends string> = [
+  IsUnion<Name>,
+  IsClosedKeys<Keys>,
+] extends [true, true]
+  ? Extract<Keys, string>
+  : Extract<keyof Fields, string>;
 
 /**
  * Known literal names keep Exact. A string that is not one literal gets Wide on an open key set;
@@ -76,7 +131,7 @@ export type NameLookup<
       ? IsClosedKeys<Keys> extends true
         ? never
         : Wide
-      : [Name] extends [Extract<keyof Fields, string>]
+      : [Name] extends [KnownNames<Fields, Keys, Name>]
         ? Exact
         : never;
 
@@ -86,8 +141,6 @@ export type AcceptsName<Fields extends object, Keys extends PropertyKey, Name ex
     ? IsClosedKeys<Keys> extends true
       ? false
       : true
-    : [Name] extends [keyof Fields]
+    : [Name] extends [KnownNames<Fields, Keys, Name>]
       ? true
-      : IsUntyped<Name> extends true
-        ? true
-        : false;
+      : IsUntyped<Name>;

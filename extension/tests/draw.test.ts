@@ -1,7 +1,7 @@
 import stringWidth from "string-width";
 import { describe, expect, it } from "vite-plus/test";
 
-import { draw, escapeText } from "../src/draw";
+import { draw } from "../src/draw";
 import type { GraphVertex, StructureModel } from "../src/draw";
 
 interface RandomGraphCase {
@@ -886,6 +886,167 @@ describe("draw", () => {
     );
   });
 
+  it("draws the empty word at the trie root", () => {
+    const title = "Trie (· marks the end of a word):";
+
+    expect(draw({ kind: "trie", words: [], more: 0 })).toBe(title);
+    expect(draw({ kind: "trie", words: [""], more: 0 })).toBe([title, "  ·"].join("\n"));
+    expect(draw({ kind: "trie", words: ["", "car"], more: 0 })).toBe(
+      [title, "  ·", "  └─ car·"].join("\n")
+    );
+    expect(draw({ kind: "trie", words: [""], more: 0, mayAlsoHold: '"car"' })).toBe(
+      [title, '  may also hold "car"', "  ·"].join("\n")
+    );
+    expect(draw({ kind: "trie", words: ["", "car"], more: 2, mayAlsoHold: '"dog"' })).toBe(
+      [title, '  may also hold "dog"', "  ·", "  └─ car·", "  … 2 more"].join("\n")
+    );
+  });
+
+  it("draws very long trie words without overflowing the stack", () => {
+    const title = "Trie (· marks the end of a word):";
+    const longWord = "x".repeat(20_000);
+    const single = draw({ kind: "trie", words: [longWord], more: 0 });
+
+    expect(single).toBe([title, `  ${"x".repeat(66)}…·`].join("\n"));
+    expect(Math.max(...single.split("\n").map((line) => stringWidth(line)))).toBeLessThanOrEqual(
+      70
+    );
+
+    const shared = draw({
+      kind: "trie",
+      words: [`${longWord}1`, `${longWord}2`],
+      more: 0,
+    });
+
+    expect(shared).toBe([title, `  ${"x".repeat(67)}…`, "  ├─ 1·", "  └─ 2·"].join("\n"));
+    expect(Math.max(...shared.split("\n").map((line) => stringWidth(line)))).toBeLessThanOrEqual(
+      70
+    );
+  });
+
+  it("never splits a surrogate pair in a trie common prefix", () => {
+    expect(draw({ kind: "trie", words: ["\u{1F600}", "\u{1F601}"], more: 0 })).toBe(
+      ["Trie (· marks the end of a word):", "  ├─ 😀·", "  └─ 😁·"].join("\n")
+    );
+  });
+
+  it("shows empty, blank and control-character names in graphs and maps", () => {
+    expect(
+      draw({
+        kind: "graph",
+        vertices: [
+          { name: "", targets: ["x"] },
+          { name: " ", targets: ["x"] },
+          { name: "a\nb", targets: [] },
+          { name: "x", targets: [] },
+        ],
+        more: 0,
+      })
+    ).toBe(["Graph:", '  "" → x', '  " " → x', "  a\\nb", "  x"].join("\n"));
+
+    const map = draw({
+      kind: "typed-map",
+      entries: [
+        { name: "", value: "1" },
+        { name: " ", value: "2" },
+        { name: "a\nb", value: "3" },
+      ],
+      more: 0,
+    });
+
+    expect(map.split("\n")).toHaveLength(4);
+    expect(map).toContain('""');
+    expect(map).toContain('" "');
+    expect(map).toContain("a\\nb");
+    expect(draw({ kind: "trie", words: ["a\nb"], more: 0 })).toBe(
+      ["Trie (· marks the end of a word):", "  a\\nb·"].join("\n")
+    );
+  });
+
+  it("keeps distinct graph edges when names contain NUL", () => {
+    const drawing = draw({
+      kind: "graph",
+      vertices: [
+        { name: "a", targets: ["b\u0000c"] },
+        { name: "a\u0000b", targets: ["c"] },
+        { name: "b\u0000c", targets: ["e"] },
+        { name: "e", targets: ["c"] },
+        { name: "c", targets: [] },
+      ],
+      more: 0,
+    });
+
+    expect(drawing).toContain("b\\u0000c");
+    expect(drawing).toContain("also: a\\u0000b → c");
+  });
+
+  it("keeps every drawing within 70 columns for long and escaped text", () => {
+    const long = "abc```界😀".repeat(30);
+
+    const models: readonly StructureModel[] = [
+      { kind: "stack", contents: { itemType: long } },
+      { kind: "queue", contents: { itemType: long } },
+      { kind: "list", contents: { itemType: long } },
+      { kind: "ordered-set", order: "smallest", contents: { itemType: long } },
+      { kind: "typed-map", keyType: "string", itemType: long },
+      { kind: "graph", itemType: long },
+      { kind: "matrix", rows: null, cols: null, itemType: long },
+      {
+        kind: "matrix",
+        rows: 2,
+        cols: 2,
+        cells: [
+          [long, long],
+          [long, long],
+        ],
+      },
+      { kind: "trie", words: ["```".repeat(100)], more: 0 },
+      {
+        kind: "trie",
+        words: ["ok"],
+        more: 0,
+        mayAlsoHold: JSON.stringify("```".repeat(100)),
+      },
+    ];
+
+    for (const model of models) {
+      const drawing = draw(model);
+      const width = Math.max(...drawing.split("\n").map((line) => stringWidth(line)));
+
+      expect(width).toBeLessThanOrEqual(70);
+    }
+  });
+
+  it("shows the number of cut-off graph targets and empty shown collections", () => {
+    expect(
+      draw({
+        kind: "graph",
+        vertices: [
+          { name: "a", targets: ["b", "c"], moreTargets: 2 },
+          { name: "b", targets: [] },
+          { name: "c", targets: [] },
+        ],
+        more: 0,
+      })
+    ).toBe(["Graph:", "  a → b, c, … 2 more", "  b", "  c"].join("\n"));
+    expect(draw({ kind: "list", contents: { items: [], more: 3 } })).toBe(
+      ["List:", "  … 3 more"].join("\n")
+    );
+    expect(
+      draw({
+        kind: "ordered-set",
+        order: "smallest",
+        contents: { items: [], more: 2 },
+      })
+    ).toBe(["OrderedSet, smallest first:", "  … 2 more"].join("\n"));
+    expect(draw({ kind: "typed-map", entries: [], more: 2 })).toBe(
+      ["TypedMap:", "  … 2 more"].join("\n")
+    );
+    expect(draw({ kind: "trie", words: [], more: 2 })).toBe(
+      ["Trie (· marks the end of a word):", "  … 2 more"].join("\n")
+    );
+  });
+
   it("draws bit flags and skips empty lines", () => {
     expect(draw({ kind: "bits", on: [0, 3, 31], offCount: 29, unknown: [] })).toBe(
       ["Bits:", "  on: 0, 3, 31", "  off: the other 29"].join("\n")
@@ -997,12 +1158,48 @@ describe("draw", () => {
     expect(Math.max(...wide.split("\n").map((line) => stringWidth(line)))).toBeLessThanOrEqual(70);
   });
 
-  it("escapes three backticks", () => {
-    const escaped = escapeText("```");
+  it("keeps backticks as they are", () => {
+    expect(draw({ kind: "trie", words: ["a`b", "```"], more: 0 })).toBe(
+      ["Trie (· marks the end of a word):", "  ├─ a`b·", "  └─ ```·"].join("\n")
+    );
+  });
 
-    expect(escaped).toBe("\\`\\`\\`");
-    expect(escaped).not.toContain("```");
-    expect(draw({ kind: "stack", contents: { items: ['"```"'], more: 0 } })).not.toContain("```");
+  it("escapes control characters and shortens quoted blank names", () => {
+    expect(draw({ kind: "trie", words: ["\b\f\n\r\t\u0000\u007F\u2028"], more: 0 })).toBe(
+      ["Trie (· marks the end of a word):", "  \\b\\f\\n\\r\\t\\u0000\\u007f\\u2028·"].join("\n")
+    );
+
+    const drawing = draw({ kind: "trie", words: [" ".repeat(100)], more: 0 });
+
+    expect(drawing).toBe(
+      ["Trie (· marks the end of a word):", `  "${" ".repeat(65)}…·`].join("\n")
+    );
+    expect(Math.max(...drawing.split("\n").map((line) => stringWidth(line)))).toBeLessThanOrEqual(
+      70
+    );
+  });
+
+  it("draws __proto__ names and undefined values as content", () => {
+    expect(
+      draw({
+        kind: "graph",
+        vertices: [
+          { name: "__proto__", targets: ["constructor"] },
+          { name: "constructor", targets: [] },
+        ],
+        more: 0,
+      })
+    ).toContain("__proto__ → constructor");
+    expect(
+      draw({
+        kind: "typed-map",
+        entries: [{ name: "__proto__", value: "undefined" }],
+        more: 0,
+      })
+    ).toContain("__proto__ │ undefined");
+    expect(draw({ kind: "stack", contents: { items: ["undefined"], more: 0 } })).toContain(
+      "undefined"
+    );
   });
 
   it("shows unconnected vertices under drawn graphs", () => {

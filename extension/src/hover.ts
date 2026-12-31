@@ -30,13 +30,21 @@ export const drawingAt = async (
   return model === null ? undefined : draw(model);
 };
 
+/** A fence longer than every run of backticks inside cannot be closed by the text. */
+const codeBlock = (text: string): string => {
+  const runs = text.match(/`{3,}/gu) ?? [];
+  const fence = "`".repeat(Math.max(2, ...runs.map((run) => run.length)) + 1);
+
+  return `${fence}text\n${text}\n${fence}`;
+};
+
 export const withDrawing = (hover: Hover, drawing: string): Hover => {
   const { contents } = hover;
 
   return typeof contents === "object" && "kind" in contents
     ? {
         ...hover,
-        contents: { ...contents, value: `\`\`\`text\n${drawing}\n\`\`\`\n\n${contents.value}` },
+        contents: { ...contents, value: `${codeBlock(drawing)}\n\n${contents.value}` },
       }
     : hover;
 };
