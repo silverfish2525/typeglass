@@ -3,7 +3,7 @@
 
 import { describe, expect, expectTypeOf, it } from "vite-plus/test";
 
-import { WordMatcher } from "../src";
+import { WordMatcher } from "../src/entries/word-matcher";
 
 const bracket = (word: string): string => `[${word}]`;
 

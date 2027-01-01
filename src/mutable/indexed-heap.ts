@@ -1,6 +1,6 @@
 import type { Comparator } from "../comparator";
-import { requireRealOrder } from "../comparator";
 import { read } from "../internal/array";
+import { requireRealOrder } from "../internal/natural-order";
 import type { Widen, Writes } from "../types/literal";
 
 const EMPTY: unique symbol = Symbol("empty");

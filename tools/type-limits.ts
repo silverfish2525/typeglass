@@ -52,8 +52,32 @@ const openDistinctChain = Array.from({ length: 50 }, (_, i) => `.set("k${i}", ${
 const templateChain = Array.from({ length: 200 }, (_, i) => `.set("id1", ${i + 1})`).join("");
 const numericChain = Array.from({ length: 200 }, (_, i) => `.set("1", ${i + 1})`).join("");
 
+// The large dot product gets its own consumer module and compiler instantiation budget.
+const dotProduct = `
+import { Matrix } from "../../dist/matrix.js";
+type Same<A,B> = [A] extends [B] ? [B] extends [A] ? true : false : false;
+type Assert<T extends true> = T;
+
+const row = Matrix.of([[${digits}]]);
+const dot = row.multiply(row.transpose()).get(0,0);
+type DotLimit = Assert<Same<typeof dot,${8192 * 81}>>;
+declare const check: DotLimit;
+void check;
+`;
+
 const source = `
-import { BitSet, Bits, FenwickTree, Graph, Heap, LazySegmentTree, Matrix, OrderedSet, SegmentTree, SparseTable, Stack, TypedMap } from "../../dist/index.js";
+import { BitSet } from "../../dist/bit-set.js";
+import { Bits } from "../../dist/bits.js";
+import { FenwickTree } from "../../dist/fenwick-tree.js";
+import { Graph } from "../../dist/graph.js";
+import { Heap } from "../../dist/heap.js";
+import { LazySegmentTree } from "../../dist/lazy-segment-tree.js";
+import { Matrix } from "../../dist/matrix.js";
+import { OrderedSet } from "../../dist/ordered-set.js";
+import { SegmentTree } from "../../dist/segment-tree.js";
+import { SparseTable } from "../../dist/sparse-table.js";
+import { Stack } from "../../dist/stack.js";
+import { TypedMap } from "../../dist/typed-map.js";
 import { BloomFilter } from "../../dist/bloom-filter.js";
 import { recordCodec } from "../../dist/record-codec.js";
 import type { RecordOf } from "../../dist/record-codec.js";
@@ -75,8 +99,6 @@ const set = OrderedSet.of(${ordered});
 const maximum = set.delete(1023).at(-1);
 const intersection = set.intersection(OrderedSet.of(1,2,1025)).toArray();
 
-const row = Matrix.of([[${digits}]]);
-const dot = row.multiply(row.transpose()).get(0,0);
 const larger = Matrix.of([[${factors}]]);
 const squares = larger.multiply(larger.transpose()).get(0,0);
 const identity = Matrix.of([[1,0],[0,1]]);
@@ -183,7 +205,6 @@ type Limits = [
  Assert<Same<typeof set.size,1024>>,
  Assert<Same<typeof maximum,1022>>,
  Assert<Same<typeof intersection,readonly [1,2]>>,
- Assert<Same<typeof dot,${8192 * 81}>>,
  Assert<Same<typeof squares,${(512 * 513 * 1025) / 6}>>,
  Assert<Same<typeof largeRow.kind,(typeof largeSchema)["kind"][number]>>,
  Assert<Same<typeof largeUnpacked,RecordOf<typeof largeSchema>[]>>,
@@ -238,10 +259,12 @@ FileSystem.mkdirSync(directory, { recursive: true });
 
 FileSystem.writeFileSync(`${directory}/consumer.ts`, source);
 
+FileSystem.writeFileSync(`${directory}/dot-product.ts`, dotProduct);
+
 FileSystem.writeFileSync(
   `${directory}/tsconfig.json`,
   JSON.stringify({
     extends: "../../tsconfig.dist.json",
-    include: ["consumer.ts"],
+    include: ["dot-product.ts", "consumer.ts"],
   })
 );

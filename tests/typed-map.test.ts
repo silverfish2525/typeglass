@@ -4,9 +4,10 @@
 
 import { describe, expect, expectTypeOf, it } from "vite-plus/test";
 
-import { Graph, TypedMap } from "../src";
+import { TypedMap } from "../src/entries/typed-map";
 import { read } from "../src/internal/array";
 import { FieldTable } from "../src/internal/field-table";
+import { Graph } from "../src/persistent/graph";
 import type { FieldKeys, SourceFields } from "../src/types/fields";
 
 declare enum EnumMapFieldA {

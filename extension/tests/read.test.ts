@@ -4,8 +4,8 @@ import Path from "node:path";
 import type { Type } from "tsrs/async";
 import { afterAll, describe, expect, it } from "vite-plus/test";
 
-import { Matrix } from "../../src/index";
-import type { Matrix as MatrixType } from "../../src/index";
+import { Matrix } from "../../src/entries/matrix";
+import type { Matrix as MatrixType } from "../../src/entries/matrix";
 import { Budget, readModel } from "../src/read";
 import {
   fixturePath,
@@ -52,7 +52,7 @@ const buildRandomMatrixComparison = async (): Promise<{
       Array.from({ length: columnCount }, () => randomInt(-5, 5))
     );
 
-  const lines: string[] = ['import { Matrix } from "../../src/index";'];
+  const lines: string[] = ['import { Matrix } from "../../src/entries/matrix";'];
   const expected: string[][][] = [];
   // The formatter and the linter run at the same time, so this file stays out of their sight.
   const generatedPath = Path.resolve(".vp/extension-tests/generated-matrix.ts");

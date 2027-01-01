@@ -2,6 +2,31 @@
 
 ## Unreleased
 
+### Unreleased Breaking changes
+
+- **Every structure has its own import path, and `typeglass` alone can no longer be imported.** You load only what you use, also without a bundler. Write the name of the structure in lower case with dashes: `LruCache` comes from `typeglass/lru-cache`. Only these names come from a path with another name:
+
+  | Name | Path |
+  | --- | --- |
+  | `compareNumbers`, `compareStrings`, `compareBigInts`, `reverseOrder`, and the types `Comparator`, `Direction`, `NaturalComparator` | `typeglass/comparator` |
+  | `topologicalSort`, `findCycle`, `shortestPath`, `distancesFrom`, `stronglyConnectedComponents`, and the type `PathValue` | `typeglass/graph-algorithms` |
+  | `allDistances`, and the type `DistanceTable` | `typeglass/all-distances` |
+  | The types `And`, `Bit`, `BitIndex`, `Count`, `FromNumber`, `Not`, `Or`, `Value`, `Word`, `Xor` | `typeglass/bits` |
+
+  ```ts
+  // Before
+  import { LruCache, compareNumbers } from "typeglass";
+
+  // After
+  import { compareNumbers } from "typeglass/comparator";
+  import { LruCache } from "typeglass/lru-cache";
+  ```
+
+- **`console.log` shows the content only after `import "typeglass/inspect"`.** Add it once, where your program starts. Before, importing `typeglass` in Node, Bun or Deno did this on its own.
+- `allDistances` and `DistanceTable` are no longer exported from `typeglass/graph-algorithms`, nor `DistanceTable` from `typeglass/parallel`. Use `typeglass/all-distances`.
+
+### Unreleased Other changes
+
 - **TypeScript 5.9 works too**, and every change is now tested with it.
 
 ## v0.4.1

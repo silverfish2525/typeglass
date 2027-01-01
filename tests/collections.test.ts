@@ -2,24 +2,20 @@
 
 import { describe, expect, expectTypeOf, it } from "vite-plus/test";
 
-import {
-  Heap,
-  IndexedHeap,
-  MutableDeque,
-  MutableHeap,
-  MutableIntervalMap,
-  MutableMultiMap,
-  MutableMultiSet,
-  MutableOrderedMap,
-  MutableOrderedSet,
-  MutableQueue,
-  MutableStack,
-  OrderedSet,
-  compareNumbers,
-  compareStrings,
-  reverseOrder,
-} from "../src";
-import { isSameOrder, requireRealOrder } from "../src/comparator";
+import { compareNumbers, compareStrings, isSameOrder, reverseOrder } from "../src/comparator";
+import { requireRealOrder } from "../src/internal/natural-order";
+import { MutableDeque } from "../src/mutable/deque";
+import { MutableHeap } from "../src/mutable/heap";
+import { IndexedHeap } from "../src/mutable/indexed-heap";
+import { MutableIntervalMap } from "../src/mutable/interval-map";
+import { MutableMultiMap } from "../src/mutable/multi-map";
+import { MutableMultiSet } from "../src/mutable/multi-set";
+import { MutableOrderedMap } from "../src/mutable/ordered-map";
+import { MutableOrderedSet } from "../src/mutable/ordered-set";
+import { MutableQueue } from "../src/mutable/queue";
+import { MutableStack } from "../src/mutable/stack";
+import { Heap } from "../src/persistent/heap";
+import { OrderedSet } from "../src/persistent/ordered-set";
 
 declare enum EnumSetRole {
   Admin = "admin",

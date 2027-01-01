@@ -13,10 +13,22 @@ RuleTester.it = it;
 
 const tester = new RuleTester({ languageOptions: { parserOptions: { lang: "ts" } } });
 
-const start =
-  'import { Bits, Dictionary, List, Matrix, MutableOrderedSet, MutableQueue, MutableSequence, MutableStack, Queue, Rope, Stack, Stack as S, TypedMap } from "typeglass"; import * as T from "typeglass"; const stack = Stack.of(1);';
+const start = `import { Bits } from "typeglass/bits";
+import { Dictionary } from "typeglass/dictionary";
+import { List } from "typeglass/list";
+import { Matrix } from "typeglass/matrix";
+import { MutableOrderedSet } from "typeglass/mutable-ordered-set";
+import { MutableQueue } from "typeglass/mutable-queue";
+import { MutableSequence } from "typeglass/mutable-sequence";
+import { MutableStack } from "typeglass/mutable-stack";
+import { Queue } from "typeglass/queue";
+import { Rope } from "typeglass/rope";
+import { Stack, Stack as S } from "typeglass/stack";
+import { TypedMap } from "typeglass/typed-map";
+import * as T from "typeglass/stack";
+const stack = Stack.of(1);`;
 
-const findingProgram = `import { Stack as S } from "typeglass";
+const findingProgram = `import { Stack as S } from "typeglass/stack";
 const stack = S.of(1);
 const push = "peek";
 stack[push]();
@@ -65,6 +77,7 @@ const invalid = [
   'const list = List.of(1); list["push"](2);',
   "const list = List.of(1); list[`push`](2);",
   "T.Stack.of(1).push(2);",
+  'T["Stack"].of(1).push(2);',
   'const namespaced = T.Stack.of(1); namespaced["push"](2);',
   "const renamed = S.of(1); renamed.push(2);",
   "const checked = S.of(1) satisfies typeof stack; checked.push(2);",
@@ -115,17 +128,30 @@ const valid = [
   "async () => { const current = S.of(1); (await current).push(2); };",
 ];
 
-const exportedName = (match: RegExpMatchArray): string => match.groups?.["name"] ?? "";
+const publishedPersistentClasses = (): string[] => {
+  const directory = new URL("../src/persistent/", import.meta.url);
+  const exported: string[] = [];
+
+  for (const entry of readdirSync(directory, { withFileTypes: true })) {
+    if (!entry.isFile() || !entry.name.endsWith(".ts")) {
+      continue;
+    }
+
+    const source = readFileSync(new URL(entry.name, directory), "utf-8");
+
+    for (const match of source.matchAll(/export class (?<name>[A-Z]\w*)/gu)) {
+      exported.push(match.groups?.["name"] ?? "");
+    }
+  }
+
+  return exported;
+};
 
 describe("persistent methods", () => {
   it("covers every persistent class exported by the package", () => {
-    const source = readFileSync(new URL("../src/index.ts", import.meta.url), "utf-8");
-
-    const exported = [
-      ...source.matchAll(/export\s*\{\s*(?<name>[A-Za-z0-9_]+)\s*\}\s*from\s*"\.\/persistent\//gu),
-    ].map(exportedName);
-
-    expect(Object.keys(persistentMethods).toSorted()).toStrictEqual(exported.toSorted());
+    expect(Object.keys(persistentMethods).toSorted()).toStrictEqual(
+      publishedPersistentClasses().toSorted()
+    );
   });
 });
 
@@ -142,7 +168,7 @@ tester.run("no-ignored-result", noIgnoredResult, {
       ],
     },
     {
-      code: 'import { Stack } from "typeglass"; const root = Stack.of(1); root.push(2);',
+      code: 'import { Stack } from "typeglass/stack"; const stack = Stack.of(1); stack.push(2);',
       errors: 1,
     },
     {
@@ -153,8 +179,8 @@ tester.run("no-ignored-result", noIgnoredResult, {
   valid: [
     ...valid.map((code) => `${start} ${code}`),
     'import { Stack } from "other"; Stack.of(1).push(2);',
-    'import { Stack } from "./src/index"; const local = Stack.of(1); local.push(2);',
-    'import { Stack } from "../src/index"; Stack.of(1).push(2);',
+    'import { Stack } from "./src/persistent/stack"; const local = Stack.of(1); local.push(2);',
+    'import { Stack } from "../src/persistent/stack"; Stack.of(1).push(2);',
     'import { Stack } from "@other/typeglass"; Stack.of(1).push(2);',
     'import { Stack } from "@other/typeglass/list"; Stack.of(1).push(2);',
     'import { Stack } from "typeglass-extra"; Stack.of(1).push(2);',

@@ -4,5 +4,5 @@
     "module": "NodeNext",
     "moduleResolution": "NodeNext"
   },
-  "include": ["dist/index.d.ts"]
+  "include": ["dist/**/*.d.ts"]
 }

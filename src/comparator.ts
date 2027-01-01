@@ -1,52 +1,21 @@
+import { direction, natural, requireRealOrder } from "./internal/natural-order";
+import type { OrderDirection } from "./internal/natural-order";
+
 /** A total order. A negative result puts left first, zero denotes equality. */
 export type Comparator<T> = (left: T, right: T) => number;
 
-export type Direction = "ascending" | "descending";
+export type Direction = OrderDirection;
 
 export type Opposite<D extends Direction> = D extends "ascending" ? "descending" : "ascending";
 
-const direction: unique symbol = Symbol("direction");
-
-const registered = /* @__PURE__ */ new WeakSet<object>();
-
 /**
  * A comparator that records which built-in order it follows. The record exists at runtime, and only
- * this module can create it, so a collection can trust it to compute an order in the type system.
+ * the library can create it, so a collection can trust it to compute an order in the type system.
  */
 export interface NaturalComparator<T, out D extends Direction = Direction> {
   (left: T, right: T): number;
   readonly [direction]: D;
 }
-
-const natural = <T, D extends Direction>(
-  compare: Comparator<T>,
-  order: D
-): NaturalComparator<T, D> => {
-  const tagged = Object.freeze(Object.assign(compare, { [direction]: order }));
-
-  registered.add(tagged);
-
-  return tagged;
-};
-
-/**
- * Check a comparator once when a container is created. A copied direction mark claims an order the
- * function does not have, so it is refused; returns whether the comparator is a built-in order.
- * @internal
- */
-export const requireRealOrder = <T>(compare: Comparator<T>): compare is NaturalComparator<T> => {
-  if (!Object.hasOwn(compare, direction)) {
-    return false;
-  }
-
-  if (!registered.has(compare)) {
-    throw new TypeError(
-      "Copied built-in comparator cannot be used; pass the original comparator or a reverseOrder result"
-    );
-  }
-
-  return true;
-};
 
 /** Ascending numerical order with NaN last. Signed zeros compare equal. */
 export const compareNumbers: NaturalComparator<number, "ascending"> = /* @__PURE__ */ natural(

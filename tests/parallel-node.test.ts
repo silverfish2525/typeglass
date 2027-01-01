@@ -6,7 +6,7 @@ import { Worker } from "node:worker_threads";
 
 import { describe, expect, it } from "vite-plus/test";
 
-import { WordMatcher } from "../src";
+import { WordMatcher } from "../src/entries/word-matcher";
 import { createPool } from "../src/threads/parallel";
 import type { AbortSignalLike } from "../src/threads/parallel";
 import { PARALLEL_PROTOCOL, PARALLEL_VERSION } from "../src/threads/parallel-protocol";

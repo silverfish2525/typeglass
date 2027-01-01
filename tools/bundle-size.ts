@@ -4,7 +4,6 @@
  * TypedMap also pin the modules they may pull in, so an accidental import keeps the
  * tree-shaking guarantee honest.
  */
-import * as FileSystem from "node:fs";
 import Path from "node:path";
 import { pathToFileURL } from "node:url";
 
@@ -29,31 +28,30 @@ const allowedByKey = new Map<string, readonly string[]>(Object.entries(budget.al
 
 const packageEntries = packageExports();
 
-const rootExport = packageEntries.find((entry) => entry.key === ".");
+const entries = await Promise.all(
+  packageEntries.map(async (entry) => {
+    const file = Path.resolve(root, entry.target);
+    const namespace: unknown = await import(pathToFileURL(file).href);
 
-if (rootExport === undefined) {
-  throw new Error("package.json has no root export");
+    if (typeof namespace !== "object" || namespace === null) {
+      throw new Error(`Export ${entry.key} is not a module object`);
+    }
+
+    return {
+      name: entry.name,
+      file: JSON.stringify(file),
+      names: Object.keys(namespace).toSorted(),
+    };
+  })
+);
+
+const stack = entries.find((entry) => entry.name === "stack");
+
+if (stack === undefined) {
+  throw new Error("The stack subpath is missing");
 }
 
-const indexPath = Path.resolve(root, rootExport.target);
-
-if (!FileSystem.existsSync(indexPath)) {
-  throw new Error(`Missing built entry ${rootExport.target}`);
-}
-
-const rootNamespace: unknown = await import(pathToFileURL(indexPath).href);
-
-if (typeof rootNamespace !== "object" || rootNamespace === null) {
-  throw new Error("The built package root is not a module object");
-}
-
-const names = Object.keys(rootNamespace).toSorted();
-
-const subpaths = packageEntries.filter((entry) => entry.key !== ".");
-
-if (names.length === 0) {
-  throw new Error("No public exports found in the built package root");
-}
+const bareSource = `import ${stack.file};`;
 
 const measure = async (name: string, source: string): Promise<Measurement> => {
   const result = await bundleVirtual(source, { root });
@@ -66,43 +64,51 @@ const measure = async (name: string, source: string): Promise<Measurement> => {
   };
 };
 
-const strictBare = await bundleVirtual(`import ${JSON.stringify(indexPath)};`, {
-  root,
-  strict: true,
-});
+const strictBare = await bundleVirtual(bareSource, { root, strict: true });
 
-const exportJobs = names.map(
-  async (name) =>
-    await measure(
-      name,
-      `import { ${name} } from ${JSON.stringify(indexPath)}; globalThis.bundleTarget = ${name};`
-    )
+const exportJobs = entries.flatMap((entry) =>
+  entry.names.map(async (name) => {
+    const key = name === "default" ? `${entry.name}:default` : name;
+    const binding = name === "default" ? "default as plugin" : name;
+    const value = name === "default" ? "plugin" : name;
+
+    return await measure(
+      key,
+      `import { ${binding} } from ${entry.file}; globalThis.bundleTarget = ${value};`
+    );
+  })
 );
 
-const subpathJobs = subpaths.map(async (entry) => {
-  const file = Path.resolve(root, entry.target);
+const subpathJobs = entries.map(async (entry) => {
+  const defaultExport = entry.names.includes("default")
+    ? ` export { default } from ${entry.file};`
+    : "";
 
-  const namespace: unknown = await import(pathToFileURL(file).href);
-
-  if (typeof namespace !== "object" || namespace === null) {
-    throw new Error(`Export ${entry.key} is not a module object`);
-  }
-
-  const defaultExport = "default" in namespace ? " export { default } from" : "";
-
-  const source = `export * from ${JSON.stringify(file)};${defaultExport ? `${defaultExport} ${JSON.stringify(file)};` : ""}`;
-
-  return await measure(entry.name, source);
+  return await measure(entry.name, `export * from ${entry.file};${defaultExport}`);
 });
 
-const otherJobs = [
-  measure("everything", `export * from ${JSON.stringify(indexPath)};`),
-  measure("bare import", `import ${JSON.stringify(indexPath)};`),
-];
+// The combined budget covers structures, comparators and synchronous algorithms.
+const auxiliary = new Set([
+  "inspect",
+  "lint-plugin",
+  "network",
+  "parallel",
+  "parallel-worker",
+  "record-codec",
+  "search",
+]);
 
-const measured = await Promise.all([...exportJobs, ...subpathJobs, ...otherJobs]);
+const everything = entries
+  .filter((entry) => !auxiliary.has(entry.name))
+  .map((entry) => `export * from ${entry.file};`)
+  .join("\n");
 
-const measurements: Measurement[] = [...measured];
+const measurements = await Promise.all([
+  ...exportJobs,
+  ...subpathJobs,
+  measure("everything", everything),
+  measure("bare import", bareSource),
+]);
 
 const failures: string[] = [];
 
@@ -149,8 +155,8 @@ for (const item of measurements) {
 }
 
 for (const pinned of pinnedModules) {
-  if (!names.includes(pinned)) {
-    failures.push(`pinned export ${pinned} is missing from the built package root`);
+  if (!entries.some((entry) => entry.names.includes(pinned))) {
+    failures.push(`pinned export ${pinned} is missing from the built package`);
   }
 }
 

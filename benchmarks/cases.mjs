@@ -8,10 +8,18 @@ import { LRUCache } from "lru-cache";
 import * as Mnemonist from "mnemonist";
 import BTreeModule from "sorted-btree";
 
-import * as Ours from "../dist/index.js";
+import { compareNumbers } from "../dist/comparator.js";
+import { Dictionary } from "../dist/dictionary.js";
+import { List } from "../dist/list.js";
+import { LruCache } from "../dist/lru-cache.js";
+import { MutableDeque } from "../dist/mutable-deque.js";
+import { MutableHeap } from "../dist/mutable-heap.js";
+import { MutableOrderedMap } from "../dist/mutable-ordered-map.js";
+import { Queue } from "../dist/queue.js";
+import { Stack } from "../dist/stack.js";
+import { TypedMap } from "../dist/typed-map.js";
 
 const BTree = BTreeModule.default ?? BTreeModule;
-const { compareNumbers } = Ours;
 
 /**
  * js-sdsl counts positions in its sorted map only when asked. The others that have positions always
@@ -91,7 +99,7 @@ export const createCases = (count) => {
   return {
     "Heap: add all, remove all": {
       typeglass: () => {
-        const heap = new Ours.MutableHeap(compareNumbers);
+        const heap = new MutableHeap(compareNumbers);
         return drain(
           (key) => heap.push(key),
           () => heap.pop(),
@@ -141,7 +149,7 @@ export const createCases = (count) => {
     },
     "Deque: add at the back, remove at the front": {
       typeglass: () => {
-        const deque = new Ours.MutableDeque();
+        const deque = new MutableDeque();
         return drain(
           (key) => deque.pushBack(key),
           () => deque.popFront(),
@@ -167,7 +175,7 @@ export const createCases = (count) => {
     },
     "Sorted map: insert random keys": {
       typeglass: () => {
-        const map = new Ours.MutableOrderedMap(compareNumbers);
+        const map = new MutableOrderedMap(compareNumbers);
         sum((key) => (map.set(key, key), 0));
         return map.size;
       },
@@ -189,7 +197,7 @@ export const createCases = (count) => {
     },
     "Sorted map: insert keys in order": {
       typeglass: () => {
-        const map = new Ours.MutableOrderedMap(compareNumbers);
+        const map = new MutableOrderedMap(compareNumbers);
         sumInOrder((key) => (map.set(key, key), 0));
         return map.size;
       },
@@ -211,7 +219,7 @@ export const createCases = (count) => {
     },
     "Sorted map: look up": {
       typeglass: () => {
-        const map = new Ours.MutableOrderedMap(compareNumbers, entries);
+        const map = new MutableOrderedMap(compareNumbers, entries);
         return () => sum((key) => map.get(key));
       },
       "data-structure-typed": () => {
@@ -229,7 +237,7 @@ export const createCases = (count) => {
     },
     "Sorted map: nearest key": {
       typeglass: () => {
-        const map = new Ours.MutableOrderedMap(compareNumbers, entries);
+        const map = new MutableOrderedMap(compareNumbers, entries);
         return () => sum((key) => map.lowerBound(key - 1)[0]);
       },
       "data-structure-typed": () => {
@@ -246,13 +254,13 @@ export const createCases = (count) => {
       },
     },
     "LRU cache: read, add when missing": {
-      typeglass: () => cache(new Ours.LruCache(capacity)),
+      typeglass: () => cache(new LruCache(capacity)),
       "lru-cache": () => cache(new LRUCache({ max: capacity })),
       mnemonist: () => cache(new Mnemonist.LRUCache(capacity)),
     },
     "Immutable stack: add all, remove all": {
       typeglass: () => {
-        let stack = Ours.Stack.empty();
+        let stack = Stack.empty();
         return drain(
           (key) => {
             stack = stack.push(key);
@@ -282,7 +290,7 @@ export const createCases = (count) => {
     },
     "Immutable queue: add all, remove all": {
       typeglass: () => {
-        let queue = Ours.Queue.empty();
+        let queue = Queue.empty();
         return drain(
           (key) => {
             queue = queue.enqueue(key);
@@ -312,7 +320,7 @@ export const createCases = (count) => {
     },
     "Immutable list: add all, remove all": {
       typeglass: () => {
-        let list = Ours.List.empty();
+        let list = List.empty();
         return drain(
           (key) => {
             list = list.push(key);
@@ -342,7 +350,7 @@ export const createCases = (count) => {
     },
     "Immutable list: change items": {
       typeglass: () => {
-        const start = Ours.List.from(keys);
+        const start = List.from(keys);
         return () => {
           let list = start;
           sum((key) => {
@@ -366,7 +374,7 @@ export const createCases = (count) => {
     },
     "Immutable dictionary: add all": {
       typeglass: () => {
-        let map = Ours.Dictionary.empty();
+        let map = Dictionary.empty();
         sum((key) => {
           map = map.set(key, key);
           return 0;
@@ -384,7 +392,7 @@ export const createCases = (count) => {
     },
     "Immutable dictionary: read": {
       typeglass: () => {
-        const map = Ours.Dictionary.from(entries);
+        const map = Dictionary.from(entries);
         return () => sum((key) => map.get(key));
       },
       immutable: () => {
@@ -394,7 +402,7 @@ export const createCases = (count) => {
     },
     "Immutable dictionary: delete and reinsert at fixed size": {
       typeglass: () => {
-        const start = Ours.Dictionary.from(dictionaryEntries);
+        const start = Dictionary.from(dictionaryEntries);
         return () => {
           let map = start;
           let index = 0;
@@ -422,7 +430,7 @@ export const createCases = (count) => {
     },
     "Immutable map of 1,000 fields: update": {
       typeglass: () => {
-        const start = Ours.TypedMap.of(record);
+        const start = TypedMap.of(record);
         return () => {
           let map = start;
           let index = 0;
@@ -450,7 +458,7 @@ export const createCases = (count) => {
     },
     "Immutable map of 1,000 fields: read": {
       typeglass: () => {
-        const map = Ours.TypedMap.of(record);
+        const map = TypedMap.of(record);
         return () => {
           let index = 0;
           return sum(() => map.get(fieldNames[index++ % 1000]));

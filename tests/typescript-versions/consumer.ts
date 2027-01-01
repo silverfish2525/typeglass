@@ -1,22 +1,19 @@
 // oxlint-disable-next-line import/no-unassigned-import -- Imported for its public entry type checks.
 import "./entries.js";
+import { compareBigInts, reverseOrder } from "typeglass/comparator";
 // oxlint-disable typescript/no-duplicate-enum-values, typescript/no-mixed-enums, typescript/prefer-enum-initializers, typescript/prefer-literal-enum-member, eslint/no-bitwise, oxc/no-const-enum, typescript/no-unnecessary-condition -- Version tests need implicit, mixed, repeated, computed and const enum shapes.
 // oxlint-disable vitest/require-hook, anti-slop/require-readable-spacing -- Top-level checks are type assertions, not test hooks.
 /** Exact types that a user gets from the published files. `test:versions` runs older compilers on it. */
-import {
-  Graph,
-  Heap,
-  Matrix,
-  OrderedSet,
-  Queue,
-  Stack,
-  Trie,
-  TypedMap,
-  compareBigInts,
-  reverseOrder,
-} from "typeglass";
+import { Graph } from "typeglass/graph";
 import { topologicalSort } from "typeglass/graph-algorithms";
+import { Heap } from "typeglass/heap";
 import lintPlugin from "typeglass/lint-plugin";
+import { Matrix } from "typeglass/matrix";
+import { OrderedSet } from "typeglass/ordered-set";
+import { Queue } from "typeglass/queue";
+import { Stack } from "typeglass/stack";
+import { Trie } from "typeglass/trie";
+import { TypedMap } from "typeglass/typed-map";
 
 type Equal<Left, Right> =
   // oxlint-disable-next-line typescript/no-unnecessary-type-parameters -- Only this comparison also rejects any.

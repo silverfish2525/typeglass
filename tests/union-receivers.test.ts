@@ -1,23 +1,19 @@
 import { describe, expect, expectTypeOf, it } from "vite-plus/test";
 
-import {
-  Bits,
-  DisjointSet,
-  Graph,
-  Heap,
-  List,
-  Matrix,
-  OrderedSet,
-  Queue,
-  Stack,
-  Trie,
-  TypedMap,
-  WordMatcher,
-  compareNumbers,
-  compareStrings,
-  shortestPath,
-  topologicalSort,
-} from "../src";
+import { shortestPath, topologicalSort } from "../src/algorithms/graph";
+import { compareNumbers, compareStrings } from "../src/comparator";
+import { Bits } from "../src/entries/bits";
+import { Matrix } from "../src/entries/matrix";
+import { TypedMap } from "../src/entries/typed-map";
+import { WordMatcher } from "../src/entries/word-matcher";
+import { DisjointSet } from "../src/mutable/disjoint-set";
+import { Graph } from "../src/persistent/graph";
+import { Heap } from "../src/persistent/heap";
+import { List } from "../src/persistent/list";
+import { OrderedSet } from "../src/persistent/ordered-set";
+import { Queue } from "../src/persistent/queue";
+import { Stack } from "../src/persistent/stack";
+import { Trie } from "../src/persistent/trie";
 
 /** One of two values, as after `isReady ? first : second`. */
 const either = <First, Second>(first: First, second: Second): First | Second =>

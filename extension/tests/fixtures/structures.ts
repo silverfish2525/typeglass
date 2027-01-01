@@ -1,21 +1,17 @@
-import {
-  Bits,
-  Graph,
-  Heap,
-  List,
-  Matrix,
-  MutableHeap,
-  MutableQueue,
-  MutableStack,
-  OrderedSet,
-  Queue,
-  Stack,
-  Trie,
-  TypedMap,
-  compareBigInts,
-  compareNumbers,
-  reverseOrder,
-} from "../../../src/index";
+import { compareBigInts, compareNumbers, reverseOrder } from "../../../src/comparator";
+import { Bits } from "../../../src/entries/bits";
+import { Matrix } from "../../../src/entries/matrix";
+import { TypedMap } from "../../../src/entries/typed-map";
+import { MutableHeap } from "../../../src/mutable/heap";
+import { MutableQueue } from "../../../src/mutable/queue";
+import { MutableStack } from "../../../src/mutable/stack";
+import { Graph } from "../../../src/persistent/graph";
+import { Heap } from "../../../src/persistent/heap";
+import { List } from "../../../src/persistent/list";
+import { OrderedSet } from "../../../src/persistent/ordered-set";
+import { Queue } from "../../../src/persistent/queue";
+import { Stack } from "../../../src/persistent/stack";
+import { Trie } from "../../../src/persistent/trie";
 import { Stack as OtherStack } from "./other/src/persistent/stack";
 
 export const stack = Stack.of(1, 2, "three");

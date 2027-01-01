@@ -1,6 +1,39 @@
-import * as structures from "./index";
-import { readTypedMap } from "./persistent/typed-map";
-import { readWords } from "./persistent/word-matcher";
+import { BitSet } from "./mutable/bit-set";
+import { BloomFilter } from "./mutable/bloom-filter";
+import { MutableDeque } from "./mutable/deque";
+import { DisjointSet } from "./mutable/disjoint-set";
+import { FenwickTree } from "./mutable/fenwick-tree";
+import { MutableHeap } from "./mutable/heap";
+import { IndexedHeap } from "./mutable/indexed-heap";
+import { MutableIntervalMap } from "./mutable/interval-map";
+import { LazySegmentTree } from "./mutable/lazy-segment-tree";
+import { LfuCache } from "./mutable/lfu-cache";
+import { LruCache } from "./mutable/lru-cache";
+import { MutableMultiMap } from "./mutable/multi-map";
+import { MutableMultiSet } from "./mutable/multi-set";
+import { MutableOrderedMap } from "./mutable/ordered-map";
+import { MutableOrderedSet } from "./mutable/ordered-set";
+import { MutableQueue } from "./mutable/queue";
+import { SegmentTree } from "./mutable/segment-tree";
+import { MutableSequence } from "./mutable/sequence";
+import { MutableStack } from "./mutable/stack";
+import { MutableTrie } from "./mutable/trie";
+import { Bits } from "./persistent/bits";
+import { Dictionary } from "./persistent/dictionary";
+import { Graph } from "./persistent/graph";
+import { Heap } from "./persistent/heap";
+import { KdTree } from "./persistent/kd-tree";
+import { List } from "./persistent/list";
+import { Matrix } from "./persistent/matrix";
+import { OrderedSet } from "./persistent/ordered-set";
+import { Queue } from "./persistent/queue";
+import { Rope } from "./persistent/rope";
+import { SparseTable } from "./persistent/sparse-table";
+import { Stack } from "./persistent/stack";
+import { SuffixArray } from "./persistent/suffix-array";
+import { Trie } from "./persistent/trie";
+import { TypedMap, readTypedMap } from "./persistent/typed-map";
+import { WordMatcher, readWords } from "./persistent/word-matcher";
 
 /** @internal */
 export interface InspectOptions {
@@ -269,53 +302,53 @@ const matrix = (
 };
 
 const table: readonly Row[] = [
-  row(structures.BitSet, "BitSet", (value, context) => setValue(value, context, value.count)),
-  row(structures.Bits, "Bits", bits),
-  row(structures.BloomFilter, "BloomFilter", (value) => [
+  row(BitSet, "BitSet", (value, context) => setValue(value, context, value.count)),
+  row(Bits, "Bits", bits),
+  row(BloomFilter, "BloomFilter", (value) => [
     undefined,
     { bits: value.bitCount, hashes: value.hashCount },
   ]),
-  row(structures.Dictionary, "Dictionary", mapValue),
-  row(structures.DisjointSet, "DisjointSet", (value) => [value.size, { groups: value.count }]),
-  row(structures.FenwickTree, "FenwickTree", (value) => [value.size, { total: value.sum() }]),
-  row(structures.Graph, "Graph", graph),
-  row(structures.Heap, "Heap", heap),
-  row(structures.IndexedHeap, "IndexedHeap", mapValue),
-  row(structures.KdTree, "KdTree", list),
+  row(Dictionary, "Dictionary", mapValue),
+  row(DisjointSet, "DisjointSet", (value) => [value.size, { groups: value.count }]),
+  row(FenwickTree, "FenwickTree", (value) => [value.size, { total: value.sum() }]),
+  row(Graph, "Graph", graph),
+  row(Heap, "Heap", heap),
+  row(IndexedHeap, "IndexedHeap", mapValue),
+  row(KdTree, "KdTree", list),
   row(
-    structures.LazySegmentTree,
+    LazySegmentTree,
     "LazySegmentTree",
     (value: { readonly size: number; readonly query: () => Value }) => [
       value.size,
       { root: value.query() },
     ]
   ),
-  row(structures.LfuCache, "LfuCache", mapValue),
-  row(structures.List, "List", list),
-  row(structures.LruCache, "LruCache", mapValue),
-  row(structures.Matrix, "Matrix", matrix),
-  row(structures.MutableDeque, "MutableDeque", list),
-  row(structures.MutableHeap, "MutableHeap", list),
-  row(structures.MutableIntervalMap, "MutableIntervalMap", mapValue),
-  row(structures.MutableMultiMap, "MutableMultiMap", list),
-  row(structures.MutableMultiSet, "MutableMultiSet", list),
-  row(structures.MutableOrderedMap, "MutableOrderedMap", mapValue),
-  row(structures.MutableOrderedSet, "MutableOrderedSet", setValue),
-  row(structures.MutableQueue, "MutableQueue", list),
-  row(structures.MutableSequence, "MutableSequence", list),
-  row(structures.MutableStack, "MutableStack", list),
-  row(structures.MutableTrie, "MutableTrie", setValue),
-  row(structures.OrderedSet, "OrderedSet", setValue),
-  row(structures.Queue, "Queue", list),
-  row(structures.Rope, "Rope", rope),
-  row(structures.SegmentTree, "SegmentTree", list),
-  row(structures.SparseTable, "SparseTable", sparse),
-  row(structures.Stack, "Stack", list),
-  row(structures.SuffixArray, "SuffixArray", (value) => [
+  row(LfuCache, "LfuCache", mapValue),
+  row(List, "List", list),
+  row(LruCache, "LruCache", mapValue),
+  row(Matrix, "Matrix", matrix),
+  row(MutableDeque, "MutableDeque", list),
+  row(MutableHeap, "MutableHeap", list),
+  row(MutableIntervalMap, "MutableIntervalMap", mapValue),
+  row(MutableMultiMap, "MutableMultiMap", list),
+  row(MutableMultiSet, "MutableMultiSet", list),
+  row(MutableOrderedMap, "MutableOrderedMap", mapValue),
+  row(MutableOrderedSet, "MutableOrderedSet", setValue),
+  row(MutableQueue, "MutableQueue", list),
+  row(MutableSequence, "MutableSequence", list),
+  row(MutableStack, "MutableStack", list),
+  row(MutableTrie, "MutableTrie", setValue),
+  row(OrderedSet, "OrderedSet", setValue),
+  row(Queue, "Queue", list),
+  row(Rope, "Rope", rope),
+  row(SegmentTree, "SegmentTree", list),
+  row(SparseTable, "SparseTable", sparse),
+  row(Stack, "Stack", list),
+  row(SuffixArray, "SuffixArray", (value) => [
     value.size,
     { longestRepeat: value.longestRepeat() },
   ]),
-  row(structures.Trie, "Trie", (value, context) => {
+  row(Trie, "Trie", (value, context) => {
     const words: readonly string[] = value.prefix("");
 
     return setValue(
@@ -323,16 +356,12 @@ const table: readonly Row[] = [
       context
     );
   }),
-  row<structures.TypedMap<object, PropertyKey>>(
-    structures.TypedMap,
-    "TypedMap",
-    (value, context) => {
-      const data = readTypedMap(value);
+  row<TypedMap<object, PropertyKey>>(TypedMap, "TypedMap", (value, context) => {
+    const data = readTypedMap(value);
 
-      return record("TypedMap", undefined, data.size, data.entries, context);
-    }
-  ),
-  row<structures.WordMatcher>(structures.WordMatcher, "WordMatcher", (value, context) => {
+    return record("TypedMap", undefined, data.size, data.entries, context);
+  }),
+  row<WordMatcher>(WordMatcher, "WordMatcher", (value, context) => {
     const words = readWords(value);
 
     return setValue(

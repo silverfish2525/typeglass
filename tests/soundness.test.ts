@@ -1,19 +1,15 @@
 // oxlint-disable typescript/no-unsafe-argument -- These tests pass untyped values on purpose and check that no exact answer is claimed.
 import { describe, expect, expectTypeOf, it } from "vite-plus/test";
 
-import {
-  Graph,
-  Heap,
-  Matrix,
-  OrderedSet,
-  Queue,
-  Stack,
-  Trie,
-  TypedMap,
-  compareNumbers,
-  compareStrings,
-  reverseOrder,
-} from "../src";
+import { compareNumbers, compareStrings, reverseOrder } from "../src/comparator";
+import { Matrix } from "../src/entries/matrix";
+import { TypedMap } from "../src/entries/typed-map";
+import { Graph } from "../src/persistent/graph";
+import { Heap } from "../src/persistent/heap";
+import { OrderedSet } from "../src/persistent/ordered-set";
+import { Queue } from "../src/persistent/queue";
+import { Stack } from "../src/persistent/stack";
+import { Trie } from "../src/persistent/trie";
 
 const accept = <T>(value: T): T => value;
 

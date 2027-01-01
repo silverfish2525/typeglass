@@ -2,9 +2,14 @@
 // oxlint-disable anti-slop/no-unknown-parameters, anti-slop/no-unknown-returns, anti-slop/no-unsafe-dictionary-type, only-throw-error, no-throw-literal, typescript/no-unsafe-assignment, typescript/no-unsafe-member-access, typescript/no-unsafe-call, typescript/no-unsafe-return, typescript/no-unsafe-argument, typescript/consistent-type-assertions, typescript/no-invalid-void-type, eslint/require-unicode-regexp, promise/prefer-await-to-then, promise/always-return -- Worker doubles and type assertions are checked by the tests themselves.
 import { afterEach, beforeEach, describe, expect, expectTypeOf, it } from "vite-plus/test";
 
-import { Graph, KdTree, Matrix, WordMatcher, allDistances as directDistances } from "../src";
 import { distancesFrom, shortestPath } from "../src/algorithms/graph";
+import { allDistances as directDistances } from "../src/entries/all-distances";
+import type { DistanceTable } from "../src/entries/all-distances";
+import { KdTree } from "../src/entries/kd-tree";
+import { Matrix } from "../src/entries/matrix";
+import { WordMatcher } from "../src/entries/word-matcher";
 import { at } from "../src/internal/array";
+import { Graph } from "../src/persistent/graph";
 import type { AnyGraph } from "../src/persistent/graph";
 import * as graphJob from "../src/threads/jobs/graph";
 import * as matrixJob from "../src/threads/jobs/matrix";
@@ -13,7 +18,6 @@ import * as wordsJob from "../src/threads/jobs/words";
 import { createPool } from "../src/threads/parallel";
 import type {
   AbortSignalLike,
-  DistanceTable,
   JobOptions,
   ParallelPool,
   WorkerLike,

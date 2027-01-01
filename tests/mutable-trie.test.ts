@@ -1,7 +1,7 @@
 import { describe, expect, expectTypeOf, it } from "vite-plus/test";
 
-import { MutableTrie } from "../src";
 import { read } from "../src/internal/array";
+import { MutableTrie } from "../src/mutable/trie";
 
 const createRandom = (seed: number): (() => number) => {
   let state = Math.abs(seed) % 2_147_483_647;

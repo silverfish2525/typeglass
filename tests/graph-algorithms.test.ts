@@ -1,15 +1,15 @@
 // oxlint-disable typescript/no-unsafe-enum-assignment -- Tests exercise enum and plain spellings.
 import { describe, expect, expectTypeOf, it } from "vite-plus/test";
 
-import { Graph } from "../src";
 import {
-  allDistances,
   distancesFrom,
   findCycle,
   shortestPath,
   stronglyConnectedComponents,
   topologicalSort,
 } from "../src/algorithms/graph";
+import { allDistances } from "../src/entries/all-distances";
+import { Graph } from "../src/persistent/graph";
 import type { AnyGraph } from "../src/persistent/graph";
 import type { Acyclic } from "../src/types/reachability";
 

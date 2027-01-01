@@ -1,23 +1,20 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import {
-  Dictionary,
-  Heap,
-  IndexedHeap,
-  KdTree,
-  LfuCache,
-  List,
-  LruCache,
-  MutableIntervalMap,
-  MutableMultiMap,
-  MutableOrderedMap,
-  OrderedSet,
-  Queue,
-  Stack,
-  WordMatcher,
-  compareNumbers,
-  compareStrings,
-} from "../src";
+import { compareNumbers, compareStrings } from "../src/comparator";
+import { KdTree } from "../src/entries/kd-tree";
+import { WordMatcher } from "../src/entries/word-matcher";
+import { IndexedHeap } from "../src/mutable/indexed-heap";
+import { MutableIntervalMap } from "../src/mutable/interval-map";
+import { LfuCache } from "../src/mutable/lfu-cache";
+import { LruCache } from "../src/mutable/lru-cache";
+import { MutableMultiMap } from "../src/mutable/multi-map";
+import { MutableOrderedMap } from "../src/mutable/ordered-map";
+import { Dictionary } from "../src/persistent/dictionary";
+import { Heap } from "../src/persistent/heap";
+import { List } from "../src/persistent/list";
+import { OrderedSet } from "../src/persistent/ordered-set";
+import { Queue } from "../src/persistent/queue";
+import { Stack } from "../src/persistent/stack";
 
 const reused = function* <Entry extends unknown[]>(
   entry: Entry,

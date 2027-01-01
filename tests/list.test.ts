@@ -6,8 +6,8 @@
 
 import { describe, expect, expectTypeOf, it } from "vite-plus/test";
 
-import { List } from "../src";
 import { buildRadix, iterateRadix } from "../src/internal/radix";
+import { List } from "../src/persistent/list";
 
 const range = (count: number): number[] => Array.from({ length: count }, (_, index) => index);
 

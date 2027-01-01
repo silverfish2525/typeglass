@@ -1,17 +1,15 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import {
-  Graph,
-  Heap,
-  Matrix,
-  OrderedSet,
-  Queue,
-  Stack,
-  Trie,
-  TypedMap,
-  compareNumbers,
-} from "../src";
+import { compareNumbers } from "../src/comparator";
+import { Matrix } from "../src/entries/matrix";
+import { TypedMap } from "../src/entries/typed-map";
 import { read } from "../src/internal/array";
+import { Graph } from "../src/persistent/graph";
+import { Heap } from "../src/persistent/heap";
+import { OrderedSet } from "../src/persistent/ordered-set";
+import { Queue } from "../src/persistent/queue";
+import { Stack } from "../src/persistent/stack";
+import { Trie } from "../src/persistent/trie";
 
 const dimension = (n: number) => Matrix.zeros(n, 2);
 

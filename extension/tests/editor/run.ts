@@ -1,6 +1,6 @@
 // oxlint-disable import/no-nodejs-modules, node/no-sync, node/no-top-level-await, node/no-process-env, vitest/require-hook -- The editor smoke test is a standalone Node script.
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import Path from "node:path";
 
@@ -66,13 +66,7 @@ const installSample = (): void => {
     scratchDirectory
   );
 
-  const source = readFileSync(sampleSourcePath, "utf-8");
-
-  if (!source.includes('from "../../src/index"')) {
-    throw new Error("The sample no longer imports the source package");
-  }
-
-  writeFileSync(samplePath, source.replace('from "../../src/index"', 'from "typeglass"'));
+  copyFileSync(sampleSourcePath, samplePath);
   writeFileSync(
     Path.join(workspaceDirectory, "package.json"),
     `${JSON.stringify({ name: "editor-sample", private: true, type: "module" })}\n`

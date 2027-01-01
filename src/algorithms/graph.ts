@@ -6,6 +6,8 @@ import type { IsClosedKeys, NameLookup } from "../types/fields";
 import type { Acyclic } from "../types/reachability";
 import type { ReachabilityOf, WeightOf } from "./all-distances";
 
+export type { ReachabilityOf, WeightOf } from "./all-distances";
+
 type Adjacency = Readonly<Record<string, readonly string[]>>;
 
 type TopologicalSortOf<S> =
@@ -584,13 +586,6 @@ const componentsOf = <V extends string>(data: Snapshot<V>): readonly (readonly [
  * Every vertex precedes its targets. Ties follow vertex insertion order and neighbor order.
  * Runs in O(V + E) time and O(V + E) space without recursion.
  */
-export {
-  allDistances,
-  type DistanceTable,
-  type ReachabilityOf,
-  type WeightOf,
-} from "./all-distances";
-
 export function topologicalSort<S extends AnyGraph>(graph: S): TopologicalSortOf<S>;
 export function topologicalSort(graph: AnyGraph): readonly string[] | undefined {
   return kahn(snapshot(graph));

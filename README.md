@@ -32,7 +32,12 @@ npm install typeglass
 Nothing here has to run. Hover over a name in your editor, and its type is the answer:
 
 ```ts
-import { Graph, Matrix, OrderedSet, Stack, Trie, TypedMap } from "typeglass";
+import { Graph } from "typeglass/graph";
+import { Matrix } from "typeglass/matrix";
+import { OrderedSet } from "typeglass/ordered-set";
+import { Stack } from "typeglass/stack";
+import { Trie } from "typeglass/trie";
+import { TypedMap } from "typeglass/typed-map";
 
 // Multiply matrices
 const left = Matrix.of([
@@ -130,7 +135,7 @@ Sizes measured with Rolldown on 2026-12-30, with Immutable.js 5.2.1, data-struct
 `typeglass/parallel` splits four heavy jobs across threads for you. You write no worker code, and the result types are as exact as those of the normal methods.
 
 ```ts
-import { Matrix } from "typeglass";
+import { Matrix } from "typeglass/matrix";
 import { createPool } from "typeglass/parallel";
 
 const pool = createPool();
@@ -179,7 +184,7 @@ const [first] = orders.unpack(received); // { kind: "buy" | "sell"; id: number; 
 
 ## 📦 Install
 
-Needs TypeScript 5.9 or later and ES modules. Bundlers drop what you do not import. Without a bundler, load one structure at a time: `import { LruCache } from "typeglass/lru-cache"`.
+Needs TypeScript 5.9 or later and ES modules. Bundlers drop what you do not import. Each structure has its own import path, for example `import { LruCache } from "typeglass/lru-cache"`.
 
 ## 🗂️ What is in it
 
@@ -239,7 +244,7 @@ They change in place, and are faster.
 **Catch a circular dependency while you type.** The compiler sorts the graph:
 
 ```ts
-import { Graph } from "typeglass";
+import { Graph } from "typeglass/graph";
 import { findCycle, topologicalSort } from "typeglass/graph-algorithms";
 
 const tasks = Graph.from({ test: ["build"], build: ["install"], install: [] });
@@ -250,7 +255,7 @@ const cycle = findCycle(tasks); // undefined, because there is none
 **Give permissions a type that knows each flag:**
 
 ```ts
-import { Bits } from "typeglass";
+import { Bits } from "typeglass/bits";
 
 const read = 0;
 const write = 1;
@@ -263,7 +268,8 @@ const stored = editor.value; // 3
 **Find the next meeting in a calendar:**
 
 ```ts
-import { MutableOrderedMap, compareNumbers } from "typeglass";
+import { compareNumbers } from "typeglass/comparator";
+import { MutableOrderedMap } from "typeglass/mutable-ordered-map";
 
 const meetings = new MutableOrderedMap<number, string>(compareNumbers);
 meetings.set(9, "Standup").set(13, "Review");

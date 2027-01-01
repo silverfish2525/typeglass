@@ -3,7 +3,43 @@ import { inspect } from "node:util";
 
 import { describe, expect, it } from "vite-plus/test";
 
-import * as exported from "../src";
+import { compareNumbers, compareStrings } from "../src/comparator";
+import { Bits } from "../src/entries/bits";
+import { KdTree } from "../src/entries/kd-tree";
+import { Matrix } from "../src/entries/matrix";
+import { TypedMap } from "../src/entries/typed-map";
+import { WordMatcher } from "../src/entries/word-matcher";
+import { BitSet } from "../src/mutable/bit-set";
+import { BloomFilter } from "../src/mutable/bloom-filter";
+import { MutableDeque } from "../src/mutable/deque";
+import { DisjointSet } from "../src/mutable/disjoint-set";
+import { FenwickTree } from "../src/mutable/fenwick-tree";
+import { MutableHeap } from "../src/mutable/heap";
+import { IndexedHeap } from "../src/mutable/indexed-heap";
+import { MutableIntervalMap } from "../src/mutable/interval-map";
+import { LazySegmentTree } from "../src/mutable/lazy-segment-tree";
+import { LfuCache } from "../src/mutable/lfu-cache";
+import { LruCache } from "../src/mutable/lru-cache";
+import { MutableMultiMap } from "../src/mutable/multi-map";
+import { MutableMultiSet } from "../src/mutable/multi-set";
+import { MutableOrderedMap } from "../src/mutable/ordered-map";
+import { MutableOrderedSet } from "../src/mutable/ordered-set";
+import { MutableQueue } from "../src/mutable/queue";
+import { SegmentTree } from "../src/mutable/segment-tree";
+import { MutableSequence } from "../src/mutable/sequence";
+import { MutableStack } from "../src/mutable/stack";
+import { MutableTrie } from "../src/mutable/trie";
+import { Dictionary } from "../src/persistent/dictionary";
+import { Graph } from "../src/persistent/graph";
+import { Heap } from "../src/persistent/heap";
+import { List } from "../src/persistent/list";
+import { OrderedSet } from "../src/persistent/ordered-set";
+import { Queue } from "../src/persistent/queue";
+import { Rope } from "../src/persistent/rope";
+import { SparseTable } from "../src/persistent/sparse-table";
+import { Stack } from "../src/persistent/stack";
+import { SuffixArray } from "../src/persistent/suffix-array";
+import { Trie } from "../src/persistent/trie";
 // oxlint-disable-next-line import/no-unassigned-import -- Loading the module installs the inspect methods.
 import "../src/inspect";
 
@@ -18,29 +54,29 @@ const addRules = {
 
 const createSamples = (): Map<string, object> =>
   new Map<string, object>([
-    ["BitSet", exported.BitSet.from(10, [1, 3])],
-    ["Bits", exported.Bits.of(0, 3)],
-    ["BloomFilter", new exported.BloomFilter({ capacity: 100, errorRate: 0.01 }).add("alpha")],
-    ["Dictionary", exported.Dictionary.from([["a", 1]])],
-    ["DisjointSet", exported.DisjointSet.from([1, 2, 3])],
-    ["FenwickTree", exported.FenwickTree.from([1, 2, 3])],
-    ["Graph", exported.Graph.from({ home: ["shop"], shop: ["pay"], pay: [] })],
-    ["Heap", exported.Heap.of(5, 1, 3)],
+    ["BitSet", BitSet.from(10, [1, 3])],
+    ["Bits", Bits.of(0, 3)],
+    ["BloomFilter", new BloomFilter({ capacity: 100, errorRate: 0.01 }).add("alpha")],
+    ["Dictionary", Dictionary.from([["a", 1]])],
+    ["DisjointSet", DisjointSet.from([1, 2, 3])],
+    ["FenwickTree", FenwickTree.from([1, 2, 3])],
+    ["Graph", Graph.from({ home: ["shop"], shop: ["pay"], pay: [] })],
+    ["Heap", Heap.of(5, 1, 3)],
     [
       "IndexedHeap",
-      exported.IndexedHeap.from(
+      IndexedHeap.from(
         [
           ["a", 2],
           ["b", 1],
         ],
-        exported.compareNumbers
+        compareNumbers
       ),
     ],
-    ["KdTree", exported.KdTree.from([[[0, 0], "origin"]])],
-    ["LazySegmentTree", exported.LazySegmentTree.from([1, 2, 3], addRules)],
+    ["KdTree", KdTree.from([[[0, 0], "origin"]])],
+    ["LazySegmentTree", LazySegmentTree.from([1, 2, 3], addRules)],
     [
       "LfuCache",
-      exported.LfuCache.from(
+      LfuCache.from(
         [
           ["a", 1],
           ["b", 2],
@@ -48,10 +84,10 @@ const createSamples = (): Map<string, object> =>
         2
       ),
     ],
-    ["List", exported.List.of("a", "b")],
+    ["List", List.of("a", "b")],
     [
       "LruCache",
-      exported.LruCache.from(
+      LruCache.from(
         [
           ["a", 1],
           ["b", 2],
@@ -61,59 +97,53 @@ const createSamples = (): Map<string, object> =>
     ],
     [
       "Matrix",
-      exported.Matrix.of([
+      Matrix.of([
         [4, 5],
         [10, 11],
       ]),
     ],
-    ["MutableDeque", exported.MutableDeque.from([1, 2, 3])],
-    ["MutableHeap", exported.MutableHeap.from([5, 1, 3], exported.compareNumbers)],
+    ["MutableDeque", MutableDeque.from([1, 2, 3])],
+    ["MutableHeap", MutableHeap.from([5, 1, 3], compareNumbers)],
     [
       "MutableIntervalMap",
-      exported.MutableIntervalMap.from(
+      MutableIntervalMap.from(
         [
           [0, 5, "a"],
           [5, 9, "b"],
         ],
-        exported.compareNumbers
+        compareNumbers
       ),
     ],
     [
       "MutableMultiMap",
-      exported.MutableMultiMap.from(
+      MutableMultiMap.from(
         [
           ["a", 1],
           ["a", 2],
         ],
-        exported.compareStrings
+        compareStrings
       ),
     ],
-    ["MutableMultiSet", exported.MutableMultiSet.from([2, 1, 1], exported.compareNumbers)],
-    [
-      "MutableOrderedMap",
-      exported.MutableOrderedMap.from([[9, "Standup"]], exported.compareNumbers),
-    ],
-    ["MutableOrderedSet", exported.MutableOrderedSet.from([3, 1, 2], exported.compareNumbers)],
-    ["MutableQueue", exported.MutableQueue.from([1, 2])],
-    ["MutableSequence", exported.MutableSequence.from([1, 2, 3])],
-    ["MutableStack", exported.MutableStack.from([1, 2])],
-    ["MutableTrie", exported.MutableTrie.from(["a", "ab"])],
-    ["OrderedSet", exported.OrderedSet.of(3, 1, 2)],
-    ["Queue", exported.Queue.of("first", 42)],
-    ["Rope", exported.Rope.from("some text...")],
-    [
-      "SegmentTree",
-      exported.SegmentTree.from([1, 2, 3], (left: number, right: number) => left + right, 0),
-    ],
+    ["MutableMultiSet", MutableMultiSet.from([2, 1, 1], compareNumbers)],
+    ["MutableOrderedMap", MutableOrderedMap.from([[9, "Standup"]], compareNumbers)],
+    ["MutableOrderedSet", MutableOrderedSet.from([3, 1, 2], compareNumbers)],
+    ["MutableQueue", MutableQueue.from([1, 2])],
+    ["MutableSequence", MutableSequence.from([1, 2, 3])],
+    ["MutableStack", MutableStack.from([1, 2])],
+    ["MutableTrie", MutableTrie.from(["a", "ab"])],
+    ["OrderedSet", OrderedSet.of(3, 1, 2)],
+    ["Queue", Queue.of("first", 42)],
+    ["Rope", Rope.from("some text...")],
+    ["SegmentTree", SegmentTree.from([1, 2, 3], (left: number, right: number) => left + right, 0)],
     [
       "SparseTable",
-      exported.SparseTable.from([3, 1, 2], (left: number, right: number) => Math.min(left, right)),
+      SparseTable.from([3, 1, 2], (left: number, right: number) => Math.min(left, right)),
     ],
-    ["Stack", exported.Stack.of(1, 2, 3)],
-    ["SuffixArray", exported.SuffixArray.from("banana")],
-    ["Trie", exported.Trie.of("banana", "apple")],
-    ["TypedMap", exported.TypedMap.of({ name: "Ada", age: 36 })],
-    ["WordMatcher", exported.WordMatcher.of("he", "she")],
+    ["Stack", Stack.of(1, 2, 3)],
+    ["SuffixArray", SuffixArray.from("banana")],
+    ["Trie", Trie.of("banana", "apple")],
+    ["TypedMap", TypedMap.of({ name: "Ada", age: 36 })],
+    ["WordMatcher", WordMatcher.of("he", "she")],
   ]);
 
 const expectedSamples = new Map<string, string>([
@@ -204,21 +234,12 @@ const contentOf = (name: string): string => {
   return content;
 };
 
-const classNames = Object.entries(exported)
-  .filter(
-    ([name, value]) =>
-      typeof value === "function" &&
-      value.name === name &&
-      Function.prototype.toString.call(value).startsWith("class ")
-  )
-  .map(([name]) => name);
-
 describe("inspection", () => {
   it("prints content for every exported class", () => {
     const samples = createSamples();
 
-    expect([...samples.keys()].toSorted()).toStrictEqual(classNames.toSorted());
-    expect([...contents.keys()].toSorted()).toStrictEqual(classNames.toSorted());
+    expect([...samples.keys()].toSorted()).toStrictEqual([...expectedSamples.keys()].toSorted());
+    expect([...contents.keys()].toSorted()).toStrictEqual([...samples.keys()].toSorted());
 
     for (const [name, sample] of samples) {
       expect(customInspect in sample).toBe(true);
@@ -232,44 +253,36 @@ describe("inspection", () => {
   });
 
   it("prints exact empty output", () => {
-    expect(inspect(exported.Stack.empty())).toBe("Stack(0) []");
-    expect(inspect(exported.Queue.empty())).toBe("Queue(0) []");
-    expect(inspect(exported.List.empty())).toBe("List(0) []");
-    expect(inspect(exported.Dictionary.empty())).toBe("Dictionary(0) {}");
-    expect(inspect(exported.TypedMap.of({}))).toBe("TypedMap {}");
-    expect(inspect(exported.OrderedSet.empty(exported.compareNumbers))).toBe("OrderedSet(0) {}");
-    expect(inspect(new exported.MutableOrderedMap(exported.compareNumbers))).toBe(
-      "MutableOrderedMap(0) {}"
-    );
-    expect(inspect(new exported.MutableOrderedSet(exported.compareNumbers))).toBe(
-      "MutableOrderedSet(0) {}"
-    );
-    expect(inspect(new exported.MutableIntervalMap(exported.compareNumbers))).toBe(
-      "MutableIntervalMap(0) {}"
-    );
-    expect(inspect(exported.Heap.empty(exported.compareNumbers))).toBe("Heap(0) []");
-    expect(inspect(new exported.MutableHeap(exported.compareNumbers))).toBe("MutableHeap(0) []");
-    expect(inspect(exported.Graph.from({}))).toBe("Graph(0) {}");
-    expect(inspect(exported.Matrix.zeros(0, 0))).toBe("Matrix(0 x 0) []");
-    expect(inspect(exported.Matrix.zeros(2, 0))).toBe("Matrix(2 x 0) []");
-    expect(inspect(exported.Bits.empty())).toBe("Bits()");
-    expect(inspect(exported.Rope.empty())).toBe("Rope(0) ''");
-    expect(inspect(exported.BitSet.empty(10))).toBe("BitSet(10) {}");
+    expect(inspect(Stack.empty())).toBe("Stack(0) []");
+    expect(inspect(Queue.empty())).toBe("Queue(0) []");
+    expect(inspect(List.empty())).toBe("List(0) []");
+    expect(inspect(Dictionary.empty())).toBe("Dictionary(0) {}");
+    expect(inspect(TypedMap.of({}))).toBe("TypedMap {}");
+    expect(inspect(OrderedSet.empty(compareNumbers))).toBe("OrderedSet(0) {}");
+    expect(inspect(new MutableOrderedMap(compareNumbers))).toBe("MutableOrderedMap(0) {}");
+    expect(inspect(new MutableOrderedSet(compareNumbers))).toBe("MutableOrderedSet(0) {}");
+    expect(inspect(new MutableIntervalMap(compareNumbers))).toBe("MutableIntervalMap(0) {}");
+    expect(inspect(Heap.empty(compareNumbers))).toBe("Heap(0) []");
+    expect(inspect(new MutableHeap(compareNumbers))).toBe("MutableHeap(0) []");
+    expect(inspect(Graph.from({}))).toBe("Graph(0) {}");
+    expect(inspect(Matrix.zeros(0, 0))).toBe("Matrix(0 x 0) []");
+    expect(inspect(Matrix.zeros(2, 0))).toBe("Matrix(2 x 0) []");
+    expect(inspect(Bits.empty())).toBe("Bits()");
+    expect(inspect(Rope.empty())).toBe("Rope(0) ''");
+    expect(inspect(BitSet.empty(10))).toBe("BitSet(10) {}");
   });
 
   it("uses the passed inspect for nested values", () => {
-    expect(inspect(exported.Stack.of(exported.Stack.of(1), [2, 3]))).toBe(
-      "Stack(2) [ Stack(1) [ 1 ], [ 2, 3 ] ]"
-    );
-    expect(inspect(exported.Dictionary.from([["items", exported.List.of("a", "b")]]))).toBe(
+    expect(inspect(Stack.of(Stack.of(1), [2, 3]))).toBe("Stack(2) [ Stack(1) [ 1 ], [ 2, 3 ] ]");
+    expect(inspect(Dictionary.from([["items", List.of("a", "b")]]))).toBe(
       "Dictionary(1) { 'items' => List(2) [ 'a', 'b' ] }"
     );
-    expect(inspect(exported.List.of("a b", "it's", "line\n"))).toBe(
+    expect(inspect(List.of("a b", "it's", "line\n"))).toBe(
       "List(3) [ 'a b', \"it's\", 'line\\n' ]"
     );
     expect(
       inspect(
-        exported.Matrix.of([
+        Matrix.of([
           [4, 5],
           [10, 11],
         ]),
@@ -279,7 +292,7 @@ describe("inspection", () => {
   });
 
   it("respects depth", () => {
-    const stack = exported.Stack.of(exported.Stack.of(1));
+    const stack = Stack.of(Stack.of(1));
 
     expect(inspect(stack, { depth: 0 })).toBe("Stack(1) [ [Stack] ]");
     expect(inspect(stack, { depth: 1 })).toBe("Stack(1) [ Stack(1) [ 1 ] ]");
@@ -287,11 +300,11 @@ describe("inspection", () => {
     expect(inspect({ nested: stack }, { depth: 2 })).toBe(
       "{ nested: Stack(1) [ Stack(1) [ 1 ] ] }"
     );
-    expect(inspect(exported.Matrix.of([[1]]), { depth: -1 })).toBe("[Matrix]");
+    expect(inspect(Matrix.of([[1]]), { depth: -1 })).toBe("[Matrix]");
   });
 
   it("respects maxArrayLength", () => {
-    const list = exported.List.of(1, 2, 3, 4, 5);
+    const list = List.of(1, 2, 3, 4, 5);
 
     expect(inspect(list, { maxArrayLength: 2 })).toBe("List(5) [ 1, 2, ... 3 more items ]");
     expect(inspect(list, { maxArrayLength: 0 })).toBe("List(5) [ ... 5 more items ]");
@@ -307,7 +320,7 @@ describe("inspection", () => {
 
     expect(
       inspect(
-        exported.Matrix.of([
+        Matrix.of([
           [1, 2, 3],
           [4, 5, 6],
           [7, 8, 9],
@@ -324,18 +337,16 @@ describe("inspection", () => {
       expect(inspect(sample, { depth: null })).toBe(inspect(sample));
     }
 
-    expect(inspect(exported.OrderedSet.of(1, 2, 3, 4), { maxArrayLength: 2 })).toBe(
+    expect(inspect(OrderedSet.of(1, 2, 3, 4), { maxArrayLength: 2 })).toBe(
       "OrderedSet(4) { 1, 2, ... 2 more items }"
     );
-    expect(inspect(exported.Bits.of(0, 1, 2), { maxArrayLength: 1 })).toBe(
-      "Bits(0, ... 2 more items)"
-    );
-    expect(inspect(exported.Graph.from({ a: [], b: [], c: [] }), { maxArrayLength: 2 })).toBe(
+    expect(inspect(Bits.of(0, 1, 2), { maxArrayLength: 1 })).toBe("Bits(0, ... 2 more items)");
+    expect(inspect(Graph.from({ a: [], b: [], c: [] }), { maxArrayLength: 2 })).toBe(
       "Graph(3) { a: [], b: [], ... 1 more items }"
     );
     expect(
       inspect(
-        exported.Dictionary.from([
+        Dictionary.from([
           ["a", 1],
           ["b", 2],
           ["c", 3],
@@ -343,43 +354,43 @@ describe("inspection", () => {
         { maxArrayLength: 2 }
       )
     ).toBe("Dictionary(3) { 'a' => 1, 'b' => 2, ... 1 more items }");
-    expect(inspect(exported.TypedMap.of({ a: 1, b: 2, c: 3 }), { maxArrayLength: 2 })).toBe(
+    expect(inspect(TypedMap.of({ a: 1, b: 2, c: 3 }), { maxArrayLength: 2 })).toBe(
       "TypedMap { a: 1, b: 2, ... 1 more items }"
     );
     expect(
       inspect(
-        exported.MutableIntervalMap.from(
+        MutableIntervalMap.from(
           [
             [0, 1, "a"],
             [1, 2, "b"],
             [2, 3, "c"],
           ],
-          exported.compareNumbers
+          compareNumbers
         ),
         { maxArrayLength: 2 }
       )
     ).toBe("MutableIntervalMap(3) { [ 0, 1 ] => 'a', [ 1, 2 ] => 'b', ... 1 more items }");
-    expect(inspect(exported.Heap.of(5, 4, 3, 2, 1), { maxArrayLength: 2 })).toBe(
+    expect(inspect(Heap.of(5, 4, 3, 2, 1), { maxArrayLength: 2 })).toBe(
       "Heap(5) [ 1, 2, ... 3 more items ]"
     );
     expect(
-      inspect(exported.MutableHeap.from([5, 4, 3, 2, 1], exported.compareNumbers), {
+      inspect(MutableHeap.from([5, 4, 3, 2, 1], compareNumbers), {
         maxArrayLength: 2,
       })
     ).toBe("MutableHeap(5) [ 1, 2, ... 3 more items ]");
     expect(
       inspect(
-        exported.Matrix.of([
+        Matrix.of([
           [1, 2],
           [3, 4],
         ]),
         { maxArrayLength: 1 }
       )
     ).toBe("Matrix(2 x 2) [\n  1, ...\n  ... 1 more row\n  ... 1 more column\n]");
-    expect(inspect(exported.Graph.from({ "a b": [] }))).toBe("Graph(1) { 'a b': [] }");
+    expect(inspect(Graph.from({ "a b": [] }))).toBe("Graph(1) { 'a b': [] }");
     expect(
       inspect(
-        exported.Graph.from(
+        Graph.from(
           Object.fromEntries([
             ["__proto__", []],
             ["a b", []],
@@ -387,16 +398,16 @@ describe("inspection", () => {
         )
       )
     ).toBe("Graph(2) { ['__proto__']: [], 'a b': [] }");
-    expect(inspect(exported.Rope.from("abcdefghij"), { maxStringLength: 5 })).toBe(
+    expect(inspect(Rope.from("abcdefghij"), { maxStringLength: 5 })).toBe(
       "Rope(10) 'abcde'... 5 more characters"
     );
-    expect(inspect(exported.Rope.from("abcdefghij"), { maxStringLength: 0 })).toBe(
+    expect(inspect(Rope.from("abcdefghij"), { maxStringLength: 0 })).toBe(
       "Rope(10) ''... 10 more characters"
     );
-    expect(inspect(exported.Rope.from("abcdefghij"), { maxStringLength: null })).toBe(
+    expect(inspect(Rope.from("abcdefghij"), { maxStringLength: null })).toBe(
       "Rope(10) 'abcdefghij'"
     );
-    expect(inspect(exported.Rope.from("abcdefghij"), { maxStringLength: Infinity })).toBe(
+    expect(inspect(Rope.from("abcdefghij"), { maxStringLength: Infinity })).toBe(
       "Rope(10) 'abcdefghij'"
     );
 
@@ -404,7 +415,7 @@ describe("inspection", () => {
       Array.from({ length: 150 }, (_value, index) => [`f${index}`, index])
     );
 
-    const large = exported.TypedMap.of(fields);
+    const large = TypedMap.of(fields);
     const table = large.set("extra", 150).delete("f0");
     const tableOutput = inspect(table, { maxArrayLength: null });
 
@@ -417,10 +428,10 @@ describe("inspection", () => {
     );
     expect(tableOutput).toContain("extra: 150");
     expect(tableOutput).not.toContain("f0:");
-    expect(inspect(exported.TypedMap.of({ a: 1, b: 2 }).delete("a"))).toBe("TypedMap { b: 2 }");
+    expect(inspect(TypedMap.of({ a: 1, b: 2 }).delete("a"))).toBe("TypedMap { b: 2 }");
     expect(
       inspect(
-        exported.TypedMap.of(
+        TypedMap.of(
           Object.fromEntries([
             ["__proto__", 1],
             ["a", 2],
@@ -430,7 +441,7 @@ describe("inspection", () => {
     ).toBe("TypedMap { ['__proto__']: 1, a: 2 }");
     expect(
       inspect(
-        exported.TypedMap.of(
+        TypedMap.of(
           Object.fromEntries([
             ["__proto__", 1],
             ["a", 2],
@@ -442,36 +453,34 @@ describe("inspection", () => {
   });
 
   it("prints bigint ordered sets", () => {
-    expect(inspect(exported.OrderedSet.of(3n, 1n, 2n))).toBe("OrderedSet(3) { 1n, 2n, 3n }");
-    expect(inspect(exported.Heap.of(3n, 1n, 2n))).toBe("Heap(3) [ 1n, 2n, 3n ]");
+    expect(inspect(OrderedSet.of(3n, 1n, 2n))).toBe("OrderedSet(3) { 1n, 2n, 3n }");
+    expect(inspect(Heap.of(3n, 1n, 2n))).toBe("Heap(3) [ 1n, 2n, 3n ]");
   });
 
   it("covers empty table and heap branches", () => {
-    expect(inspect(new exported.MutableHeap(exported.compareNumbers))).toBe("MutableHeap(0) []");
-    expect(inspect(exported.Heap.of(1))).toBe("Heap(1) [ 1 ]");
-    expect(inspect(exported.Heap.of(1, 2, 3, 4, 5))).toBe("Heap(5) [ 1, 2, 3, 4, 5 ]");
-    expect(inspect(exported.MutableHeap.from([2, 1], exported.compareNumbers))).toBe(
-      "MutableHeap(2) [ 1, 2 ]"
-    );
-    expect(inspect(new exported.LruCache<string, number>(2))).toBe("LruCache(0) {}");
+    expect(inspect(new MutableHeap(compareNumbers))).toBe("MutableHeap(0) []");
+    expect(inspect(Heap.of(1))).toBe("Heap(1) [ 1 ]");
+    expect(inspect(Heap.of(1, 2, 3, 4, 5))).toBe("Heap(5) [ 1, 2, 3, 4, 5 ]");
+    expect(inspect(MutableHeap.from([2, 1], compareNumbers))).toBe("MutableHeap(2) [ 1, 2 ]");
+    expect(inspect(new LruCache<string, number>(2))).toBe("LruCache(0) {}");
   });
 
   it("stops cyclic content", () => {
-    const stack = new exported.MutableStack<object>();
+    const stack = new MutableStack<object>();
 
     stack.push(stack);
 
     expect(inspect(stack)).toBe("MutableStack(1) [ [Circular] ]");
     expect(inspect(stack, { depth: null })).toBe("MutableStack(1) [ [Circular] ]");
 
-    const set = new exported.MutableOrderedSet<object>(() => 0);
+    const set = new MutableOrderedSet<object>(() => 0);
 
     set.add(set);
 
     expect(inspect(set)).toBe("MutableOrderedSet(1) { [Circular] }");
 
-    const map = new exported.MutableOrderedMap<number, unknown>(exported.compareNumbers);
-    const inner = new exported.MutableStack<object>();
+    const map = new MutableOrderedMap<number, unknown>(compareNumbers);
+    const inner = new MutableStack<object>();
 
     inner.push(map);
     map.set(1, inner);
@@ -482,7 +491,7 @@ describe("inspection", () => {
   });
 
   it("prints caches in public iteration order without counting a use", () => {
-    const lru = exported.LruCache.from(
+    const lru = LruCache.from(
       [
         ["a", 1],
         ["b", 2],
@@ -499,7 +508,7 @@ describe("inspection", () => {
     ]);
     expect(lru.set("c", 3)).toStrictEqual(["b", 2]);
 
-    const lfu = exported.LfuCache.from(
+    const lfu = LfuCache.from(
       [
         ["a", 1],
         ["b", 2],
@@ -515,7 +524,7 @@ describe("inspection", () => {
   });
 
   it("leaves existing iterators working", () => {
-    const stack = exported.Stack.of(1, 2, 3);
+    const stack = Stack.of(1, 2, 3);
     const stackIterator = stack[Symbol.iterator]();
 
     expect(stackIterator.next()).toStrictEqual({ done: false, value: 1 });
@@ -524,13 +533,13 @@ describe("inspection", () => {
 
     expect([...stackIterator]).toStrictEqual([2, 3]);
 
-    const map = exported.MutableOrderedMap.from(
+    const map = MutableOrderedMap.from(
       [
         [2, "b"],
         [1, "a"],
         [3, "c"],
       ],
-      exported.compareNumbers
+      compareNumbers
     );
 
     const mapIterator = map[Symbol.iterator]();
@@ -544,7 +553,7 @@ describe("inspection", () => {
       [3, "c"],
     ]);
 
-    const sequence = exported.MutableSequence.from([1, 2, 3]);
+    const sequence = MutableSequence.from([1, 2, 3]);
 
     sequence.reverse();
     const sequenceIterator = sequence[Symbol.iterator]();
@@ -556,8 +565,8 @@ describe("inspection", () => {
 
   it("prints large lazy structures quickly and only reads the limit", () => {
     const items = Array.from({ length: 200_000 }, (_value, index) => index);
-    const list = exported.List.from(items);
-    const stack = exported.Stack.from(items);
+    const list = List.from(items);
+    const stack = Stack.from(items);
     const start = performance.now();
 
     inspect(list);

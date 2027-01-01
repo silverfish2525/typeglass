@@ -1,20 +1,17 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import {
-  Graph,
-  Matrix,
-  MutableDeque,
-  MutableHeap,
-  MutableOrderedMap,
-  MutableOrderedSet,
-  OrderedSet,
-  Queue,
-  Stack,
-  Trie,
-  compareNumbers,
-  compareStrings,
-} from "../src";
+import { compareNumbers, compareStrings } from "../src/comparator";
+import { Matrix } from "../src/entries/matrix";
 import { read } from "../src/internal/array";
+import { MutableDeque } from "../src/mutable/deque";
+import { MutableHeap } from "../src/mutable/heap";
+import { MutableOrderedMap } from "../src/mutable/ordered-map";
+import { MutableOrderedSet } from "../src/mutable/ordered-set";
+import { Graph } from "../src/persistent/graph";
+import { OrderedSet } from "../src/persistent/ordered-set";
+import { Queue } from "../src/persistent/queue";
+import { Stack } from "../src/persistent/stack";
+import { Trie } from "../src/persistent/trie";
 
 const createRandom = (seed: number): (() => number) => {
   let state = Math.abs(seed) % 2_147_483_647;

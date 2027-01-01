@@ -1,10 +1,11 @@
 // oxlint-disable typescript/no-unsafe-enum-assignment -- Tests exercise enum and plain spellings.
 import { describe, expect, expectTypeOf, it } from "vite-plus/test";
 
-import { Graph, findCycle, topologicalSort } from "../src";
+import { findCycle, topologicalSort } from "../src/algorithms/graph";
 import { read } from "../src/internal/array";
 import { ReachIndex } from "../src/internal/reach-index";
 import type { IndexNode } from "../src/internal/reach-index";
+import { Graph } from "../src/persistent/graph";
 
 declare enum EnumGraphRoute {
   Home = "home",

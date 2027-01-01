@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from "vite-plus/test";
 
-import { Rope } from "../src";
+import { Rope } from "../src/persistent/rope";
 
 const lineOf = (text: string, position: number): number => {
   let line = 0;

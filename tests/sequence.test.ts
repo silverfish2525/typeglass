@@ -4,7 +4,7 @@
 
 import { describe, expect, expectTypeOf, it } from "vite-plus/test";
 
-import { MutableSequence } from "../src";
+import { MutableSequence } from "../src/mutable/sequence";
 
 const throwsRange = (action: () => object | number): boolean => {
   try {
