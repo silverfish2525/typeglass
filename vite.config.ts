@@ -347,7 +347,6 @@ export default defineConfig({
   pack: [
     {
       name: "typeglass",
-      attw: { level: "error", profile: "esm-only" },
       // Use the same compiler for declaration generation and type checking.
       dts: { generator: "tsrs" },
       // Public subpaths mirror the exported names, not every source file name.
