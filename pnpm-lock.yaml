@@ -61,9 +61,6 @@ importers:
       string-width:
         specifier: 9.0.0
         version: 9.0.0
-      tsrs:
-        specifier: 7.1.0
-        version: 7.1.0
 
 packages:
 

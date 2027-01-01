@@ -50,8 +50,10 @@ const generatedEntries = (): string => {
 
   return [
     '// Generated from package.json "exports" by tests/package.test.ts.',
-    "// oxlint-disable import/no-unassigned-import -- Every public entry is imported for type checking.",
-    ...keys.map((key) => `import "${key === "." ? "typeglass" : `typeglass/${key.slice(2)}`}";`),
+    "// oxlint-disable oxc/no-barrel-file, anti-slop/require-readable-spacing -- A list of every public entry. A bare import would not report an entry without types.",
+    ...keys
+      .map((key) => JSON.stringify(key === "." ? "typeglass" : `typeglass/${key.slice(2)}`))
+      .map((specifier) => `export type * as ${specifier} from ${specifier};`),
     "",
   ].join("\n");
 };

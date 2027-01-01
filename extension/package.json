@@ -37,8 +37,7 @@
     "@types/vscode": "1.125.0",
     "@vscode/test-electron": "4.0.0",
     "@vscode/vsce": "4.1.1",
-    "string-width": "9.0.0",
-    "tsrs": "7.1.0"
+    "string-width": "9.0.0"
   },
   "contributes": {},
   "activationEvents": [

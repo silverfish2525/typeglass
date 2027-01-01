@@ -29,7 +29,8 @@ autoDedupe: true
 lockfile:
   includeResolutionSettings: true
 
-# Hide packages that package.json does not list, except the compiler that Vite+ supplies.
+# Hide packages that package.json does not list, except the compiler that Vite+ supplies. The
+# extension and the tools use that copy.
 hoist: false
 publicHoistPattern:
   - tsrs
