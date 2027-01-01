@@ -10,11 +10,11 @@ export const createConnection = <Input, Value>(
   let current: Promise<Value> | null = null;
 
   return {
-    get: (input) => {
+    get: (input): Promise<Value> => {
       if (current === null) {
         const client = connect(input);
         current = client;
-        void (async () => {
+        void (async (): Promise<void> => {
           const [result] = await Promise.allSettled([client]);
 
           if (result.status === "rejected") {
@@ -25,7 +25,7 @@ export const createConnection = <Input, Value>(
 
       return current;
     },
-    close: () => {
+    close: (): void => {
       if (current !== null) {
         const client = current;
         current = null;

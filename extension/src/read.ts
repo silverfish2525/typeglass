@@ -1,6 +1,4 @@
-// oxlint-disable-next-line import/no-nodejs-modules -- The extension runs in Node.js.
 import { readFile } from "node:fs/promises";
-// oxlint-disable-next-line import/no-nodejs-modules -- The extension runs in Node.js.
 import Path from "node:path";
 
 import { isClassDeclaration } from "tsrs/ast/is";

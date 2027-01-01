@@ -1,4 +1,3 @@
-// oxlint-disable import/no-nodejs-modules, node/no-sync, node/no-top-level-await, node/no-process-env, vitest/require-hook -- The editor smoke test is a standalone Node script.
 import { spawnSync } from "node:child_process";
 import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";

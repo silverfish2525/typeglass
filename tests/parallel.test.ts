@@ -1,5 +1,5 @@
-// oxlint-disable oxc/no-async-await, typescript/no-explicit-any, promise/avoid-new, vitest/no-conditional-in-test, vitest/no-hooks, vitest/require-top-level-describe, vitest/consistent-test-it, no-await-in-loop, unicorn/consistent-function-scoping -- The randomized model and shared hooks cover all job kinds.
-// oxlint-disable anti-slop/no-unknown-parameters, anti-slop/no-unknown-returns, anti-slop/no-unsafe-dictionary-type, only-throw-error, no-throw-literal, typescript/no-unsafe-assignment, typescript/no-unsafe-member-access, typescript/no-unsafe-call, typescript/no-unsafe-return, typescript/no-unsafe-argument, typescript/consistent-type-assertions, typescript/no-invalid-void-type, eslint/require-unicode-regexp, promise/prefer-await-to-then, promise/always-return -- Worker doubles and type assertions are checked by the tests themselves.
+// oxlint-disable typescript/no-explicit-any, vitest/require-top-level-describe, vitest/consistent-test-it, no-await-in-loop, unicorn/consistent-function-scoping -- The randomized model and shared hooks cover all job kinds.
+// oxlint-disable anti-slop/no-unknown-parameters, anti-slop/no-unknown-returns, anti-slop/no-unsafe-dictionary-type, only-throw-error, no-throw-literal, typescript/no-unsafe-assignment, typescript/no-unsafe-return, typescript/consistent-type-assertions, typescript/no-invalid-void-type, eslint/require-unicode-regexp, promise/prefer-await-to-then, promise/always-return -- Worker doubles and type assertions are checked by the tests themselves.
 import { afterEach, beforeEach, describe, expect, expectTypeOf, it } from "vite-plus/test";
 
 import { distancesFrom, shortestPath } from "../src/algorithms/graph";
@@ -430,9 +430,9 @@ const collectUnhandled = async (action: () => Promise<void>): Promise<readonly u
 
   try {
     await action();
-    await new Promise((resolve) => {
-      setTimeout(resolve, 0);
-    });
+    const idle = Promise.withResolvers<void>();
+    setTimeout(idle.resolve, 0);
+    await idle.promise;
   } finally {
     if (node) {
       process.off("unhandledRejection", record);
@@ -447,17 +447,14 @@ const collectUnhandled = async (action: () => Promise<void>): Promise<readonly u
 const settleAll = async <Value>(
   promises: readonly Promise<Value>[]
 ): Promise<readonly PromiseSettledResult<Value>[]> => {
-  let timer: ReturnType<typeof setTimeout> | undefined = undefined;
+  const timeout = Promise.withResolvers<never>();
+
+  const timer = setTimeout(() => {
+    timeout.reject(new Error("Timed out waiting for pooled jobs"));
+  }, 200);
 
   try {
-    return await Promise.race([
-      Promise.allSettled(promises),
-      new Promise<never>((_resolve, reject) => {
-        timer = setTimeout(() => {
-          reject(new Error("Timed out waiting for pooled jobs"));
-        }, 200);
-      }),
-    ]);
+    return await Promise.race([Promise.allSettled(promises), timeout.promise]);
   } finally {
     clearTimeout(timer);
   }

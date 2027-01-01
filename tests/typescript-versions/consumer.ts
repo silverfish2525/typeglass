@@ -1,8 +1,8 @@
 // oxlint-disable-next-line import/no-unassigned-import -- Imported for its public entry type checks.
 import "./entries.js";
 import { compareBigInts, reverseOrder } from "typeglass/comparator";
-// oxlint-disable typescript/no-duplicate-enum-values, typescript/no-mixed-enums, typescript/prefer-enum-initializers, typescript/prefer-literal-enum-member, eslint/no-bitwise, oxc/no-const-enum, typescript/no-unnecessary-condition -- Version tests need implicit, mixed, repeated, computed and const enum shapes.
-// oxlint-disable vitest/require-hook, anti-slop/require-readable-spacing -- Top-level checks are type assertions, not test hooks.
+// oxlint-disable typescript/no-duplicate-enum-values, typescript/no-mixed-enums, typescript/prefer-enum-initializers, typescript/prefer-literal-enum-member, oxc/no-const-enum, typescript/no-unnecessary-condition -- Version tests need implicit, mixed, repeated, computed and const enum shapes.
+// oxlint-disable anti-slop/require-readable-spacing -- Top-level checks are type assertions, not test hooks.
 /** Exact types that a user gets from the published files. `test:versions` runs older compilers on it. */
 import { Graph } from "typeglass/graph";
 import { topologicalSort } from "typeglass/graph-algorithms";

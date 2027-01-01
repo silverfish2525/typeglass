@@ -203,7 +203,7 @@ const checkStack =
     }
 
     const shown = items.slice(-itemLimit);
-    const expected = shown.toReversed().map(valueDisplay);
+    const expected = shown.toReversed().map((value) => valueDisplay(value));
     const labels: string[] = [];
 
     for (const line of lines.slice(1)) {
@@ -266,7 +266,7 @@ const checkQueue =
     const body = outLine.slice(start, end).trim();
     const labels = body.length === 0 ? [] : body.split("  │  ");
     const shown = items.slice(0, itemLimit);
-    const expected = shown.map(valueDisplay);
+    const expected = shown.map((value) => valueDisplay(value));
     const labelProblem = sameStrings("queue labels", labels, expected);
 
     if (labelProblem !== null) {
@@ -296,7 +296,7 @@ const checkList =
     }
 
     const shown = items.slice(0, itemLimit);
-    const expected = shown.map(valueDisplay);
+    const expected = shown.map((value) => valueDisplay(value));
     const middle = lines.find((line) => line.trimStart().startsWith("│"));
 
     if (expected.length === 0) {
@@ -901,7 +901,7 @@ const createSequenceCases = (
   Array.from({ length: count }, () => {
     const length = random.int(0, 12);
     const items = Array.from({ length }, () => createLiteral(random));
-    const expression = `${name}.of(${items.map(literalText).join(", ")})`;
+    const expression = `${name}.of(${items.map((item) => literalText(item)).join(", ")})`;
 
     return { expression, check: sequenceCheck(name, items) };
   });

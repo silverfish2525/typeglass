@@ -1,4 +1,3 @@
-// oxlint-disable import/no-nodejs-modules, node/no-sync, oxc/no-async-await, no-bitwise -- Built package and bundle checks use Node and compiler APIs.
 import { spawnSync } from "node:child_process";
 import * as FileSystem from "node:fs";
 import * as OperatingSystem from "node:os";
@@ -261,7 +260,7 @@ describe("built package", () => {
   it("installs inspection for every published structure", async () => {
     await import("../dist/inspect.js");
 
-    const modules = await Promise.all(exportEntries().map(publishedClasses));
+    const modules = await Promise.all(exportEntries().map((entry) => publishedClasses(entry)));
     const classes = modules.flat();
     const unregistered = classes.filter((item) => !item.registered).map((item) => item.name);
 

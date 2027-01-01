@@ -1,4 +1,4 @@
-// oxlint-disable typescript/no-unsafe-enum-assignment -- Tests exercise enum and plain spellings.
+// oxlint-disable typescript/no-unsafe-enum-assignment, unicorn/no-array-callback-reference -- Tests exercise enum and plain spellings, and DisjointSet.find takes an item, not a callback.
 import { describe, expect, expectTypeOf, it } from "vite-plus/test";
 
 import { DisjointSet } from "../src/mutable/disjoint-set";
@@ -15,7 +15,6 @@ declare enum EnumDisjointB {
   Boss = "boss",
 }
 
-// oxlint-disable-next-line vitest/require-hook -- Tests install the runtime values of ambient enums.
 Object.assign(globalThis, {
   EnumDisjointA: { Admin: "admin", User: "user" },
   EnumDisjointB: { Admin: "admin", Boss: "boss" },

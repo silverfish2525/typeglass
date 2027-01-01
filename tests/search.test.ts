@@ -235,7 +235,7 @@ const badNeighbor = () =>
     neighbors: () => [["x", 1]],
   });
 
-describe("findPath", () => {
+describe(findPath, () => {
   it("finds paths in finite, zero-cost, infinite and reopened searches", () => {
     const immediate = findPath({
       start: 5,

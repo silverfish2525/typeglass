@@ -1,4 +1,3 @@
-// oxlint-disable import/no-nodejs-modules, node/no-sync, node/no-top-level-await, vitest/require-hook -- The installed consumer test builds, packs and runs the real compiler.
 import { spawnSync } from "node:child_process";
 import {
   cpSync,
@@ -371,7 +370,6 @@ const randomCases = [
 ];
 
 describe("installed package consumer", () => {
-  // oxlint-disable-next-line vitest/no-hooks -- The packed consumer is shared by the assertions.
   afterAll(() => {
     rmSync(setup.scratchDirectory, { recursive: true, force: true });
   });

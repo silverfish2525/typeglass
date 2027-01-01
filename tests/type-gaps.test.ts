@@ -463,7 +463,6 @@ const checkBrandedSegment = (index: BrandedNumber): void => {
   }
 };
 
-// oxlint-disable-next-line typescript/no-unsafe-argument -- Callers can pass any.
 const fenwickUntyped = (index: typeof anyIndex): readonly [boolean, number | undefined] => [
   // oxlint-disable-next-line typescript/no-unsafe-argument -- Callers can pass any.
   fenwick.hasIndex(index),
@@ -471,7 +470,6 @@ const fenwickUntyped = (index: typeof anyIndex): readonly [boolean, number | und
   fenwick.tryGet(index),
 ];
 
-// oxlint-disable-next-line typescript/no-unsafe-argument -- Callers can pass any.
 const segmentUntyped = (index: typeof anyIndex): readonly [boolean, number | undefined] => [
   // oxlint-disable-next-line typescript/no-unsafe-argument -- Callers can pass any.
   segment.hasIndex(index),

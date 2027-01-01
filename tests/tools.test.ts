@@ -1,4 +1,4 @@
-// oxlint-disable import/no-nodejs-modules, node/no-sync, oxc/no-async-await, promise/avoid-new, vitest/no-conditional-in-test, no-template-curly-in-string -- Tool mutation tests copy scripts into temporary projects and measure bundles.
+// oxlint-disable no-template-curly-in-string -- Tool mutation tests copy scripts into temporary projects and measure bundles.
 import { spawnSync } from "node:child_process";
 import * as FileSystem from "node:fs";
 import Path from "node:path";

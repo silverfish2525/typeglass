@@ -217,7 +217,7 @@ const createDenseGraph = (): GraphVertex[] => {
 
 const drawWord = (word: string): string => draw({ kind: "trie", words: [word], more: 0 });
 
-describe("draw", () => {
+describe(draw, () => {
   it("draws the stack example", () => {
     const model: StructureModel = {
       kind: "stack",
@@ -944,7 +944,7 @@ describe("draw", () => {
         ],
         more: 0,
       })
-    ).toBe(["Graph:", '  "" → x', '  " " → x', "  a\\nb", "  x"].join("\n"));
+    ).toBe(["Graph:", '  "" → x', '  " " → x', String.raw`  a\nb`, "  x"].join("\n"));
 
     const map = draw({
       kind: "typed-map",
@@ -959,9 +959,9 @@ describe("draw", () => {
     expect(map.split("\n")).toHaveLength(4);
     expect(map).toContain('""');
     expect(map).toContain('" "');
-    expect(map).toContain("a\\nb");
+    expect(map).toContain(String.raw`a\nb`);
     expect(draw({ kind: "trie", words: ["a\nb"], more: 0 })).toBe(
-      ["Trie (· marks the end of a word):", "  a\\nb·"].join("\n")
+      ["Trie (· marks the end of a word):", String.raw`  a\nb·`].join("\n")
     );
   });
 
@@ -978,8 +978,8 @@ describe("draw", () => {
       more: 0,
     });
 
-    expect(drawing).toContain("b\\u0000c");
-    expect(drawing).toContain("also: a\\u0000b → c");
+    expect(drawing).toContain(String.raw`b\u0000c`);
+    expect(drawing).toContain(String.raw`also: a\u0000b → c`);
   });
 
   it("keeps every drawing within 70 columns for long and escaped text", () => {
@@ -1191,7 +1191,9 @@ describe("draw", () => {
 
   it("escapes control characters and shortens quoted blank names", () => {
     expect(draw({ kind: "trie", words: ["\b\f\n\r\t\u0000\u007F\u2028"], more: 0 })).toBe(
-      ["Trie (· marks the end of a word):", '  "\\b\\f\\n\\r\\t\\u0000\\u007f\\u2028"·'].join("\n")
+      ["Trie (· marks the end of a word):", String.raw`  "\b\f\n\r\t\u0000\u007f\u2028"·`].join(
+        "\n"
+      )
     );
 
     const drawing = draw({ kind: "trie", words: [" ".repeat(100)], more: 0 });
@@ -1265,7 +1267,7 @@ describe("draw", () => {
       "TypedMap:",
       "  a       │ 1",
       '  "a "    │ 2',
-      '  "\\"a\\"" │ 3',
+      String.raw`  "\"a\"" │ 3`,
     ]);
     expect(draw({ kind: "typed-map", entries: [{ name: "a", value: "1" }], more: 0 })).toBe(
       ["TypedMap:", "  a │ 1"].join("\n")
@@ -1283,7 +1285,7 @@ describe("draw", () => {
         ],
         more: 0,
       })
-    ).toBe(["Graph:", "  a", '  "a "', '  "\\"a\\""'].join("\n"));
+    ).toBe(["Graph:", "  a", '  "a "', String.raw`  "\"a\""`].join("\n"));
     expect(
       draw({
         kind: "graph",
@@ -1327,7 +1329,9 @@ describe("draw", () => {
     expect(drawWord("a")).toBe(["Trie (· marks the end of a word):", "  a·"].join("\n"));
     expect(drawWord("a ")).toBe(["Trie (· marks the end of a word):", '  "a "·'].join("\n"));
     expect(drawWord(" a")).toBe(["Trie (· marks the end of a word):", '  " a"·'].join("\n"));
-    expect(drawWord('"a"')).toBe(["Trie (· marks the end of a word):", '  "\\"a\\""·'].join("\n"));
+    expect(drawWord('"a"')).toBe(
+      ["Trie (· marks the end of a word):", String.raw`  "\"a\""·`].join("\n")
+    );
   });
 
   it("quotes names that could merge with map syntax", () => {
@@ -1336,7 +1340,7 @@ describe("draw", () => {
       entries: [
         { name: "a, b", value: "1" },
         { name: "a → b", value: "2" },
-        { name: "a\\nb", value: "3" },
+        { name: String.raw`a\nb`, value: "3" },
         { name: "a\nb", value: "4" },
         { name: '"a', value: "5" },
         { name: "'a'", value: "6" },
@@ -1345,7 +1349,7 @@ describe("draw", () => {
       more: 0,
     });
 
-    for (const name of ["a, b", "a → b", "a\\nb", '"a', ""]) {
+    for (const name of ["a, b", "a → b", String.raw`a\nb`, '"a', ""]) {
       expect(map).toContain(JSON.stringify(name));
     }
 
@@ -1385,12 +1389,14 @@ describe("draw", () => {
       draw({
         kind: "graph",
         vertices: [
-          { name: "a\\nb", targets: ["a\nb"] },
+          { name: String.raw`a\nb`, targets: ["a\nb"] },
           { name: "a\nb", targets: [] },
         ],
         more: 0,
       })
-    ).toBe(["Graph:", `  ${JSON.stringify("a\\nb")} → a\\nb`, "  a\\nb"].join("\n"));
+    ).toBe(
+      ["Graph:", `  ${JSON.stringify(String.raw`a\nb`)} → a\\nb`, String.raw`  a\nb`].join("\n")
+    );
   });
 
   it("quotes names that could merge with graph picture syntax", () => {
@@ -1398,33 +1404,33 @@ describe("draw", () => {
       kind: "graph",
       vertices: [
         { name: "a, b", targets: ["c → d"] },
-        { name: "c → d", targets: ["e\\nf"] },
-        { name: "e\\nf", targets: [] },
+        { name: "c → d", targets: [String.raw`e\nf`] },
+        { name: String.raw`e\nf`, targets: [] },
       ],
       more: 0,
     });
 
     expect(picture).toContain(`│ ${JSON.stringify("a, b")} │`);
     expect(picture).toContain(JSON.stringify("c → d"));
-    expect(picture).toContain(JSON.stringify("e\\nf"));
+    expect(picture).toContain(JSON.stringify(String.raw`e\nf`));
   });
 
   it("quotes names that could merge with also edges", () => {
     const also = draw({
       kind: "graph",
       vertices: [
-        { name: "a", targets: ["b", "d, e", "f\\ng", "h → i"] },
+        { name: "a", targets: ["b", "d, e", String.raw`f\ng`, "h → i"] },
         { name: "b", targets: ["c"] },
         { name: "c", targets: [] },
         { name: "d, e", targets: [] },
-        { name: "f\\ng", targets: [] },
+        { name: String.raw`f\ng`, targets: [] },
         { name: "h → i", targets: [] },
       ],
       more: 0,
     });
 
     expect(also).toContain(`a → ${JSON.stringify("d, e")}`);
-    expect(also).toContain(`a → ${JSON.stringify("f\\ng")}`);
+    expect(also).toContain(`a → ${JSON.stringify(String.raw`f\ng`)}`);
     expect(also).toContain(`a → ${JSON.stringify("h → i")}`);
   });
 
@@ -1437,24 +1443,26 @@ describe("draw", () => {
         { name: "z", targets: [] },
         { name: "a, b", targets: [] },
         { name: "c → d", targets: [] },
-        { name: "e\\nf", targets: [] },
+        { name: String.raw`e\nf`, targets: [] },
       ],
       more: 0,
     });
 
     expect(unconnected).toContain(
-      `unconnected: ${JSON.stringify("a, b")}, ${JSON.stringify("c → d")}, ${JSON.stringify("e\\nf")}`
+      `unconnected: ${JSON.stringify("a, b")}, ${JSON.stringify("c → d")}, ${JSON.stringify(String.raw`e\nf`)}`
     );
   });
 
   it("quotes names that could merge with trie syntax", () => {
-    for (const name of ["a, b", "a → b", "a\\nb", '"a']) {
+    for (const name of ["a, b", "a → b", String.raw`a\nb`, '"a']) {
       expect(drawWord(name)).toBe(
         ["Trie (· marks the end of a word):", `  ${JSON.stringify(name)}·`].join("\n")
       );
     }
 
-    expect(drawWord("a\nb")).toBe(["Trie (· marks the end of a word):", "  a\\nb·"].join("\n"));
+    expect(drawWord("a\nb")).toBe(
+      ["Trie (· marks the end of a word):", String.raw`  a\nb·`].join("\n")
+    );
     expect(drawWord("'a'")).toBe(["Trie (· marks the end of a word):", "  'a'·"].join("\n"));
   });
 

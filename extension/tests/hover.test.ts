@@ -1,4 +1,3 @@
-// oxlint-disable import/no-nodejs-modules, node/no-sync -- The end-of-file test writes a temporary source file.
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import Path from "node:path";
 
@@ -32,12 +31,10 @@ const stackDrawing = [
   "     └─────────┘",
 ].join("\n");
 
-// oxlint-disable-next-line node/no-top-level-await -- The test module starts the shared TypeScript API.
 const { api, snapshot } = await startRealProject();
 const { signal } = new AbortController();
 
-describe("drawingAt", () => {
-  // oxlint-disable-next-line vitest/no-hooks -- The real TypeScript API server is shared by the assertions.
+describe(drawingAt, () => {
   afterAll(async () => {
     await snapshot.dispose();
     await api.close();
@@ -102,7 +99,7 @@ describe("drawingAt", () => {
   });
 });
 
-describe("withDrawing", () => {
+describe(withDrawing, () => {
   it("prepends the drawing to markup content", () => {
     expect(withDrawing(original, stackDrawing)).toStrictEqual({
       contents: {

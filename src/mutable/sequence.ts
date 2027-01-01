@@ -130,7 +130,6 @@ const iterate = function* <T>(
   }
 };
 
-// oxlint-disable-next-line vitest/require-hook -- The shared priority stream is library runtime state, not test setup.
 let state = 1_234_567;
 
 const nextPriority = (): number => {

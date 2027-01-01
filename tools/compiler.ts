@@ -57,7 +57,9 @@ export const configDiagnostics = (
         ...program.getGlobalDiagnostics(),
       ];
 
-      return sortAndDeduplicateDiagnostics(raw.filter(isErrorDiagnostic));
+      return sortAndDeduplicateDiagnostics(
+        raw.filter((diagnostic) => isErrorDiagnostic(diagnostic))
+      );
     },
     extraRoots
   );

@@ -18,7 +18,6 @@ declare enum EnumLfuKey {
   User = "user",
 }
 
-// oxlint-disable-next-line vitest/require-hook -- Tests install the runtime values of ambient enums.
 Object.assign(globalThis, {
   EnumLfuKey: { Admin: "admin", User: "user" },
 });

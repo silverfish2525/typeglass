@@ -273,11 +273,11 @@ const TILE = 32;
 const matrixToken: unique symbol = Symbol("Matrix");
 
 /** @internal */
-// oxlint-disable-next-line import/no-mutable-exports, init-declarations -- Filled by the class static block.
+// oxlint-disable-next-line import/no-mutable-exports -- Filled by the class static block.
 export let readMatrix: (matrix: Matrix) => Float64Array;
 
 /** @internal */
-// oxlint-disable-next-line import/no-mutable-exports, init-declarations -- Filled by the class static block.
+// oxlint-disable-next-line import/no-mutable-exports -- Filled by the class static block.
 export let buildMatrix: (rows: number, cols: number, data: Float64Array) => Matrix;
 
 type MatrixRowUnion<S> =
@@ -433,7 +433,6 @@ export class Matrix<
       return new Matrix(matrixToken, 0, 0, new Float64Array(0));
     }
 
-    // oxlint-disable-next-line eslint/prefer-destructuring -- Reading row zero by position avoids the outer array's iterator.
     const firstRow = rows[0];
 
     if (!isNumberRow(firstRow)) {

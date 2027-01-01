@@ -1,4 +1,3 @@
-// oxlint-disable import/no-nodejs-modules, node/no-sync -- The test compares the table with the package exports.
 import { readFileSync, readdirSync } from "node:fs";
 
 import { RuleTester } from "vite-plus/lint/plugins-dev";
@@ -155,7 +154,6 @@ describe("persistent methods", () => {
   });
 });
 
-// oxlint-disable-next-line vitest/require-hook -- The tester defines the tests itself.
 tester.run("no-ignored-result", noIgnoredResult, {
   invalid: [
     ...invalid.map((code) => ({ code: `${start} ${code}`, errors: 1 })),

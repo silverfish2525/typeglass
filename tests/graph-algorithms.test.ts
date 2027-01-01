@@ -20,7 +20,6 @@ declare enum EnumAlgoRoute {
   Help = "help",
 }
 
-// oxlint-disable-next-line vitest/require-hook -- Tests install the runtime values of ambient enums.
 Object.assign(globalThis, {
   EnumAlgoRoute: { Home: "home", Help: "help" },
 });

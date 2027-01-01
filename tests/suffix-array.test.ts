@@ -1,5 +1,3 @@
-// oxlint-disable vitest/no-conditional-in-test -- Randomized suffixes compare against a naive model.
-
 import { describe, expect, it } from "vite-plus/test";
 
 import { SuffixArray } from "../src/persistent/suffix-array";

@@ -105,14 +105,16 @@ const collect = <Item>(items: Iterable<Item>, limit: number): Item[] =>
     .take(Number.isNaN(limit) ? Infinity : Math.max(0, Math.ceil(limit)))
     .toArray();
 
-const block = (name: string, size: number, parts: readonly string[], more: number) => {
+const block = (name: string, size: number, parts: readonly string[], more: number): string => {
   const body = parts.join(", ");
   const tail = more > 0 ? `${body.length > 0 ? `${body}, ` : ""}... ${more} more items` : body;
 
   return `${name}(${size}) {${tail.length > 0 ? ` ${tail} ` : ""}}`;
 };
 
-const childInspectOptions = (context: Context) => ({
+const childInspectOptions = (
+  context: Context
+): Omit<InspectOptions, "depth"> & { readonly depth: number | null } => ({
   ...context.options,
   depth: context.depth === null ? null : context.depth - 1,
 });
@@ -124,7 +126,7 @@ const list = (value: ListLike, context: Context): Result => {
   return [value.size, items];
 };
 
-const setValue = (value: ListLike, context: Context, total: number = value.size) => {
+const setValue = (value: ListLike, context: Context, total: number = value.size): string => {
   const shown = collect(value, context.limit);
   const child = childInspectOptions(context);
   const parts = shown.map((item) => context.inspect(item, child));
@@ -132,7 +134,7 @@ const setValue = (value: ListLike, context: Context, total: number = value.size)
   return block(context.name, value.size, parts, total - shown.length);
 };
 
-const mapValue = (value: MapLike, context: Context) => {
+const mapValue = (value: MapLike, context: Context): string => {
   const shown = collect(value, context.limit);
   const child = childInspectOptions(context);
 
@@ -146,7 +148,7 @@ const mapValue = (value: MapLike, context: Context) => {
   return block(context.name, value.size, parts, value.size - shown.length);
 };
 
-const keyText = (key: string, child: InspectOptions, inspect: Inspector) => {
+const keyText = (key: string, child: InspectOptions, inspect: Inspector): string => {
   if (key === "__proto__") {
     return "['__proto__']";
   }
@@ -232,7 +234,7 @@ const sparse = (
   return [value.size, items];
 };
 
-const bits = (value: { readonly toArray: () => readonly number[] }, context: Context) => {
+const bits = (value: { readonly toArray: () => readonly number[] }, context: Context): string => {
   const all = value.toArray();
   const body = all.slice(0, context.limit).join(", ");
   const more = all.length - Math.min(all.length, context.limit);
@@ -247,7 +249,7 @@ const rope = (
     readonly slice: (start: number, end?: number) => { readonly toString: () => string };
   },
   context: Context
-) => {
+): string => {
   const raw = context.options.maxStringLength;
   const max = raw === undefined || raw === null || raw === Infinity ? 10_000 : Math.max(0, raw);
   const text = max >= value.length ? value.toString() : value.slice(0, max).toString();
@@ -263,7 +265,7 @@ const matrix = (
     readonly tryGet: (row: number, col: number) => number | undefined;
   },
   context: Context
-) => {
+): string => {
   const rows = Math.min(value.rows, context.limit, 100);
   const cols = Math.min(value.cols, context.limit, 100);
   const label = `${context.name}(${value.rows} x ${value.cols})`;

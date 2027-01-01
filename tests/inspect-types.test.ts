@@ -1,4 +1,3 @@
-// oxlint-disable import/no-nodejs-modules -- Node's inspect declarations are the compatibility target.
 import type {
   InspectContext,
   Inspectable,

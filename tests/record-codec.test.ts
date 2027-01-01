@@ -7,7 +7,6 @@ import type { RecordOf } from "../src/threads/record-codec";
 // oxlint-disable typescript/no-unsafe-call -- Tests call the codec the way untyped JavaScript does.
 // oxlint-disable typescript/no-unsafe-member-access -- Tests call the codec the way untyped JavaScript does.
 // oxlint-disable anti-slop/no-object-parameters -- Tests pass values from untyped JavaScript.
-// oxlint-disable anti-slop/no-unknown-parameters -- Tests run callbacks that may return any value.
 // oxlint-disable anti-slop/no-unknown-returns -- The callback contract uses unknown for values it inspects.
 
 declare enum EnumCodecKind {
@@ -15,7 +14,6 @@ declare enum EnumCodecKind {
   User = "user",
 }
 
-// oxlint-disable-next-line vitest/require-hook -- Tests install the runtime values of ambient enums.
 Object.assign(globalThis, {
   EnumCodecKind: { Admin: "admin", User: "user" },
 });

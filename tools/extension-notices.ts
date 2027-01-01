@@ -21,7 +21,8 @@ export const extensionNotices = (file: string): ReturnType<typeof license> =>
       multipleVersions: true,
       output: {
         file,
-        template: (dependencies) => `${dependencies.map(noticeOf).join("\n\n")}\n`,
+        template: (dependencies) =>
+          `${dependencies.map((dependency) => noticeOf(dependency)).join("\n\n")}\n`,
       },
     },
   });
