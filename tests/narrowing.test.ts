@@ -1,6 +1,12 @@
 import { describe, expect, expectTypeOf, it } from "vite-plus/test";
 
-import { Graph, Heap, Matrix, Queue, Stack, TypedMap, compareNumbers } from "../src";
+import { compareNumbers } from "../src/comparator";
+import { Matrix } from "../src/entries/matrix";
+import { TypedMap } from "../src/entries/typed-map";
+import { Graph } from "../src/persistent/graph";
+import { Heap } from "../src/persistent/heap";
+import { Queue } from "../src/persistent/queue";
+import { Stack } from "../src/persistent/stack";
 
 // oxlint-disable-next-line typescript/no-explicit-any -- Callers can pass any, so its effect on an index needs a test.
 const untyped = (value: number): any => value;

@@ -1,62 +1,59 @@
+import { allDistances } from "typeglass/all-distances";
+import { BitSet } from "typeglass/bit-set";
+import { Bits } from "typeglass/bits";
+import { BloomFilter } from "typeglass/bloom-filter";
+import { compareBigInts, compareNumbers, compareStrings, reverseOrder } from "typeglass/comparator";
+import { isSameOrder } from "typeglass/comparator";
+import { Dictionary } from "typeglass/dictionary";
+import { DisjointSet } from "typeglass/disjoint-set";
+import { FenwickTree } from "typeglass/fenwick-tree";
+import { Graph } from "typeglass/graph";
 import {
-  Graph,
-  TypedMap,
-  Matrix,
-  Stack,
-  Queue,
-  List,
-  Heap,
-  OrderedSet,
-  Dictionary,
-  Bits,
-  Rope,
-  SuffixArray,
-  SparseTable,
-  KdTree,
-  Trie,
-  WordMatcher,
-  MutableStack,
-  MutableQueue,
-  MutableDeque,
-  MutableSequence,
-  MutableHeap,
-  MutableOrderedMap,
-  MutableOrderedSet,
-  MutableMultiMap,
-  MutableMultiSet,
-  MutableIntervalMap,
-  DisjointSet,
-  FenwickTree,
-  IndexedHeap,
-  LruCache,
-  LfuCache,
-  SegmentTree,
-  LazySegmentTree,
-  BitSet,
-  BloomFilter,
-  MutableTrie,
-  allDistances,
-  compareBigInts,
-  compareNumbers,
-  compareStrings,
   distancesFrom,
   findCycle,
-  reverseOrder,
   shortestPath,
   stronglyConnectedComponents,
   topologicalSort,
-} from "typeglass";
-import { isSameOrder } from "typeglass/comparator";
+} from "typeglass/graph-algorithms";
+import { Heap } from "typeglass/heap";
+import { IndexedHeap } from "typeglass/indexed-heap";
+import { KdTree } from "typeglass/kd-tree";
+import { LazySegmentTree } from "typeglass/lazy-segment-tree";
+import { LfuCache } from "typeglass/lfu-cache";
 import lintPlugin from "typeglass/lint-plugin";
+import { List } from "typeglass/list";
+import { LruCache } from "typeglass/lru-cache";
+import { Matrix } from "typeglass/matrix";
+import { MutableDeque } from "typeglass/mutable-deque";
+import { MutableHeap } from "typeglass/mutable-heap";
+import { MutableIntervalMap } from "typeglass/mutable-interval-map";
+import { MutableMultiMap } from "typeglass/mutable-multi-map";
+import { MutableMultiSet } from "typeglass/mutable-multi-set";
+import { MutableOrderedMap } from "typeglass/mutable-ordered-map";
+import { MutableOrderedSet } from "typeglass/mutable-ordered-set";
+import { MutableQueue } from "typeglass/mutable-queue";
+import { MutableSequence } from "typeglass/mutable-sequence";
+import { MutableStack } from "typeglass/mutable-stack";
+import { MutableTrie } from "typeglass/mutable-trie";
 import {
   maximumFlow,
   maximumMatching,
   minimumSpanningForest,
   shortestDistances,
 } from "typeglass/network";
+import { OrderedSet } from "typeglass/ordered-set";
 import { createPool } from "typeglass/parallel";
+import { Queue } from "typeglass/queue";
 import { recordCodec } from "typeglass/record-codec";
+import { Rope } from "typeglass/rope";
 import { findPath } from "typeglass/search";
+import { SegmentTree } from "typeglass/segment-tree";
+import { SparseTable } from "typeglass/sparse-table";
+import { Stack } from "typeglass/stack";
+import { SuffixArray } from "typeglass/suffix-array";
+import { Trie } from "typeglass/trie";
+import { TypedMap } from "typeglass/typed-map";
+import { WordMatcher } from "typeglass/word-matcher";
 
 export const compareResult = compareNumbers(1, 2);
 export const reverseResult = reverseOrder(compareNumbers)(1, 2);

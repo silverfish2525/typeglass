@@ -5,11 +5,10 @@ import { base } from "./tools/oxlint/base";
 
 // Public subpaths: add a name here once to expose the matching source file and its `.d.ts`.
 const publicEntries = {
-  index: "src/index.ts",
+  "all-distances": "src/entries/all-distances.ts",
   inspect: "src/inspect.ts",
-  node: "src/node.ts",
   stack: "src/persistent/stack.ts",
-  bits: "src/persistent/bits.ts",
+  bits: "src/entries/bits.ts",
   list: "src/persistent/list.ts",
   dictionary: "src/persistent/dictionary.ts",
   queue: "src/persistent/queue.ts",
@@ -31,7 +30,7 @@ const publicEntries = {
   "mutable-ordered-set": "src/mutable/ordered-set.ts",
   "mutable-multi-set": "src/mutable/multi-set.ts",
   "mutable-multi-map": "src/mutable/multi-map.ts",
-  comparator: "src/entries/comparator.ts",
+  comparator: "src/comparator.ts",
   "disjoint-set": "src/mutable/disjoint-set.ts",
   "fenwick-tree": "src/mutable/fenwick-tree.ts",
   "indexed-heap": "src/mutable/indexed-heap.ts",
@@ -142,8 +141,8 @@ export default defineConfig({
       "test:browsers": "vp test run --config tests/browsers.config.ts",
       "build:runners": {
         command: [
-          "vp pack tests/printing.ts --no-config --out-dir .vp --no-dts --no-clean --no-fixed-extension --platform node --target esnext --deps.never-bundle ../dist/node.js",
-          "vp pack tests/parallel/run.ts --no-config --out-dir .vp/parallel --no-dts --no-clean --no-fixed-extension --platform node --target esnext --deps.never-bundle ../../dist/graph-algorithms.js --deps.never-bundle ../../dist/index.js --deps.never-bundle ../../dist/parallel.js --deps.never-bundle ../../dist/threads/parallel-protocol.js --deps.never-bundle ../../dist/threads/jobs/graph.js --deps.never-bundle ../../dist/threads/jobs/matrix.js --deps.never-bundle ../../dist/threads/jobs/nearest.js --deps.never-bundle ../../dist/threads/jobs/words.js",
+          "vp pack tests/printing.ts --no-config --out-dir .vp --no-dts --no-clean --no-fixed-extension --platform node --target esnext --deps.never-bundle ../dist/inspect.js --deps.never-bundle ../dist/matrix.js --deps.never-bundle ../dist/stack.js --deps.never-bundle ../dist/typed-map.js",
+          "vp pack tests/parallel/run.ts --no-config --out-dir .vp/parallel --no-dts --no-clean --no-fixed-extension --platform node --target esnext --deps.never-bundle ../../dist/graph-algorithms.js --deps.never-bundle ../../dist/graph.js --deps.never-bundle ../../dist/kd-tree.js --deps.never-bundle ../../dist/matrix.js --deps.never-bundle ../../dist/word-matcher.js --deps.never-bundle ../../dist/parallel.js --deps.never-bundle ../../dist/threads/parallel-protocol.js --deps.never-bundle ../../dist/threads/jobs/graph.js --deps.never-bundle ../../dist/threads/jobs/matrix.js --deps.never-bundle ../../dist/threads/jobs/nearest.js --deps.never-bundle ../../dist/threads/jobs/words.js",
         ],
         dependsOn: ["build"],
         cache: false,
@@ -307,13 +306,6 @@ export default defineConfig({
           "typescript/explicit-member-accessibility": ["error", { accessibility: "no-public" }],
         },
       },
-      {
-        // The package has one entry, which re-exports flat names.
-        files: ["src/index.ts"],
-        rules: {
-          "oxc/no-barrel-file": "off",
-        },
-      },
     ],
     rules: {
       "anti-slop/max-ternary-depth": "error",
@@ -352,20 +344,6 @@ export default defineConfig({
       dts: { generator: "tsrs" },
       // Public subpaths mirror the exported names, not every source file name.
       entry: publicEntries,
-      exports: {
-        customExports(entries) {
-          const { "./node": _node, ...rest } = entries;
-
-          return {
-            ...rest,
-            ".": {
-              module: "./dist/index.js",
-              node: "./dist/node.js",
-              default: "./dist/index.js",
-            },
-          };
-        },
-      },
       failOnWarn: "ci-only",
       // The editor reads the documentation from the `.d.ts` files.
       outputOptions: { comments: { jsdoc: false } },

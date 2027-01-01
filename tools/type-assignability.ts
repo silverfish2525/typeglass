@@ -85,10 +85,7 @@ const seed = Number(process.argv[3] ?? 1);
 const distArgument = process.argv[4] ?? "dist";
 const directory = `.vp/type-assignability/${seed}`;
 
-const relativeDist = Path.relative(directory, Path.join(distArgument, "index.js")).replaceAll(
-  "\\",
-  "/"
-);
+const relativeDist = Path.relative(directory, distArgument).replaceAll("\\", "/");
 
 const distImport = relativeDist.startsWith(".") ? relativeDist : `./${relativeDist}`;
 
@@ -669,10 +666,21 @@ if (definitions.includes("brandBigInt(")) {
   helperParts.push(...brandBigIntHelper);
 }
 
-const names =
-  "Dictionary, Graph, Heap, List, Matrix, OrderedSet, Queue, Stack, Trie, TypedMap, compareBigInts, compareNumbers, compareStrings, reverseOrder";
+const importLine = (names: readonly string[], typeOnly = false): string =>
+  names
+    .map((name) => {
+      const entry = /^[a-z]/u.test(name)
+        ? "comparator"
+        : name.replaceAll(
+            /[A-Z]/gu,
+            (letter, offset: number) => `${offset === 0 ? "" : "-"}${letter.toLowerCase()}`
+          );
 
-const programSource = `import { ${names} } from ${quote(distImport)};\n${helperParts.join("\n")}\n${definitions}\n`;
+      return `import ${typeOnly ? "type " : ""}{ ${name} } from ${quote(`${distImport}/${entry}.js`)};`;
+    })
+    .join(" ");
+
+const programSource = `${importLine(["Dictionary", "Graph", "Heap", "List", "Matrix", "OrderedSet", "Queue", "Stack", "Trie", "TypedMap", "compareBigInts", "compareNumbers", "compareStrings", "reverseOrder"])}\n${helperParts.join("\n")}\n${definitions}\n`;
 
 FileSystem.mkdirSync(directory, { recursive: true });
 
@@ -994,7 +1002,21 @@ const widenTargets: Record<ClassName, string> = {
 };
 
 const widenLines: string[] = [
-  `import type { Dictionary, Graph, Heap, List, Matrix, OrderedSet, Queue, Stack, Trie, TypedMap } from ${quote(distImport)};`,
+  importLine(
+    [
+      "Dictionary",
+      "Graph",
+      "Heap",
+      "List",
+      "Matrix",
+      "OrderedSet",
+      "Queue",
+      "Stack",
+      "Trie",
+      "TypedMap",
+    ],
+    true
+  ),
   'import * as program from "./program.ts";',
 ];
 
@@ -1646,7 +1668,7 @@ const mutableNames = [
 ];
 
 const viewsLines: string[] = [
-  `import { ${mutableNames.join(", ")} } from ${quote(distImport)};`,
+  importLine(mutableNames),
   'type ExpectValue<Value> = [Value] extends [never] ? "Expected a value, not never" : true;',
   "const mutableNarrow = [1, 2] as const;",
   "const withExtra = <T extends object>(value: T): T & { readonly extra: 1 } => Object.assign(value, { extra: 1 as const });",

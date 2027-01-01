@@ -24,8 +24,6 @@ import type { FrameData, WorkerLike as PoolWorker, Split } from "./parallel-prot
 
 export type { WorkerLike } from "./parallel-protocol";
 
-export type { DistanceTable } from "../algorithms/all-distances";
-
 type ValidThreads<Count extends number> =
   IsUntyped<Count> extends true
     ? unknown

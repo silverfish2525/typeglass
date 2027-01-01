@@ -1,6 +1,6 @@
 // Generated from package.json "exports" by tests/package.test.ts.
 // oxlint-disable oxc/no-barrel-file, anti-slop/require-readable-spacing -- A list of every public entry. A bare import would not report an entry without types.
-export type * as "typeglass" from "typeglass";
+export type * as "typeglass/all-distances" from "typeglass/all-distances";
 export type * as "typeglass/bit-set" from "typeglass/bit-set";
 export type * as "typeglass/bits" from "typeglass/bits";
 export type * as "typeglass/bloom-filter" from "typeglass/bloom-filter";

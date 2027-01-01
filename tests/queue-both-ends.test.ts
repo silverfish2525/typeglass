@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { Queue } from "../src";
+import { Queue } from "../src/persistent/queue";
 
 type Item = number | undefined;
 

@@ -928,8 +928,27 @@ for (let count = 0; count < programs; count += 1) {
   enumMix();
 }
 
-const names =
-  "Bits, Dictionary, DisjointSet, FenwickTree, Graph, Heap, List, Matrix, OrderedSet, Queue, SegmentTree, Stack, Trie, TypedMap, WordMatcher, allDistances, compareBigInts, compareNumbers, compareStrings, distancesFrom, findCycle, reverseOrder, shortestPath, stronglyConnectedComponents, topologicalSort";
+const imports = `
+import { Bits } from "../../../dist/bits.js";
+import { Dictionary } from "../../../dist/dictionary.js";
+import { DisjointSet } from "../../../dist/disjoint-set.js";
+import { FenwickTree } from "../../../dist/fenwick-tree.js";
+import { Graph } from "../../../dist/graph.js";
+import { Heap } from "../../../dist/heap.js";
+import { List } from "../../../dist/list.js";
+import { Matrix } from "../../../dist/matrix.js";
+import { OrderedSet } from "../../../dist/ordered-set.js";
+import { Queue } from "../../../dist/queue.js";
+import { SegmentTree } from "../../../dist/segment-tree.js";
+import { Stack } from "../../../dist/stack.js";
+import { Trie } from "../../../dist/trie.js";
+import { TypedMap } from "../../../dist/typed-map.js";
+import { WordMatcher } from "../../../dist/word-matcher.js";
+import { allDistances } from "../../../dist/all-distances.js";
+import { compareBigInts, compareNumbers, compareStrings, reverseOrder } from "../../../dist/comparator.js";
+import { distancesFrom, findCycle, shortestPath, stronglyConnectedComponents, topologicalSort } from "../../../dist/graph-algorithms.js";
+import { minimumSpanningForest, shortestDistances } from "../../../dist/network.js";
+`;
 
 const helpers = `
 let turn = 0;
@@ -1157,7 +1176,7 @@ for (const [part, start] of starts.entries()) {
 
   FileSystem.writeFileSync(
     `${directory}/program-${part}.ts`,
-    `import { ${names} } from "../../../dist/index.js";\nimport { minimumSpanningForest, shortestDistances } from "../../../dist/network.js";${helpers}${lines.join("\n")}\n`
+    `${imports}${helpers}${lines.join("\n")}\n`
   );
 }
 

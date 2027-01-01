@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { Stack } from "../src";
 import { cons, deepestFirst, nodeFrom } from "../src/internal/sequence";
 import type { SequenceNode } from "../src/internal/sequence";
+import { Stack } from "../src/persistent/stack";
 
 const range = (count: number): number[] => Array.from({ length: count }, (_, index) => index);
 

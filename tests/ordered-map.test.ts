@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { MutableOrderedMap, MutableOrderedSet, compareNumbers, reverseOrder } from "../src";
+import { compareNumbers, reverseOrder } from "../src/comparator";
 import { read } from "../src/internal/array";
+import { MutableOrderedMap } from "../src/mutable/ordered-map";
+import { MutableOrderedSet } from "../src/mutable/ordered-set";
 
 type Entry = readonly [number, number];
 

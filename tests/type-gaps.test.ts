@@ -3,20 +3,17 @@
 
 import { describe, expect, expectTypeOf, it } from "vite-plus/test";
 
-import {
-  FenwickTree,
-  IndexedHeap,
-  LruCache,
-  MutableDeque,
-  MutableHeap,
-  MutableQueue,
-  MutableStack,
-  SegmentTree,
-  Trie,
-  compareNumbers,
-  compareStrings,
-} from "../src";
+import { compareNumbers, compareStrings } from "../src/comparator";
 import type { At } from "../src/internal/sequence";
+import { MutableDeque } from "../src/mutable/deque";
+import { FenwickTree } from "../src/mutable/fenwick-tree";
+import { MutableHeap } from "../src/mutable/heap";
+import { IndexedHeap } from "../src/mutable/indexed-heap";
+import { LruCache } from "../src/mutable/lru-cache";
+import { MutableQueue } from "../src/mutable/queue";
+import { SegmentTree } from "../src/mutable/segment-tree";
+import { MutableStack } from "../src/mutable/stack";
+import { Trie } from "../src/persistent/trie";
 import type { ValidFrom } from "../src/types/bits";
 import type { NextIndex } from "../src/types/decimal";
 import type { IndexUnion, SingleDimension, StaticDimensionDigits } from "../src/types/index-range";

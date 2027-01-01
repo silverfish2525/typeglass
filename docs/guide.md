@@ -12,10 +12,13 @@ The library alone shows plain types on hover. The [typeglass extension](../exten
 
 ## Printing structures
 
-In Node, Bun and Deno, importing from `typeglass` installs custom inspection automatically, so `console.log` shows a structure's contents instead of `Stack {}`. Importing a subpath alone stays ordinary; add `import "typeglass/inspect"` once to install inspection for subpath imports. Bundles never contain it, except with Bun's own bundler for a server. Nested values use the engine's own inspector, so colours, depth and nesting work. Printing never changes a structure, and a cache prints in its public iteration order without counting a use. Large values stop at `maxArrayLength` (default 100), and a matrix shows at most 100 rows and columns. `Heap` prints in priority order through repeated `tryPop`, while `MutableHeap` prints in its normal iterator order.
+In Node, Bun and Deno, add `import "typeglass/inspect"` once to make `console.log` show the contents of your structures. Nested values use the engine's own inspector, so colours, depth and nesting work. Printing never changes a structure, and a cache prints in its public iteration order without counting a use. Large values stop at `maxArrayLength` (default 100), and a matrix shows at most 100 rows and columns. `Heap` prints in priority order through repeated `tryPop`, while `MutableHeap` prints in its normal iterator order.
 
 ```ts
-import { Dictionary, Matrix, Stack } from "typeglass";
+import "typeglass/inspect";
+import { Dictionary } from "typeglass/dictionary";
+import { Matrix } from "typeglass/matrix";
+import { Stack } from "typeglass/stack";
 
 console.log(Stack.of(1, 2)); // Stack(2) [ 1, 2 ]
 console.log(Dictionary.from([["a", 1]])); // Dictionary(1) { 'a' => 1 }
@@ -34,7 +37,7 @@ console.log(
 ## Values that can be one of several versions
 
 ```ts
-import { Stack } from "typeglass";
+import { Stack } from "typeglass/stack";
 
 declare const isReady: boolean;
 
@@ -48,7 +51,8 @@ An answer covers every possible version, so a fact that only one of them proves 
 ## Stacks and queues
 
 ```ts
-import { Stack, Queue } from "typeglass";
+import { Queue } from "typeglass/queue";
+import { Stack } from "typeglass/stack";
 
 const stack = Stack.of(1, "hello", true);
 const [top, rest] = stack.pop(); // true and Stack<readonly [1, "hello"]>
@@ -64,13 +68,11 @@ Use `of` for positional values and `from` for an iterable. Readonly tuples prese
 ## Mutable stacks, deques and sorted maps
 
 ```ts
-import {
-  MutableDeque,
-  MutableOrderedMap,
-  MutableOrderedSet,
-  MutableStack,
-  compareNumbers,
-} from "typeglass";
+import { compareNumbers } from "typeglass/comparator";
+import { MutableDeque } from "typeglass/mutable-deque";
+import { MutableOrderedMap } from "typeglass/mutable-ordered-map";
+import { MutableOrderedSet } from "typeglass/mutable-ordered-set";
+import { MutableStack } from "typeglass/mutable-stack";
 
 const history = new MutableStack<string>();
 history.push("home");
@@ -94,7 +96,7 @@ They change in place, so their types say what they accept, not what they hold. A
 ## Mutable sequences
 
 ```ts
-import { MutableSequence } from "typeglass";
+import { MutableSequence } from "typeglass/mutable-sequence";
 
 const sequence = MutableSequence.from(["a", "b", "c"]);
 sequence.insert(1, "x").move(1, 2, 0).deleteRange(0, 1);
@@ -109,7 +111,8 @@ const first = sequence.at(0); // string | undefined
 ## Lists and dictionaries
 
 ```ts
-import { Dictionary, List } from "typeglass";
+import { Dictionary } from "typeglass/dictionary";
+import { List } from "typeglass/list";
 
 const list = List.of(1, 2, 3);
 const changed = list.with(1, "two"); // List<readonly [1, "two", 3]>
@@ -131,7 +134,7 @@ const entries = [...updated.entries()]; // readonly [string, number][]
 ## Matrices
 
 ```ts
-import { Matrix } from "typeglass";
+import { Matrix } from "typeglass/matrix";
 
 const a = Matrix.of([
   [1, 2, 3],
@@ -151,7 +154,7 @@ const outside = c.tryGet(2, 0); // undefined
 `Matrix.get` accepts only indices proved inside their axes. Literal and union indices are checked at compile time. A dynamic index needs successful `hasRow` and `hasCol` checks first. A dynamic dimension has no provable index, so use `tryGet`. After both checks, `get` returns the union of the possible cell types.
 
 ```ts
-import { Matrix } from "typeglass";
+import { Matrix } from "typeglass/matrix";
 
 const matrix = Matrix.of([
   [1, 2],
@@ -164,7 +167,8 @@ const read = (row: number, column: number): number | undefined =>
 ## Keys and words
 
 ```ts
-import { TypedMap, Trie } from "typeglass";
+import { Trie } from "typeglass/trie";
+import { TypedMap } from "typeglass/typed-map";
 
 const original = TypedMap.of({ name: "Alice", age: 21 });
 const updated = original.set("age", 22);
@@ -184,7 +188,8 @@ Use a plain record with enumerable fields for TypedMap. Write the record in the 
 TypeScript lets an object hold more fields than its type says. So typeglass claims to know every key only when it sees the object itself, or when it is declared `as const`:
 
 ```ts
-import { Graph, TypedMap } from "typeglass";
+import { Graph } from "typeglass/graph";
+import { TypedMap } from "typeglass/typed-map";
 
 const inline = TypedMap.of({ name: "Ada", age: 36 });
 const age = inline.get("age"); // 36
@@ -208,7 +213,9 @@ A misspelled name such as `fromVariable.get("nme")` is an error in both cases.
 `Rope` stores long text as a balanced AVL tree of small leaves, so edits copy only a path and old versions stay unchanged. `SuffixArray` answers substring counts, offsets and the longest repeated substring for one fixed text. `WordMatcher` finds many words at once with Aho-Corasick; `has` returns an exact literal answer for a literal text up to 64 code units when every word comes from a fixed readonly tuple or `of` call of closed literals. A mutable array or tuple keeps membership open because it can change after the call.
 
 ```ts
-import { Rope, SuffixArray, WordMatcher } from "typeglass";
+import { Rope } from "typeglass/rope";
+import { SuffixArray } from "typeglass/suffix-array";
+import { WordMatcher } from "typeglass/word-matcher";
 
 const document = Rope.from("first\nsecond");
 const edited = document.insert(5, " line");
@@ -228,7 +235,7 @@ const matches = [...matcher.matches("she said he")]; // ordered by end
 ## Graph
 
 ```ts
-import { Graph } from "typeglass";
+import { Graph } from "typeglass/graph";
 
 const graph = Graph.from({ A: ["B", "C"], B: ["C"], C: [] });
 const adjacent = graph.neighbors("A"); // readonly ["B", "C"]
@@ -246,7 +253,7 @@ Graph snapshots the adjacency lists and validates all destinations. A dynamic li
 `typeglass/graph-algorithms` provides standalone algorithms over a `Graph`, so code that only needs the graph does not load them. `topologicalSort` returns vertices in dependency order, `findCycle` returns one cycle in edge order, `shortestPath` returns a path and distance, `distancesFrom` lists reachable distances in increasing order, and `stronglyConnectedComponents` returns components in topological order. Without a weight, paths use unit edge costs. With a weight function, edges may cost zero or `Infinity`, and a negative or NaN weight on a visited edge throws `RangeError`.
 
 ```ts
-import { Graph } from "typeglass";
+import { Graph } from "typeglass/graph";
 import {
   distancesFrom,
   findCycle,
@@ -267,7 +274,7 @@ const weighted = shortestPath(graph, "a", "c", () => 2); // may be undefined
 ## Mutable trie and networks
 
 ```ts
-import { MutableTrie } from "typeglass";
+import { MutableTrie } from "typeglass/mutable-trie";
 import { maximumFlow, minimumSpanningForest, shortestDistances } from "typeglass/network";
 
 const words = MutableTrie.from(["app", "apple"]);
@@ -299,7 +306,8 @@ const flow = maximumFlow(
 `typeglass/kd-tree` answers nearest and range queries over fixed points, and the result loses `undefined` when the entries are a nonempty readonly literal tuple; a mutable array or tuple keeps `undefined` because it can already be empty. The search uses a copy of the coordinates, and a hit returns your own point object. So do not change a point afterwards: the search would not notice, but the hit would show it. `typeglass/bloom-filter` is a mutable probabilistic set whose members are never missed. `typeglass/search` runs A* on a graph described by callbacks, so it can be infinite, and `typeglass/network` adds `maximumMatching`.
 
 ```ts
-import { BloomFilter, KdTree } from "typeglass";
+import { BloomFilter } from "typeglass/bloom-filter";
+import { KdTree } from "typeglass/kd-tree";
 import { maximumMatching } from "typeglass/network";
 import { findPath } from "typeglass/search";
 
@@ -332,7 +340,7 @@ const path = findPath({
 ## Ordered sets
 
 ```ts
-import { OrderedSet } from "typeglass";
+import { OrderedSet } from "typeglass/ordered-set";
 
 const left = OrderedSet.of(3, 1, 3, -2);
 const right = OrderedSet.of(1, 4, -2);
@@ -348,7 +356,9 @@ Bigint literals use `compareBigInts` the same way, including `reverseOrder(compa
 Ordered collections also find nearest keys in O(log n): `lowerBound`, `upperBound`, `floor`, `lower`, `first`, and `last`. `MutableMultiSet` keeps duplicates in insertion order, and `MutableMultiMap` keeps several values per key in insertion order.
 
 ```ts
-import { MutableMultiMap, MutableMultiSet, compareNumbers, compareStrings } from "typeglass";
+import { compareNumbers, compareStrings } from "typeglass/comparator";
+import { MutableMultiMap } from "typeglass/mutable-multi-map";
+import { MutableMultiSet } from "typeglass/mutable-multi-set";
 
 const scores = MutableMultiSet.from([3, 1, 3], compareNumbers);
 scores.count(3); // 2
@@ -364,7 +374,9 @@ tags.count("b"); // 0
 ## Heaps
 
 ```ts
-import { Heap, MutableHeap, compareBigInts, compareNumbers, reverseOrder } from "typeglass";
+import { compareBigInts, compareNumbers, reverseOrder } from "typeglass/comparator";
+import { Heap } from "typeglass/heap";
+import { MutableHeap } from "typeglass/mutable-heap";
 
 const heap = Heap.of(12, -3, 2, 2);
 const [smallest, others] = heap.pop(); // -3 and a heap of size 3
@@ -393,7 +405,7 @@ The persistent heap tracks whether a direct read is safe. Use `isNonEmpty()` to 
 `Bits` holds 32 flags in one number, and its type knows each of them.
 
 ```ts
-import { Bits } from "typeglass";
+import { Bits } from "typeglass/bits";
 
 declare const isAdmin: boolean;
 
@@ -419,7 +431,8 @@ A bit that depends on a run-time value is `boolean`. Use `Bits.isIndex(value)` b
 `Graph.hasVertex`, `TypedMap.hasKey`, `Matrix.hasRow`, `Matrix.hasCol`, `Trie.hasWord`, `FenwickTree.hasIndex`, and `SegmentTree.hasIndex` narrow a dynamic key or index when the key set is closed or the literal dimension is at most 256. An open dictionary or a literal argument returns a plain boolean. Use the narrowed value for direct access. On an open map or graph, a non-literal string is accepted directly. The map result is `unknown`, because a hidden field can have any type; known literal keys stay exact and unknown literals stay errors.
 
 ```ts
-import { Graph, TypedMap } from "typeglass";
+import { Graph } from "typeglass/graph";
+import { TypedMap } from "typeglass/typed-map";
 
 const name: string = "a";
 const graph = Graph.from({ a: ["b"], b: [] });
@@ -438,14 +451,12 @@ if (map.hasKey(name)) {
 ## Algorithm helpers
 
 ```ts
-import {
-  DisjointSet,
-  FenwickTree,
-  IndexedHeap,
-  LruCache,
-  SegmentTree,
-  compareNumbers,
-} from "typeglass";
+import { compareNumbers } from "typeglass/comparator";
+import { DisjointSet } from "typeglass/disjoint-set";
+import { FenwickTree } from "typeglass/fenwick-tree";
+import { IndexedHeap } from "typeglass/indexed-heap";
+import { LruCache } from "typeglass/lru-cache";
+import { SegmentTree } from "typeglass/segment-tree";
 
 const cities = DisjointSet.of("Oslo", "Bergen", "Rome");
 cities.union("Oslo", "Bergen"); // true, two groups merged
@@ -472,7 +483,9 @@ const evicted = cache.set("c", 3); // ["a", 1]
 ## Caches and intervals
 
 ```ts
-import { LfuCache, MutableIntervalMap, compareNumbers } from "typeglass";
+import { compareNumbers } from "typeglass/comparator";
+import { LfuCache } from "typeglass/lfu-cache";
+import { MutableIntervalMap } from "typeglass/mutable-interval-map";
 
 const frequent = new LfuCache<string, number>(2);
 frequent.set("a", 1);
@@ -545,8 +558,11 @@ Pack at least 100 records at a time, because each message has a fixed cost. Thre
 `createPool` runs four heavy jobs on worker threads without worker code from you: `multiply` multiplies matrices, `allDistances` finds shortest distances from every vertex, `findWords` finds words in texts, and `nearest` answers nearest-point queries on a k-d tree. Small jobs stay on the calling thread, and every other operation is faster without threads, so use the pool only for these jobs on large inputs. Only typed arrays and strings cross between threads; values of a k-d tree stay where they are.
 
 ```ts
-import { Graph, KdTree, Matrix, WordMatcher } from "typeglass";
+import { Graph } from "typeglass/graph";
+import { KdTree } from "typeglass/kd-tree";
+import { Matrix } from "typeglass/matrix";
 import { createPool } from "typeglass/parallel";
+import { WordMatcher } from "typeglass/word-matcher";
 
 const pool = createPool(); // { threads?: number; createWorker?: () => WorkerLike }
 const product = await pool.multiply(Matrix.zeros(2, 3), Matrix.zeros(3, 2));
@@ -572,7 +588,7 @@ Bundlers find the default worker file through `new Worker(new URL("./parallel-wo
 Every job takes an optional `{ signal }` with a standard `AbortSignal` as its last argument (`allDistances` takes it after the weight; pass `undefined` when there is no weight, to keep the exact type); an aborted job rejects with `signal.reason`, as `fetch` does. Aborting a running job rejects at once, and a part already in a worker finishes in the background. A small job on the calling thread cannot stop once it has started, and an already aborted signal rejects before any work begins. Other jobs and the pool are not affected, and the listener is removed when the job settles.
 
 ```ts
-import { Matrix } from "typeglass";
+import { Matrix } from "typeglass/matrix";
 import { createPool } from "typeglass/parallel";
 
 const pool = createPool();

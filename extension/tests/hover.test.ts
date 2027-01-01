@@ -63,7 +63,7 @@ describe("drawingAt", () => {
 
   it("draws a typeglass value with the cursor exactly at the end of the file", async () => {
     const filePath = Path.resolve(".vp/extension-tests/hover-eof.ts");
-    const source = `import { Stack } from "../../src/index";\nexport const stack = Stack.of(1, 2, "three");\nstack`;
+    const source = `import { Stack } from "../../src/persistent/stack";\nexport const stack = Stack.of(1, 2, "three");\nstack`;
 
     mkdirSync(Path.dirname(filePath), { recursive: true });
     writeFileSync(filePath, source);

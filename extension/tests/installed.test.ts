@@ -59,7 +59,7 @@ const drawnClasses: readonly DrawnClass[] = [
 
 const ownExports = ["ownStack", "ownMatrix", "ownTypedMap", "otherStack"] as const;
 
-const rootExports = drawnClasses.map((item) => `root${item.kind}`);
+const namespaceExports = drawnClasses.map((item) => `namespace${item.kind}`);
 const subpathExports = drawnClasses.map((item) => `subpath${item.kind}`);
 const sourceExports = drawnClasses.map((item) => `source${item.kind}`);
 
@@ -138,7 +138,9 @@ const ownSource = [
 ].join("\n");
 
 const installedSource = (): string => {
-  const rootImports = drawnClasses.map((item) => `  ${item.kind} as Root${item.kind}`).join(",\n");
+  const namespaceImports = drawnClasses
+    .map((item) => `import * as Module${item.kind} from "typeglass/${item.subpath}";`)
+    .join("\n");
 
   const subpathImports = drawnClasses
     .map(
@@ -146,8 +148,11 @@ const installedSource = (): string => {
     )
     .join("\n");
 
-  const rootExportsSource = drawnClasses
-    .map((item) => `export const root${item.kind} = ${item.expression(`Root${item.kind}`)};`)
+  const namespaceExportsSource = drawnClasses
+    .map(
+      (item) =>
+        `export const namespace${item.kind} = ${item.expression(`Module${item.kind}.${item.kind}`)};`
+    )
     .join("\n");
 
   const subpathExportsSource = drawnClasses
@@ -155,26 +160,33 @@ const installedSource = (): string => {
     .join("\n");
 
   return [
-    "import {",
-    rootImports,
-    '} from "typeglass";',
+    namespaceImports,
     subpathImports,
     ownSource,
     "",
-    rootExportsSource,
+    namespaceExportsSource,
     subpathExportsSource,
     "",
   ].join("\n");
 };
 
 const sourceFile = (): string => {
-  const imports = drawnClasses.map((item) => item.kind).join(", ");
+  const imports = drawnClasses.map((item) => {
+    if (item.kind === "TypedMap" || item.kind === "Matrix") {
+      return `import { ${item.kind} } from "../../src/entries/${item.subpath}";`;
+    }
+
+    const directory = item.kind.startsWith("Mutable") ? "mutable" : "persistent";
+    const module = item.subpath.replace(/^mutable-/u, "");
+
+    return `import { ${item.kind} } from "../../src/${directory}/${module}";`;
+  });
 
   const exports = drawnClasses
     .map((item) => `export const source${item.kind} = ${item.expression(item.kind)};`)
     .join("\n");
 
-  return [`import { ${imports} } from "../../src/index";`, "", exports, ""].join("\n");
+  return [...imports, "", exports, ""].join("\n");
 };
 
 const writeConsumer = (
@@ -239,7 +251,7 @@ const prepare = (): InstalledSetup => {
   const scratchDirectory = mkdtempSync(Path.join(tmpdir(), "typeglass-consumer-"));
 
   try {
-    if (!existsSync(Path.join(repositoryRoot, "dist", "index.d.ts"))) {
+    if (!existsSync(Path.join(repositoryRoot, "dist", "stack.d.ts"))) {
       run("vp", ["pack", "-F", "typeglass"], repositoryRoot);
     }
 
@@ -364,7 +376,7 @@ describe("installed package consumer", () => {
     rmSync(setup.scratchDirectory, { recursive: true, force: true });
   });
 
-  it("reads and draws every class from the packed root and subpaths, including symlinks", async () => {
+  it("reads and draws every class from the packed subpaths, including symlinks", async () => {
     const sourcePath = Path.join(
       setup.repositoryRoot,
       ".vp",
@@ -388,7 +400,7 @@ describe("installed package consumer", () => {
       rmSync(sourcePath, { force: true });
     }
 
-    const names = [...rootExports, ...subpathExports, ...ownExports];
+    const names = [...namespaceExports, ...subpathExports, ...ownExports];
 
     for (const consumer of [setup.real, setup.linked]) {
       const drawings = await drawingsFrom(
@@ -402,7 +414,7 @@ describe("installed package consumer", () => {
         const expected = sourceDrawings.get(`source${drawnClass.kind}`);
 
         expect(expected).not.toBeNull();
-        expect(drawings.get(`root${drawnClass.kind}`)).toBe(expected);
+        expect(drawings.get(`namespace${drawnClass.kind}`)).toBe(expected);
         expect(drawings.get(`subpath${drawnClass.kind}`)).toBe(expected);
       }
 
@@ -416,7 +428,8 @@ describe("installed package consumer", () => {
     const consumerDirectory = Path.join(setup.scratchDirectory, "open-shapes");
 
     const source = [
-      'import { Graph, TypedMap } from "typeglass";',
+      'import { Graph } from "typeglass/graph";',
+      'import { TypedMap } from "typeglass/typed-map";',
       'const objectValue: object = { name: "Ada" };',
       "const emptyValue: {} = {};",
       'const user = { name: "Ada" };',
@@ -465,22 +478,19 @@ describe("installed package consumer", () => {
       const consumerDirectory = Path.join(setup.scratchDirectory, `random-${kind}`);
 
       const source = [
-        "import {",
-        "  Bits,",
-        "  Graph,",
-        "  Heap,",
-        "  List,",
-        "  Matrix,",
-        "  MutableQueue,",
-        "  MutableStack,",
-        "  OrderedSet,",
-        "  Queue,",
-        "  Stack,",
-        "  Trie,",
-        "  TypedMap,",
-        "  compareNumbers,",
-        "  reverseOrder,",
-        '} from "typeglass";',
+        'import { Bits } from "typeglass/bits";',
+        'import { Graph } from "typeglass/graph";',
+        'import { Heap } from "typeglass/heap";',
+        'import { List } from "typeglass/list";',
+        'import { Matrix } from "typeglass/matrix";',
+        'import { MutableQueue } from "typeglass/mutable-queue";',
+        'import { MutableStack } from "typeglass/mutable-stack";',
+        'import { OrderedSet } from "typeglass/ordered-set";',
+        'import { Queue } from "typeglass/queue";',
+        'import { Stack } from "typeglass/stack";',
+        'import { Trie } from "typeglass/trie";',
+        'import { TypedMap } from "typeglass/typed-map";',
+        'import { compareNumbers, reverseOrder } from "typeglass/comparator";',
         ...cases.map((item, index) => `export const case${index} = ${item.expression};`),
         "",
       ].join("\n");

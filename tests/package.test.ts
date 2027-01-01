@@ -10,6 +10,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import manifest from "../package.json" with { type: "json" };
 import { bundleVirtual } from "../tools/bundler";
+import { packageExports } from "../tools/package-exports";
 
 const root = process.cwd();
 
@@ -33,7 +34,7 @@ const withPackageRoot = async <Result>(
 };
 
 const runNode = (source: string): string => {
-  const result = spawnSync(process.execPath, ["-e", source], {
+  const result = spawnSync(process.execPath, ["--input-type=module", "-e", source], {
     cwd: root,
     encoding: "utf-8",
   });
@@ -52,7 +53,7 @@ const generatedEntries = (): string => {
     '// Generated from package.json "exports" by tests/package.test.ts.',
     "// oxlint-disable oxc/no-barrel-file, anti-slop/require-readable-spacing -- A list of every public entry. A bare import would not report an entry without types.",
     ...keys
-      .map((key) => JSON.stringify(key === "." ? "typeglass" : `typeglass/${key.slice(2)}`))
+      .map((key) => JSON.stringify(`typeglass/${key.slice(2)}`))
       .map((specifier) => `export type * as ${specifier} from ${specifier};`),
     "",
   ].join("\n");
@@ -64,27 +65,12 @@ interface ExportEntry {
   readonly dts: string;
 }
 
-const exportEntries = (): readonly ExportEntry[] => {
-  const entries: ExportEntry[] = [];
-
-  for (const [name, value] of Object.entries(manifest.exports)) {
-    if (name === "./package.json") {
-      continue;
-    }
-
-    const target = typeof value === "string" ? value : value.default;
-
-    if (typeof target !== "string") {
-      throw new TypeError(`Export ${name} has no default JavaScript target`);
-    }
-
+const exportEntries = (): readonly ExportEntry[] =>
+  packageExports().map(({ key, target }) => {
     const js = Path.join(root, target);
 
-    entries.push({ dts: js.replace(/\.js$/u, ".d.ts"), js, name });
-  }
-
-  return entries;
-};
+    return { dts: js.replace(/\.js$/u, ".d.ts"), js, name: key };
+  });
 
 const declaredValues = (
   program: ts.Program,
@@ -201,6 +187,31 @@ const undocumentedExports = (): readonly string[] => {
   return missing.toSorted();
 };
 
+const publishedClasses = async (entry: ExportEntry) => {
+  const loaded: unknown = await import(pathToFileURL(entry.js).href);
+
+  if (typeof loaded !== "object" || loaded === null) {
+    throw new Error(`Invalid module ${entry.name}`);
+  }
+
+  const hook = Symbol.for("nodejs.util.inspect.custom");
+  const classes: { name: string; registered: boolean }[] = [];
+
+  for (const [name, value] of Object.entries(loaded)) {
+    if (
+      typeof value === "function" &&
+      Function.prototype.toString.call(value).startsWith("class ")
+    ) {
+      const prototype: unknown = Object.getOwnPropertyDescriptor(value, "prototype")?.value;
+      const registered = typeof prototype === "object" && prototype !== null && hook in prototype;
+
+      classes.push({ name, registered });
+    }
+  }
+
+  return classes;
+};
+
 describe("built package", () => {
   it("matches each public module's runtime exports to its declarations", async () => {
     await expect(moduleExportMismatches()).resolves.toStrictEqual([]);
@@ -219,28 +230,43 @@ describe("built package", () => {
     expect(actual).toBe(generatedEntries());
   });
 
-  it("prints through the node entry point", () => {
+  it("rejects the package root", () => {
+    expect(Object.hasOwn(manifest.exports, ".")).toBe(false);
+
     expect(
-      runNode(
-        'import("node:util").then(async ({ inspect }) => { const { Stack } = await import("typeglass"); console.log(inspect(Stack.of(1, 2))); })'
-      )
-    ).toBe("Stack(2) [ 1, 2 ]");
+      runNode(`
+        import assert from "node:assert/strict";
+        await assert.rejects(import("typeglass"));
+      `)
+    ).toBe("");
   });
 
   it("prints subpath imports after typeglass/inspect", () => {
     expect(
-      runNode(
-        '(async () => { const { inspect } = await import("node:util"); const { Stack } = await import("typeglass/stack"); console.log(inspect(Stack.of(1, 2))); await import("typeglass/inspect"); console.log(inspect(Stack.of(1, 2))); })()'
-      )
-    ).toBe("Stack {}\nStack(2) [ 1, 2 ]");
+      runNode(`
+        import assert from "node:assert/strict";
+        import { inspect } from "node:util";
+        import { Stack } from "typeglass/stack";
+
+        const stack = Stack.of(1, 2);
+        const hook = Symbol.for("nodejs.util.inspect.custom");
+        assert.equal(hook in stack, false);
+        await import("typeglass/inspect");
+        assert.equal(hook in stack, true);
+        assert.equal(inspect(stack), "Stack(2) " + inspect([1, 2]));
+      `)
+    ).toBe("");
   });
 
-  it("keeps the Matrix class identical across entry points", () => {
-    expect(
-      runNode(
-        '(async () => { const { Matrix } = await import("typeglass"); const { Matrix: Standalone } = await import("typeglass/matrix"); process.stdout.write(String(Matrix === Standalone)); })()'
-      )
-    ).toBe("true");
+  it("installs inspection for every published structure", async () => {
+    await import("../dist/inspect.js");
+
+    const modules = await Promise.all(exportEntries().map(publishedClasses));
+    const classes = modules.flat();
+    const unregistered = classes.filter((item) => !item.registered).map((item) => item.name);
+
+    expect(classes.map((item) => item.name)).toContain("Stack");
+    expect(unregistered).toStrictEqual([]);
   });
 
   it("adds nothing to browser and node bundles", async () => {
@@ -248,7 +274,7 @@ describe("built package", () => {
       const results = await Promise.all(
         (["node", "browser"] as const).map(async (platform) => {
           const result = await bundleVirtual(
-            'import { Stack } from "typeglass"; globalThis.bundleTarget = Stack;',
+            'import { Stack } from "typeglass/stack"; globalThis.bundleTarget = Stack;',
             { platform, root: packageRoot }
           );
 

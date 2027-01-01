@@ -1,5 +1,9 @@
 /** Standalone check that the built package prints through Node, Bun and Deno inspection. */
-import { Matrix, Stack, TypedMap } from "../dist/node.js";
+// oxlint-disable-next-line import/no-unassigned-import -- Loading inspect installs the runtime hooks.
+import "../dist/inspect.js";
+import { Matrix } from "../dist/matrix.js";
+import { Stack } from "../dist/stack.js";
+import { TypedMap } from "../dist/typed-map.js";
 
 const cases: readonly (readonly [value: object, expected: string])[] = [
   [Stack.of(1, 2), "Stack(2) [ 1, 2 ]"],

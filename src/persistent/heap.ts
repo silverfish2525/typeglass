@@ -1,6 +1,7 @@
 import type { Comparator, Direction, NaturalComparator } from "../comparator";
-import { compareBigInts, compareNumbers, compareStrings, requireRealOrder } from "../comparator";
+import { compareBigInts, compareNumbers, compareStrings } from "../comparator";
 import { toItems } from "../internal/array";
+import { requireRealOrder } from "../internal/natural-order";
 import type { Checked, Meet, ViewEvidence, Widen } from "../types/literal";
 import type { BuiltInOrder, IsKnownDirection, PossibleOrder, Run, Scalar } from "../types/order";
 

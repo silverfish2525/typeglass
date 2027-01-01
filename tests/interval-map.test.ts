@@ -1,7 +1,8 @@
 import { describe, expect, expectTypeOf, it } from "vite-plus/test";
 
-import { MutableIntervalMap, compareNumbers, compareStrings, reverseOrder } from "../src";
+import { compareNumbers, compareStrings, reverseOrder } from "../src/comparator";
 import { read } from "../src/internal/array";
+import { MutableIntervalMap } from "../src/mutable/interval-map";
 
 type NumberValue = number | undefined;
 

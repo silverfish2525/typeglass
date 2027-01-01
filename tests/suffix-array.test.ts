@@ -2,7 +2,7 @@
 
 import { describe, expect, it } from "vite-plus/test";
 
-import { SuffixArray } from "../src";
+import { SuffixArray } from "../src/persistent/suffix-array";
 
 const naiveIndexes = (text: string, pattern: string): readonly number[] => {
   if (pattern.length === 0) {

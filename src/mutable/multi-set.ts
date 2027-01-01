@@ -1,5 +1,5 @@
 import type { Comparator } from "../comparator";
-import { requireRealOrder } from "../comparator";
+import { requireRealOrder } from "../internal/natural-order";
 import type { Writes } from "../types/literal";
 import { MutableOrderedSet } from "./ordered-set";
 

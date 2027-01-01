@@ -5,8 +5,12 @@
  */
 import { availableParallelism } from "node:os";
 
-import { allDistances, Graph, KdTree, Matrix, WordMatcher } from "../dist/index.js";
+import { allDistances } from "../dist/all-distances.js";
+import { Graph } from "../dist/graph.js";
+import { KdTree } from "../dist/kd-tree.js";
+import { Matrix } from "../dist/matrix.js";
 import { createPool } from "../dist/parallel.js";
+import { WordMatcher } from "../dist/word-matcher.js";
 
 const THREAD_COUNTS = [2, 4, 8];
 const REPEATS = 3;

@@ -1,18 +1,16 @@
-import {
-  Bits,
-  Graph,
-  Heap,
-  List,
-  Matrix,
-  MutableHeap,
-  MutableQueue,
-  MutableStack,
-  OrderedSet,
-  Queue,
-  Stack,
-  Trie,
-  TypedMap,
-} from "../../src/index";
+import { Bits } from "typeglass/bits";
+import { Graph } from "typeglass/graph";
+import { Heap } from "typeglass/heap";
+import { List } from "typeglass/list";
+import { Matrix } from "typeglass/matrix";
+import { MutableHeap } from "typeglass/mutable-heap";
+import { MutableQueue } from "typeglass/mutable-queue";
+import { MutableStack } from "typeglass/mutable-stack";
+import { OrderedSet } from "typeglass/ordered-set";
+import { Queue } from "typeglass/queue";
+import { Stack } from "typeglass/stack";
+import { Trie } from "typeglass/trie";
+import { TypedMap } from "typeglass/typed-map";
 
 const r = <const Values extends readonly number[]>(...values: Values): Values => values;
 

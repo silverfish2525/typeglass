@@ -1,7 +1,7 @@
 import { describe, expect, expectTypeOf, it } from "vite-plus/test";
 
-import { Bits } from "../src";
-import type { BitIndex, Value } from "../src";
+import { Bits } from "../src/entries/bits";
+import type { BitIndex, Value } from "../src/entries/bits";
 
 const either = <First, Second>(first: First, second: Second, useFirst: boolean): First | Second =>
   useFirst ? first : second;

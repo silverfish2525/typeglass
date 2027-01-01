@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { MutableMultiMap, MutableMultiSet, compareNumbers, reverseOrder } from "../src";
-import type { Comparator } from "../src";
+import { compareNumbers, reverseOrder } from "../src/comparator";
+import type { Comparator } from "../src/comparator";
 import { read } from "../src/internal/array";
+import { MutableMultiMap } from "../src/mutable/multi-map";
+import { MutableMultiSet } from "../src/mutable/multi-set";
 
 type Entry<K, V> = readonly [K, V];
 

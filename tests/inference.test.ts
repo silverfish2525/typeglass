@@ -1,6 +1,12 @@
 import { describe, expect, expectTypeOf, it } from "vite-plus/test";
 
-import { Graph, Heap, Matrix, OrderedSet, Queue, Stack, TypedMap } from "../src";
+import { Matrix } from "../src/entries/matrix";
+import { TypedMap } from "../src/entries/typed-map";
+import { Graph } from "../src/persistent/graph";
+import { Heap } from "../src/persistent/heap";
+import { OrderedSet } from "../src/persistent/ordered-set";
+import { Queue } from "../src/persistent/queue";
+import { Stack } from "../src/persistent/stack";
 
 const optionalLast = (items: readonly [1, 2?]) => Stack.from(items).at(-1);
 

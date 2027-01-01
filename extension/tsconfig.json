@@ -3,7 +3,10 @@
   "compilerOptions": {
     "types": ["node", "vscode"],
     "isolatedDeclarations": false,
-    "declaration": false
+    "declaration": false,
+    "paths": {
+      "typeglass/*": ["../dist/*"]
+    }
   },
   "include": ["src", "tests", "sample"]
 }

@@ -6,8 +6,8 @@
 
 import { describe, expect, expectTypeOf, it } from "vite-plus/test";
 
-import { Dictionary } from "../src";
 import { FieldTable } from "../src/internal/field-table";
+import { Dictionary } from "../src/persistent/dictionary";
 import type { Rejected } from "../src/types/literal";
 
 type Value = number | string | undefined;

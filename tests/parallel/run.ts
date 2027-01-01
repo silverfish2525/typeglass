@@ -3,8 +3,11 @@ import { readFileSync } from "node:fs";
 import { setTimeout as delay } from "node:timers/promises";
 
 import { distancesFrom, shortestPath } from "../../dist/graph-algorithms.js";
-import { Graph, KdTree, Matrix, WordMatcher } from "../../dist/index.js";
+import { Graph } from "../../dist/graph.js";
+import { KdTree } from "../../dist/kd-tree.js";
+import { Matrix } from "../../dist/matrix.js";
 import { createPool } from "../../dist/parallel.js";
+import { WordMatcher } from "../../dist/word-matcher.js";
 
 const setJobLimit = async (specifier: string): Promise<void> => {
   const loaded: unknown = await import(specifier);

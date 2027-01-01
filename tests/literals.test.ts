@@ -1,22 +1,18 @@
 // oxlint-disable typescript/no-unsafe-enum-assignment -- Tests exercise enum and plain spellings.
 import { describe, expect, expectTypeOf, it } from "vite-plus/test";
 
-import {
-  Graph,
-  Heap,
-  Matrix,
-  MutableDeque,
-  MutableQueue,
-  MutableStack,
-  OrderedSet,
-  Queue,
-  Stack,
-  Trie,
-  TypedMap,
-  compareNumbers,
-  compareStrings,
-  reverseOrder,
-} from "../src";
+import { compareNumbers, compareStrings, reverseOrder } from "../src/comparator";
+import { Matrix } from "../src/entries/matrix";
+import { TypedMap } from "../src/entries/typed-map";
+import { MutableDeque } from "../src/mutable/deque";
+import { MutableQueue } from "../src/mutable/queue";
+import { MutableStack } from "../src/mutable/stack";
+import { Graph } from "../src/persistent/graph";
+import { Heap } from "../src/persistent/heap";
+import { OrderedSet } from "../src/persistent/ordered-set";
+import { Queue } from "../src/persistent/queue";
+import { Stack } from "../src/persistent/stack";
+import { Trie } from "../src/persistent/trie";
 
 declare enum EnumTrieWord {
   Admin = "admin",

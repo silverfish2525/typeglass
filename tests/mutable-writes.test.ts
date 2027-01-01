@@ -1,28 +1,26 @@
 import { describe, expect, expectTypeOf, it } from "vite-plus/test";
 
-import {
-  BitSet,
-  BloomFilter,
-  DisjointSet,
-  FenwickTree,
-  IndexedHeap,
-  LazySegmentTree,
-  LfuCache,
-  LruCache,
-  MutableDeque,
-  MutableHeap,
-  MutableIntervalMap,
-  MutableMultiMap,
-  MutableMultiSet,
-  MutableOrderedMap,
-  MutableOrderedSet,
-  MutableQueue,
-  MutableSequence,
-  MutableStack,
-  MutableTrie,
-  SegmentTree,
-  compareNumbers,
-} from "../src";
+import { compareNumbers } from "../src/comparator";
+import { BitSet } from "../src/mutable/bit-set";
+import { BloomFilter } from "../src/mutable/bloom-filter";
+import { MutableDeque } from "../src/mutable/deque";
+import { DisjointSet } from "../src/mutable/disjoint-set";
+import { FenwickTree } from "../src/mutable/fenwick-tree";
+import { MutableHeap } from "../src/mutable/heap";
+import { IndexedHeap } from "../src/mutable/indexed-heap";
+import { MutableIntervalMap } from "../src/mutable/interval-map";
+import { LazySegmentTree } from "../src/mutable/lazy-segment-tree";
+import { LfuCache } from "../src/mutable/lfu-cache";
+import { LruCache } from "../src/mutable/lru-cache";
+import { MutableMultiMap } from "../src/mutable/multi-map";
+import { MutableMultiSet } from "../src/mutable/multi-set";
+import { MutableOrderedMap } from "../src/mutable/ordered-map";
+import { MutableOrderedSet } from "../src/mutable/ordered-set";
+import { MutableQueue } from "../src/mutable/queue";
+import { SegmentTree } from "../src/mutable/segment-tree";
+import { MutableSequence } from "../src/mutable/sequence";
+import { MutableStack } from "../src/mutable/stack";
+import { MutableTrie } from "../src/mutable/trie";
 
 const exactWrites: readonly (readonly [name: string, check: () => void])[] = [
   [

@@ -1,14 +1,10 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import {
-  MutableOrderedMap,
-  MutableOrderedSet,
-  OrderedSet,
-  compareNumbers,
-  compareStrings,
-  reverseOrder,
-} from "../src";
+import { compareNumbers, compareStrings, reverseOrder } from "../src/comparator";
 import { read } from "../src/internal/array";
+import { MutableOrderedMap } from "../src/mutable/ordered-map";
+import { MutableOrderedSet } from "../src/mutable/ordered-set";
+import { OrderedSet } from "../src/persistent/ordered-set";
 
 type Value = number | undefined;
 

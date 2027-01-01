@@ -1,8 +1,9 @@
 // oxlint-disable eslint/complexity -- These verifiers parse each visible shape and its edge cases explicitly.
 import stringWidth from "string-width";
 
-import { Graph, Matrix } from "../../src/index";
-import type { Matrix as MatrixType } from "../../src/index";
+import { Matrix } from "../../src/entries/matrix";
+import type { Matrix as MatrixType } from "../../src/entries/matrix";
+import { Graph } from "../../src/persistent/graph";
 
 export interface DrawingCase {
   readonly expression: string;

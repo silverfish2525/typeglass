@@ -1,7 +1,7 @@
 import { describe, expect, expectTypeOf, it } from "vite-plus/test";
 
-import { Bits } from "../src";
-import type { BitIndex, Count, FromNumber, Value, Word } from "../src";
+import { Bits } from "../src/entries/bits";
+import type { BitIndex, Count, FromNumber, Value, Word } from "../src/entries/bits";
 import type {
   AndWords,
   EqualWords,

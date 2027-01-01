@@ -7,14 +7,6 @@ export interface PackageExport {
   readonly target: string;
 }
 
-const exportTarget = (value: (typeof manifest.exports)[keyof typeof manifest.exports]): string => {
-  if (typeof value === "string") {
-    return value;
-  }
-
-  return value.default;
-};
-
 /** Every public export-map key except `./package.json`, in manifest order. */
 export const packageExports = (): readonly PackageExport[] => {
   const entries: PackageExport[] = [];
@@ -26,8 +18,8 @@ export const packageExports = (): readonly PackageExport[] => {
 
     entries.push({
       key,
-      name: key === "." ? "." : key.slice(2),
-      target: exportTarget(value),
+      name: key.slice(2),
+      target: value,
     });
   }
 

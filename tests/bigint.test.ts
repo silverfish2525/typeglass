@@ -1,7 +1,9 @@
 import { describe, expect, expectTypeOf, it } from "vite-plus/test";
 
-import { Heap, OrderedSet, compareBigInts, compareNumbers, reverseOrder } from "../src";
-import type { NaturalComparator } from "../src";
+import { compareBigInts, compareNumbers, reverseOrder } from "../src/comparator";
+import type { NaturalComparator } from "../src/comparator";
+import { Heap } from "../src/persistent/heap";
+import { OrderedSet } from "../src/persistent/ordered-set";
 
 const longA =
   1_000_000_000_000_000_000_000_000_000_000_000_000_000_000_000_000_000_000_000_000_000_000_000_000_000_000_000_000_000_000_000_000_000n;
