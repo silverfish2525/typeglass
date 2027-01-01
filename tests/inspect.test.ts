@@ -294,6 +294,9 @@ describe("inspection", () => {
     const list = exported.List.of(1, 2, 3, 4, 5);
 
     expect(inspect(list, { maxArrayLength: 2 })).toBe("List(5) [ 1, 2, ... 3 more items ]");
+    expect(inspect(list, { maxArrayLength: -1 })).toBe("List(5) [ ... 5 more items ]");
+    expect(inspect(list, { maxArrayLength: Number.NaN })).toBe("List(5) [  ]");
+    expect(inspect(list, { maxArrayLength: 1.5 })).toBe("List(5) [ 1, 2, ... 3.5 more items ]");
     expect(inspect(list, { maxArrayLength: 0 })).toBe("List(5) [ ... 5 more items ]");
     expect(inspect(list, { maxArrayLength: null })).toBe("List(5) [ 1, 2, 3, 4, 5 ]");
     expect(inspect(list, { maxArrayLength: Infinity })).toBe("List(5) [ 1, 2, 3, 4, 5 ]");

@@ -1,9 +1,10 @@
+import manifest from "../../package.json" with { type: "json" };
 import { at as readAt } from "../internal/array";
 
 export { at } from "../internal/array";
 
 export const PARALLEL_PROTOCOL = "typeglass/parallel";
-export const PARALLEL_VERSION = "0.4.1";
+export const PARALLEL_VERSION: string = manifest.version;
 
 export const check: (condition: boolean, message: string) => asserts condition = (
   condition,

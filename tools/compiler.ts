@@ -1,5 +1,10 @@
 /** Structured project loading and diagnostic collection through tsrs/sync. */
-import { API, DiagnosticCategory } from "tsrs/sync";
+import {
+  API,
+  DiagnosticCategory,
+  formatDiagnostics,
+  sortAndDeduplicateDiagnostics,
+} from "tsrs/sync";
 import type { Checker, Diagnostic, Program } from "tsrs/sync";
 
 const errorCategory: number = DiagnosticCategory.Error;
@@ -7,16 +12,14 @@ const errorCategory: number = DiagnosticCategory.Error;
 export const isErrorDiagnostic = (diagnostic: Diagnostic): boolean =>
   diagnostic.category === errorCategory;
 
-export interface CompilerDiagnostic {
-  readonly code: number;
-  readonly column: number;
-  readonly file: string;
-  readonly line: number;
-  readonly message: string;
-}
+const diagnosticHost = {
+  getCurrentDirectory: () => process.cwd(),
+  getCanonicalFileName: (fileName: string) => fileName,
+  getNewLine: () => "\n",
+};
 
-export const formatCompilerDiagnostic = (diagnostic: CompilerDiagnostic): string =>
-  `${diagnostic.file}(${String(diagnostic.line)},${String(diagnostic.column)}) TS${String(diagnostic.code)}: ${diagnostic.message}`;
+export const formatCompilerDiagnostic = (diagnostic: Diagnostic): string =>
+  formatDiagnostics([diagnostic], diagnosticHost).trimEnd();
 
 export const withCompiler = <Result>(
   config: string,
@@ -42,7 +45,7 @@ export const withCompiler = <Result>(
 export const configDiagnostics = (
   config: string,
   extraRoots: readonly string[] = []
-): readonly CompilerDiagnostic[] =>
+): readonly Diagnostic[] =>
   withCompiler(
     config,
     (program, _checker, configErrors) => {
@@ -54,41 +57,7 @@ export const configDiagnostics = (
         ...program.getGlobalDiagnostics(),
       ];
 
-      const seen = new Set<string>();
-
-      const diagnostics: CompilerDiagnostic[] = [];
-
-      for (const diagnostic of raw) {
-        if (!isErrorDiagnostic(diagnostic)) {
-          continue;
-        }
-
-        const file = diagnostic.fileName ?? "";
-        const line = (diagnostic.startPosition?.line ?? 0) + 1;
-        const column = (diagnostic.startPosition?.character ?? 0) + 1;
-        const key = `${file}:${String(line)}:${String(column)}:${String(diagnostic.code)}:${diagnostic.text}`;
-
-        if (seen.has(key)) {
-          continue;
-        }
-
-        seen.add(key);
-        diagnostics.push({
-          code: diagnostic.code,
-          column,
-          file,
-          line,
-          message: diagnostic.text,
-        });
-      }
-
-      return diagnostics.toSorted(
-        (left, right) =>
-          left.file.localeCompare(right.file) ||
-          left.line - right.line ||
-          left.column - right.column ||
-          left.code - right.code
-      );
+      return sortAndDeduplicateDiagnostics(raw.filter(isErrorDiagnostic));
     },
     extraRoots
   );

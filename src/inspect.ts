@@ -67,19 +67,10 @@ const row = <Type extends object>(
   },
 });
 
-const collect = <Item>(items: Iterable<Item>, limit: number) => {
-  const result: Item[] = [];
-
-  for (const item of items) {
-    if (result.length >= limit) {
-      break;
-    }
-
-    result.push(item);
-  }
-
-  return result;
-};
+const collect = <Item>(items: Iterable<Item>, limit: number): Item[] =>
+  Iterator.from(items)
+    .take(Number.isNaN(limit) ? Infinity : Math.max(0, Math.ceil(limit)))
+    .toArray();
 
 const block = (name: string, size: number, parts: readonly string[], more: number) => {
   const body = parts.join(", ");

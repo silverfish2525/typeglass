@@ -40,21 +40,8 @@ const isAlias = (symbol: CompilerSymbol): boolean =>
   // oxlint-disable-next-line no-bitwise -- SymbolFlags is a bit mask.
   (symbol.flags & SymbolFlags.Alias) !== 0;
 
-const resolveAlias = (checker: Checker, symbol: CompilerSymbol): CompilerSymbol => {
-  let current = symbol;
-
-  while (isAlias(current)) {
-    const next = checker.getAliasedSymbol(current);
-
-    if (next === current) {
-      break;
-    }
-
-    current = next;
-  }
-
-  return current;
-};
+const resolveAlias = (checker: Checker, symbol: CompilerSymbol): CompilerSymbol =>
+  isAlias(symbol) ? checker.getAliasedSymbol(symbol) : symbol;
 
 const isInternal = (checker: Checker, symbol: CompilerSymbol): boolean =>
   symbol.getJsDocTags(checker).some((tag) => tag.name === "internal");

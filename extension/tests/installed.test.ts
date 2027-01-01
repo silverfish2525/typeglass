@@ -308,7 +308,7 @@ const drawingsFrom = async (
         throw new Error(`Missing type for ${name} in ${fileName}`);
       }
 
-      const model = await readModel(type, project.checker, signal);
+      const model = await readModel(type, project, signal);
 
       drawings.set(name, model === null ? null : draw(model));
     }

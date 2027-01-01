@@ -22,6 +22,6 @@ Run `vp run ci` for everything that a pull request must pass. [AGENTS.md](AGENTS
 
 ## Releasing
 
-1. In a pull request, set the new version in package.json and in `PARALLEL_VERSION` in src/threads/parallel-protocol.ts, and add a `## v1.2.3` section to CHANGELOG.md. `vp run ci` fails when the two versions differ.
+1. In a pull request, set the new version in package.json, and add a `## v1.2.3` section to CHANGELOG.md.
 2. After the merge, tag that commit on main and push the tag: `git tag v1.2.3 && git push origin v1.2.3`.
 3. The publish workflow refuses a commit that is not on main or did not pass every check there, so wait for the checks of main first. It then tests and stages the package. A maintainer approves it on npm, and the workflow then creates the GitHub release.

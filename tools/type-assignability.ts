@@ -15,8 +15,9 @@ import { spawnSync } from "node:child_process";
 import * as FileSystem from "node:fs";
 import Path from "node:path";
 
+import type { Diagnostic } from "tsrs/sync";
+
 import { configDiagnostics, formatCompilerDiagnostic } from "./compiler";
-import type { CompilerDiagnostic } from "./compiler";
 
 type ClassName =
   | "Stack"
@@ -695,7 +696,7 @@ const viewRejectionCodes = new Set([
   2322, 2344, 2375, 2379, 2345, 2339, 2559, 2684, 2739, 2740, 2741, 2769,
 ]);
 
-const runTsrs = (config: string): readonly CompilerDiagnostic[] => configDiagnostics(config);
+const runTsrs = (config: string): readonly Diagnostic[] => configDiagnostics(config);
 
 const pairs: PairInfo[] = [];
 
@@ -733,19 +734,20 @@ for (const pair of pairs) {
 FileSystem.writeFileSync(`${directory}/probe.ts`, `${probeLines.join("\n")}\n`);
 
 const probeDiagnostics = runTsrs(writeConfig("tsconfig.p1.json", ["probe.ts"]));
-const probeErrors = new Map<number, CompilerDiagnostic[]>();
+const probeErrors = new Map<number, Diagnostic[]>();
 const probeUnexpected: string[] = [];
 
 for (const diagnostic of probeDiagnostics) {
-  if (Path.basename(diagnostic.file) !== "probe.ts") {
+  if (Path.basename(diagnostic.fileName ?? "") !== "probe.ts") {
     probeUnexpected.push(formatCompilerDiagnostic(diagnostic));
     continue;
   }
 
-  const existing = probeErrors.get(diagnostic.line) ?? [];
+  const line = (diagnostic.startPosition?.line ?? 0) + 1;
+  const existing = probeErrors.get(line) ?? [];
 
   existing.push(diagnostic);
-  probeErrors.set(diagnostic.line, existing);
+  probeErrors.set(line, existing);
 }
 
 if (probeErrors.has(trustTrueLine)) {
@@ -1848,10 +1850,11 @@ const viewRejectedLines = new Set<number>();
 let viewControlSeen = false;
 
 for (const diagnostic of finalDiagnostics) {
-  const base = Path.basename(diagnostic.file);
+  const line = (diagnostic.startPosition?.line ?? 0) + 1;
+  const base = Path.basename(diagnostic.fileName ?? "");
 
   if (base === "observed.ts") {
-    const info = observedLineInfo.get(diagnostic.line);
+    const info = observedLineInfo.get(line);
 
     if (info === undefined) {
       unexpected.push(formatCompilerDiagnostic(diagnostic));
@@ -1860,11 +1863,11 @@ for (const diagnostic of finalDiagnostics) {
         pair: info.pair,
         kind: info.kind,
         expression: info.expression,
-        message: diagnostic.message,
+        message: diagnostic.text,
       });
     }
   } else if (base === "checks.ts") {
-    const observation = checkLineInfo.get(diagnostic.line);
+    const observation = checkLineInfo.get(line);
 
     if (observation === undefined) {
       unexpected.push(formatCompilerDiagnostic(diagnostic));
@@ -1873,11 +1876,11 @@ for (const diagnostic of finalDiagnostics) {
         pair: observation.pair,
         kind: "runtime",
         expression: observation.expression,
-        message: diagnostic.message,
+        message: diagnostic.text,
       });
     }
   } else if (base === "widen.ts") {
-    const info = widenLineInfo.get(diagnostic.line);
+    const info = widenLineInfo.get(line);
 
     if (info === undefined) {
       unexpected.push(formatCompilerDiagnostic(diagnostic));
@@ -1885,11 +1888,11 @@ for (const diagnostic of finalDiagnostics) {
       rejectedWidenings.push({
         value: info.value,
         target: info.target,
-        message: diagnostic.message,
+        message: diagnostic.text,
       });
     }
   } else if (base === "views.ts") {
-    if (diagnostic.line === viewControlLine) {
+    if (line === viewControlLine) {
       if (diagnostic.code !== expectedAssignmentCode || viewControlSeen) {
         unexpected.push(
           `views.ts control: expected one TS${String(expectedAssignmentCode)}, got ${formatCompilerDiagnostic(diagnostic)}`
@@ -1897,20 +1900,20 @@ for (const diagnostic of finalDiagnostics) {
       } else {
         viewControlSeen = true;
       }
-    } else if (viewControlInfo.has(diagnostic.line)) {
+    } else if (viewControlInfo.has(line)) {
       unexpected.push(
-        `views.ts allowed control was refused (${viewControlInfo.get(diagnostic.line) ?? "unknown"}): ${formatCompilerDiagnostic(diagnostic)}`
+        `views.ts allowed control was refused (${viewControlInfo.get(line) ?? "unknown"}): ${formatCompilerDiagnostic(diagnostic)}`
       );
-    } else if (!viewLineInfo.has(diagnostic.line)) {
+    } else if (!viewLineInfo.has(line)) {
       unexpected.push(formatCompilerDiagnostic(diagnostic));
     } else if (!viewRejectionCodes.has(diagnostic.code)) {
       unexpected.push(
         `views.ts expected TS${String(expectedAssignmentCode)}: ${formatCompilerDiagnostic(diagnostic)}`
       );
-    } else if (viewRejectedLines.has(diagnostic.line)) {
+    } else if (viewRejectedLines.has(line)) {
       unexpected.push(`views.ts duplicate diagnostic: ${formatCompilerDiagnostic(diagnostic)}`);
     } else {
-      viewRejectedLines.add(diagnostic.line);
+      viewRejectedLines.add(line);
     }
   } else if (base === "program.ts") {
     unexpected.push(formatCompilerDiagnostic(diagnostic));

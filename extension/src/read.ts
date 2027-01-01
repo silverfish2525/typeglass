@@ -1,11 +1,11 @@
 // oxlint-disable-next-line import/no-nodejs-modules -- The extension runs in Node.js.
-import { existsSync, readFileSync } from "node:fs";
+import { readFile } from "node:fs/promises";
 // oxlint-disable-next-line import/no-nodejs-modules -- The extension runs in Node.js.
 import Path from "node:path";
 
 import { isClassDeclaration } from "tsrs/ast/is";
 import { ElementFlags } from "tsrs/async";
-import type { Checker, IntersectionType, Type } from "tsrs/async";
+import type { Checker, IntersectionType, Project, Type } from "tsrs/async";
 
 import type { Contents, GraphVertex, HeapOrder, StructureModel } from "./draw";
 
@@ -39,6 +39,7 @@ export class Budget {
 }
 
 interface ReadContext {
+  readonly program: Project["program"];
   readonly signal: AbortSignal;
   readonly budget: Budget;
   readonly depth: number;
@@ -165,51 +166,35 @@ const formatModelValue = (model: StructureModel): string | null => {
   return null;
 };
 
-interface PackageManifest {
-  readonly name?: string;
-}
+const packageNameFor = async (
+  program: Project["program"],
+  fileName: string
+): Promise<string | undefined> => {
+  const metadata = await program.getSourceFileMetadata(fileName);
+  const directory = metadata?.packageJsonDirectory;
 
-const packageNames = new Map<string, string | null>();
-
-const readPackageName = (manifestPath: string): string | null => {
-  // oxlint-disable-next-line node/no-sync, typescript/no-unsafe-assignment -- Class identity needs the nearest package name synchronously.
-  const manifest: PackageManifest = JSON.parse(readFileSync(manifestPath, "utf-8"));
-
-  return manifest.name ?? null;
-};
-
-const packageNameFor = (fileName: string): string | null => {
-  const directory = Path.dirname(fileName);
-  const cached = packageNames.get(directory);
-
-  if (cached !== undefined) {
-    return cached;
+  if (directory === undefined || directory === "") {
+    return undefined;
   }
 
-  let current = directory;
-  let name: string | null = null;
+  try {
+    const manifest: unknown = JSON.parse(
+      await readFile(Path.join(directory, "package.json"), "utf-8")
+    );
 
-  for (;;) {
-    const manifestPath = Path.join(current, "package.json");
-
-    // oxlint-disable-next-line node/no-sync -- Class identity needs the nearest package name synchronously.
-    if (existsSync(manifestPath)) {
-      name = readPackageName(manifestPath);
-      break;
+    if (
+      typeof manifest === "object" &&
+      manifest !== null &&
+      "name" in manifest &&
+      typeof manifest.name === "string"
+    ) {
+      return manifest.name;
     }
-
-    const parent = Path.dirname(current);
-
-    if (parent === current) {
-      break;
-    }
-
-    current = parent;
+  } catch {
+    return undefined;
   }
 
-  packageNames.set(directory, name);
-
-  return name;
+  return undefined;
 };
 
 const arrayElementType = async (type: Type, checker: Checker): Promise<Type | undefined> => {
@@ -989,7 +974,10 @@ const parserByKind: Readonly<Record<ClassKind, Parser>> = {
 
 const isClassKind = (name: string): name is ClassKind => Object.hasOwn(parserByKind, name);
 
-const typeglassClassKind = async (type: Type): Promise<ClassKind | undefined> => {
+const typeglassClassKind = async (
+  type: Type,
+  program: Project["program"]
+): Promise<ClassKind | undefined> => {
   if (type.isUnionType()) {
     return undefined;
   }
@@ -1004,9 +992,9 @@ const typeglassClassKind = async (type: Type): Promise<ClassKind | undefined> =>
     const node = await declaration.resolve();
 
     if (node !== undefined && isClassDeclaration(node)) {
-      const fileName = node.getSourceFile().fileName.replaceAll("\\", "/");
+      const { fileName } = node.getSourceFile();
 
-      if (packageNameFor(fileName) === "typeglass") {
+      if ((await packageNameFor(program, fileName)) === "typeglass") {
         return symbol.name;
       }
     }
@@ -1021,7 +1009,7 @@ const readModelFromType = async (
   context: ReadContext
 ): Promise<StructureModel | null> => {
   context.signal.throwIfAborted();
-  const kind = await typeglassClassKind(type);
+  const kind = await typeglassClassKind(type, context.program);
 
   if (kind === undefined || !type.isTypeReference()) {
     return null;
@@ -1034,11 +1022,11 @@ const readModelFromType = async (
 
 export const readModel = async (
   type: Type,
-  checker: Checker,
+  { checker, program }: Pick<Project, "checker" | "program">,
   signal: AbortSignal,
   budget = new Budget()
 ): Promise<StructureModel | null> => {
-  const context: ReadContext = { signal, budget, depth: 0 };
+  const context: ReadContext = { program, signal, budget, depth: 0 };
 
   return await readModelFromType(type, checker, context);
 };
