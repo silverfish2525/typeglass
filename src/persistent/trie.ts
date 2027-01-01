@@ -9,13 +9,15 @@ import type {
 } from "../types/literal";
 import type { DistinctOrder } from "../types/order";
 
-type HasWord<Words extends string, Known extends string, Query extends string> = [
-  Query & Words,
-] extends [never]
-  ? false
-  : [Query] extends [Known]
-    ? true
-    : boolean;
+type HasWord<Words extends string, Known extends string, Query extends string> = true extends
+  | IsOpenKey<Words>
+  | IsOpenKey<Query>
+  ? boolean
+  : [`${Query}` & `${Words}`] extends [never]
+    ? false
+    : [Query] extends [Known]
+      ? true
+      : boolean;
 
 /** The fixed text at the start of a pattern, or empty when a placeholder comes first. */
 type FixedPrefix<P extends string, Out extends string = ""> = P extends `${infer Head}${infer Tail}`

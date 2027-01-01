@@ -47,14 +47,26 @@ type AreEdgesClosed<A extends Adjacency> = [VertexOf<A>] extends [never]
     ? true
     : false;
 
+type SameType<Left, Right> =
+  // oxlint-disable-next-line typescript/no-unnecessary-type-parameters -- The equal-type test needs a deferred conditional parameter.
+  (<T>() => T extends Left ? 1 : 2) extends <T>() => T extends Right ? 1 : 2 ? true : false;
+
+type TargetsOf<A extends Adjacency> = A[keyof A][number] & string;
+
 type IsClosedGraph<A extends Adjacency> =
   true extends IsOpenKey<VertexOf<A>>
     ? false
     : undefined extends A[VertexOf<A>]
       ? false
-      : AreEdgesClosed<A> extends true
-        ? true
-        : false;
+      : SameType<TargetsOf<A>, `${TargetsOf<A>}`> extends true
+        ? AreEdgesClosed<A> extends true
+          ? true
+          : false
+        : SameType<TargetsOf<A>, Extract<VertexOf<A>, TargetsOf<A>>> extends true
+          ? AreEdgesClosed<A> extends true
+            ? true
+            : false
+          : false;
 
 type NeighborsOf<A extends Adjacency, Key extends string> = Key extends keyof A
   ? A[Key] extends readonly (infer Target extends string)[]

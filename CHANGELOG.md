@@ -1,5 +1,21 @@
 # Changelog
 
+## v0.4.1
+
+### v0.4.1 Wrong types that are now right
+
+- **String enums:** `Role.Admin` and `"admin"` are the same text when your code runs. `Graph`, `OrderedSet`, `Trie` and `TypedMap` could say that one was missing when the other was there. If you mix the two, the type is now `boolean` or a list of possible items. Code that uses only the enum, or only text, stays exact.
+- **Numeric enums:** `TypedMap.of(Status)` no longer claims to know every key, because a numeric enum also holds its numbers as keys.
+- A `Readonly` view of an `OrderedSet` is no longer accepted where other items are expected. Adding one of those could crash your comparator.
+
+### v0.4.1 Fixes
+
+- **`Dictionary`** frees the space of deleted keys at once. Reading what is left is fast again, without adding a key first.
+- **Pools:** a cancel signal that closes the pool while a job starts no longer leaves that job waiting.
+- **The lint rule** ignores classes of the same name from your own files, and looks through `satisfies`, `as` and `!`.
+- `recordCodec` refuses a schema that changes while it is read.
+- The documentation says what `peek` costs on a reversed `Queue`, and in which order `stronglyConnectedComponents` returns its parts.
+
 ## v0.4.0
 
 ### v0.4.0 Breaking changes

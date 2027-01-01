@@ -1,3 +1,7 @@
+// oxlint-disable import/no-nodejs-modules, node/no-sync -- The end-of-file test writes a temporary source file.
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import Path from "node:path";
+
 import type { Hover, LspMiddlewareContext } from "tsrs/vscode";
 import { afterAll, describe, expect, it } from "vite-plus/test";
 
@@ -55,6 +59,31 @@ describe("drawingAt", () => {
     await expect(drawingAt(snapshot, paramsFor("dynamicGraph"), signal)).resolves.toBe(
       ["Graph:", "  a → ?", "  b"].join("\n")
     );
+  });
+
+  it("draws a typeglass value with the cursor exactly at the end of the file", async () => {
+    const filePath = Path.resolve(".vp/extension-tests/hover-eof.ts");
+    const source = `import { Stack } from "../../src/index";\nexport const stack = Stack.of(1, 2, "three");\nstack`;
+
+    mkdirSync(Path.dirname(filePath), { recursive: true });
+    writeFileSync(filePath, source);
+    const eofSnapshot = await api.createSnapshot({ openFiles: [filePath] });
+
+    try {
+      await expect(
+        drawingAt(
+          eofSnapshot,
+          {
+            textDocument: { uri: `file://${filePath}` },
+            position: positionAt(source, source.length),
+          },
+          signal
+        )
+      ).resolves.toBe(stackDrawing);
+    } finally {
+      await eofSnapshot.dispose();
+      rmSync(filePath, { force: true });
+    }
   });
 
   it("returns undefined for positions past the end of the file", async () => {

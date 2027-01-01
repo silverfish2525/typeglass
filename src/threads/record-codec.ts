@@ -291,6 +291,11 @@ export function recordCodec(schema: object): RecordCodec<DynamicRecord> {
   }
 
   const entries: readonly (readonly [string, unknown])[] = Object.entries(schema);
+
+  if (entries.length !== names.length || entries.some(([name], index) => name !== names[index])) {
+    throw new TypeError("recordCodec requires enumerable string fields");
+  }
+
   const fields: Field[] = [];
 
   for (const [name, kind] of entries) {

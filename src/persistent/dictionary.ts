@@ -9,11 +9,13 @@ const dictionaryToken: unique symbol = Symbol("Dictionary");
  * Keys use SameValueZero, so `NaN` matches `NaN`, `-0` matches `0`, and object keys match by
  * identity. A stored `undefined` is distinguished from a missing key with {@link Dictionary.has}.
  * Iteration order is first insertion; a key that was deleted and added again may keep its old
- * position. Entries are stored in a persistent 32-way radix tree, so updates copy one tree path
+ * position or move to the end when a compaction rebuilds the table. Entries are stored in a
+ * persistent 32-way radix tree, so updates copy one tree path
  * and the shared key index only when a branch adds a key. `get` and `has` take O(1) expected
- * time, `set` and `delete` O(1) expected time for an existing key, `from` takes O(n) time and
- * space, and iteration takes O(n) time. The map never changes after creation, so iteration never
- * observes mutation.
+ * time, `from` takes O(n) time and space for `n` entries, and iteration takes time in the number
+ * of live entries. A chain of `set` or `delete` operations is amortized O(1) expected time; one
+ * that compacts takes O(n) time and space for `n` live entries. The map never changes after
+ * creation, so iteration never observes mutation.
  *
  * @typeParam K - Key type. Covariant because the map is immutable and reads widen safely.
  * @typeParam V - Value type. Covariant because the map is immutable and reads widen safely.
@@ -122,11 +124,14 @@ export class Dictionary<
   }
 
   /**
-   * Remove a key. An absent or already deleted key returns this same instance.
+   * Remove a key. An absent or already deleted key returns this same instance. Deleting all keys
+   * leaves at most the compaction slack of slots, not the historical slot count.
    *
    * @param key - Key to remove.
    * @returns A new dictionary without `key`, or this dictionary when absent.
-   * @remarks Time O(1) expected, Space O(1) path copy.
+   * @remarks Time amortized O(1) expected for a chain of deletes. A single delete that compacts
+   * takes O(n) time and O(n) space for `n` live entries; other deletes take O(1) expected time
+   * and O(1) path-copy space.
    */
   delete(key: K): Dictionary<K, V> {
     const next = this.#table.delete(key);
@@ -162,7 +167,8 @@ export class Dictionary<
    * Iterate keys in first-insertion order.
    *
    * @returns A lazy iterator over keys.
-   * @remarks The iterator is O(1) to create and O(n) to consume; it never mutates this version.
+   * @remarks The iterator is O(1) to create and O(live) to consume in the number of live
+   * entries; it never mutates this version.
    */
   *keys(): IterableIterator<K, undefined, unknown> {
     for (const [key] of this.#table.entries()) {
@@ -174,7 +180,8 @@ export class Dictionary<
    * Iterate values in first-insertion key order.
    *
    * @returns A lazy iterator over values.
-   * @remarks The iterator is O(1) to create and O(n) to consume; it never mutates this version.
+   * @remarks The iterator is O(1) to create and O(live) to consume in the number of live
+   * entries; it never mutates this version.
    */
   *values(): IterableIterator<V, undefined, unknown> {
     for (const [, value] of this.#table.entries()) {
@@ -186,7 +193,8 @@ export class Dictionary<
    * Iterate entries in first-insertion order.
    *
    * @returns A lazy iterator over readonly key-value pairs.
-   * @remarks The iterator is O(1) to create and O(n) to consume; it never mutates this version.
+   * @remarks The iterator is O(1) to create and O(live) to consume in the number of live
+   * entries; it never mutates this version.
    */
   *entries(): IterableIterator<readonly [K, V], undefined, unknown> {
     for (const entry of this.#table.entries()) {
@@ -198,7 +206,8 @@ export class Dictionary<
    * Iterate entries in first-insertion order, matching {@link Dictionary.entries}.
    *
    * @returns A lazy iterator over readonly key-value pairs.
-   * @remarks The iterator is O(1) to create and O(n) to consume; it never mutates this version.
+   * @remarks The iterator is O(1) to create and O(live) to consume in the number of live
+   * entries; it never mutates this version.
    */
   [Symbol.iterator](): IterableIterator<readonly [K, V], undefined, unknown> {
     return this.entries();

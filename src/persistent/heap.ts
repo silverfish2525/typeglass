@@ -104,7 +104,19 @@ interface HeapView<
   Values extends readonly T[],
   Order extends Direction,
 > {
-  readonly "~evidence"?: readonly [T, NonEmpty, Values, Order];
+  readonly "~evidence"?: readonly [T, (item: T) => T, NonEmpty, Values, Order];
+}
+
+/** Erased evidence shared by every heap result, including a union of receivers. */
+interface AnyHeapView {
+  readonly "~evidence"?: readonly [
+    unknown,
+    // oxlint-disable-next-line anti-slop/no-unknown-returns -- The erased view accepts any item type.
+    (item: never) => unknown,
+    boolean,
+    readonly unknown[],
+    Direction,
+  ];
 }
 
 /** What every possible heap accepts. An argument for one of several heaps must fit them all. */
@@ -171,7 +183,7 @@ export class Heap<
   Values extends readonly T[] = readonly T[],
   Order extends Direction = Direction,
 > {
-  declare readonly "~evidence"?: readonly [T, NonEmpty, Values, Order];
+  declare readonly "~evidence"?: readonly [T, (item: T) => T, NonEmpty, Values, Order];
   readonly #root: Branch<T> | null;
   readonly #compare: Comparator<T>;
   readonly #size: number;
@@ -301,7 +313,7 @@ export class Heap<
     this: Checked<ViewEvidence<S>, S>,
     value: Value
   ): HeapPush<S, Value>;
-  push(value: T): HeapView<unknown, boolean, readonly unknown[], Direction> | never {
+  push(value: T): AnyHeapView | never {
     return new Heap(
       construct,
       meld(this.#root, leaf(value), this.#compare),
@@ -337,7 +349,7 @@ export class Heap<
   pop<S extends object>(
     this: Checked<HeapFilled<S, "This heap may be empty. Check isNonEmpty() or use tryPop().">, S>
   ): HeapPop<S>;
-  pop(): readonly [unknown, HeapView<unknown, boolean, readonly unknown[], Direction>] | never {
+  pop(): readonly [unknown, AnyHeapView] | never {
     const root = this.#root;
 
     if (root === null) {

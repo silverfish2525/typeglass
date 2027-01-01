@@ -1583,6 +1583,46 @@ const persistentViews: readonly PersistentViewCase[] = [
   },
 ];
 
+interface WidenedViewCase {
+  readonly name: string;
+  readonly expression: string;
+  readonly exactType: string;
+  readonly wideType: string;
+  readonly writer: string;
+  readonly query: string;
+  readonly omit: string;
+}
+
+const widenedViews: readonly WidenedViewCase[] = [
+  {
+    name: "Heap",
+    expression: "Heap.of(1, 2)",
+    exactType: "Readonly<Heap<number>>",
+    wideType: "Heap<number | string>",
+    writer: "push",
+    query: "peek",
+    omit: "tryPeek",
+  },
+  {
+    name: "OrderedSet",
+    expression: "OrderedSet.of(1, 2)",
+    exactType: "Readonly<OrderedSet<number>>",
+    wideType: "OrderedSet<number | string>",
+    writer: "add",
+    query: "has",
+    omit: "size",
+  },
+  {
+    name: "DisjointSet",
+    expression: "DisjointSet.of(1)",
+    exactType: "Readonly<DisjointSet<1>>",
+    wideType: "DisjointSet<number | string>",
+    writer: "add",
+    query: "find",
+    omit: "size",
+  },
+];
+
 const persistentImportName = (name: string): string => {
   if (name === "HeapBigInt") {
     return "Heap";
@@ -1716,6 +1756,31 @@ for (const item of persistentViews) {
   for (const call of item.rejected) {
     viewsLines.push(`pview_${item.name}_${call.kind}${call.call};`);
     viewLineInfo.set(viewsLines.length, `${item.name} ${call.kind} rejected ${call.call}`);
+  }
+}
+
+for (const item of widenedViews) {
+  const base = `wvBase_${item.name}`;
+
+  viewsLines.push(
+    `const ${base} = ${item.expression};`,
+    `export const wvExact_${item.name}: ${item.exactType} = ${base};`,
+    `export const wvExact_${item.name}_present: ExpectValue<typeof wvExact_${item.name}> = true;`,
+    `export const wvExactPick_${item.name}: Pick<typeof ${base}, "~evidence" | ${quote(item.writer)}> = ${base};`,
+    `export const wvExactPick_${item.name}_present: ExpectValue<typeof wvExactPick_${item.name}> = true;`
+  );
+
+  const widenedTargets: readonly (readonly [string, string, string])[] = [
+    ["readonly", `Readonly<${item.wideType}>`, base],
+    ["pickEvidence", `Pick<${item.wideType}, "~evidence" | ${quote(item.writer)}>`, base],
+    ["pickQuery", `Pick<${item.wideType}, "~evidence" | ${quote(item.query)}>`, base],
+    ["omit", `Omit<${item.wideType}, ${quote(item.omit)}>`, base],
+    ["intersection", `${item.wideType} & { readonly extra: 1 }`, `withExtra(${base})`],
+  ];
+
+  for (const [kind, target, source] of widenedTargets) {
+    viewsLines.push(`export const wv_${item.name}_${kind}: ${target} = ${source};`);
+    viewLineInfo.set(viewsLines.length, `${item.name} widened ${kind}: ${target}`);
   }
 }
 

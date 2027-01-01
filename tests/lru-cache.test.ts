@@ -1,9 +1,20 @@
+// oxlint-disable typescript/no-unsafe-enum-assignment -- Tests exercise enum and plain spellings.
 import { describe, expect, expectTypeOf, it } from "vite-plus/test";
 
 import { read } from "../src/internal/array";
 import { LruCache } from "../src/mutable/lru-cache";
 
 type Pair = readonly [number, number | undefined];
+
+declare enum EnumLruKey {
+  Admin = "admin",
+  User = "user",
+}
+
+// oxlint-disable-next-line vitest/require-hook -- Tests install the runtime values of ambient enums.
+Object.assign(globalThis, {
+  EnumLruKey: { Admin: "admin", User: "user" },
+});
 
 const createRandom = (seed: number): (() => number) => {
   let state = Math.abs(seed) % 2_147_483_647;
@@ -568,5 +579,45 @@ describe("lru cache", () => {
     }
 
     expect(failures).toStrictEqual([]);
+  });
+});
+
+describe("lru cache enum key spellings", () => {
+  it("keeps single enum keys exact and widens mixed entries", () => {
+    const single = LruCache.of(2, [EnumLruKey.Admin, 1]);
+    const mixed = LruCache.of(2, [EnumLruKey.Admin, 1], ["admin", 2]);
+    const reversed = LruCache.of(2, ["admin", 2], [EnumLruKey.Admin, 1]);
+
+    expectTypeOf(single).toEqualTypeOf<LruCache<EnumLruKey.Admin, number>>();
+    expectTypeOf(mixed).toEqualTypeOf<LruCache<"admin", number>>();
+    expectTypeOf(reversed).toEqualTypeOf<LruCache<"admin", number>>();
+    expectTypeOf(single.get(EnumLruKey.Admin)).toEqualTypeOf<number | undefined>();
+    expectTypeOf(mixed.get("admin")).toEqualTypeOf<number | undefined>();
+    expectTypeOf(mixed.get(EnumLruKey.Admin)).toEqualTypeOf<number | undefined>();
+    expectTypeOf(mixed.peek("admin")).toEqualTypeOf<number | undefined>();
+    expectTypeOf(mixed.has("admin")).toEqualTypeOf<boolean>();
+
+    expect([
+      single.get(EnumLruKey.Admin),
+      mixed.get("admin"),
+      mixed.get(EnumLruKey.Admin),
+      mixed.size,
+      mixed.leastRecent(),
+      reversed.get(EnumLruKey.Admin),
+      reversed.leastRecent(),
+    ]).toStrictEqual([1, 2, 2, 1, ["admin", 2], 1, ["admin", 1]]);
+
+    expectTypeOf(mixed.delete("admin")).toEqualTypeOf<boolean>();
+
+    const rejected = (): void => {
+      // @ts-expect-error -- a plain spelling is refused for an enum keyed cache
+      single.get("admin");
+      // @ts-expect-error -- an unrelated spelling is rejected
+      mixed.get("boss");
+      // @ts-expect-error -- an unrelated spelling is rejected on a plain key too
+      reversed.has("boss");
+    };
+
+    expect(rejected).toBeTypeOf("function");
   });
 });

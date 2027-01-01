@@ -237,8 +237,8 @@ export class Queue<Items extends readonly unknown[]> implements Iterable<ItemOf<
    * Add an item to the back of the queue.
    * @param value - Item to enqueue.
    * @returns A new queue with `value` appended to the tuple type.
-   * @remarks Time O(1) amortized, Space O(1) amortized. Rebalances first when one side is more
-   * than three times the other plus one.
+   * @remarks Time O(1) amortized, Space O(1) amortized. Rebalances first when the back size is
+   * greater than 32 * (front size + 1).
    */
   enqueue<S extends Queue<readonly unknown[]>, const Value>(
     this: S,
@@ -271,7 +271,9 @@ export class Queue<Items extends readonly unknown[]> implements Iterable<ItemOf<
    * Return the front item of a statically non-empty queue.
    * @returns The exact first tuple item.
    * @throws {RangeError} If an invalid empty queue reaches the implementation.
-   * @remarks Time O(1) amortized. An old version that is reused pays for moving items once.
+   * @remarks Time O(1) when the front slice holds an item. When the front is empty, as after
+   * `reverse()`, a non-empty queue reads the oldest item from the back chain in O(log n) time.
+   * Repeated peeks repeat that walk without moving items or caching the result.
    */
   peek<S extends Queue<readonly unknown[]>>(
     this: Checked<
@@ -322,7 +324,9 @@ export class Queue<Items extends readonly unknown[]> implements Iterable<ItemOf<
    * Return the front item without requiring a statically non-empty queue.
    * @returns The front item, or `undefined` when empty or when the front item itself is
    * `undefined`; check `size` to distinguish the two cases.
-   * @remarks Time O(1) amortized. An old version that is reused pays for moving items once.
+   * @remarks Time O(1) when the front slice holds an item. When the front is empty, as after
+   * `reverse()`, a non-empty queue reads the oldest item from the back chain in O(log n) time.
+   * Repeated peeks repeat that walk without moving items or caching the result.
    */
   tryPeek<S extends Queue<readonly unknown[]>>(
     this: S

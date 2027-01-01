@@ -23,6 +23,14 @@ import {
 const either = <First, Second>(first: First, second: Second): First | Second =>
   Date.now() > 0 ? second : first;
 
+const compareDates = (left: Date, right: Date): number => left.getTime() - right.getTime();
+
+const firstOfSet = <T>(set: Readonly<OrderedSet<T>>): T | undefined => set.first();
+
+const widenReadonly = <T>(set: Readonly<OrderedSet<T>>): Readonly<OrderedSet<T | number>> =>
+  // @ts-expect-error -- a Readonly ordered set view is invariant in its item type
+  set;
+
 describe("a value that can be one of several collections", () => {
   it("keeps a stack and a queue usable", () => {
     const stack = Stack.of(1);
@@ -299,6 +307,95 @@ describe("views of persistent and evidence-backed collections", () => {
     groupPickOne.find(1);
     // @ts-expect-error -- a Pick view does not keep its evidence
     groupPickTwo.find(1);
+  });
+
+  it("rejects widened views of ordered sets, heaps and disjoint sets", () => {
+    const dates = OrderedSet.from([new Date(0)], compareDates);
+    const exactSet: Readonly<OrderedSet<number>> = OrderedSet.of(1, 2);
+    const pickQuery: Pick<typeof dates, "~evidence" | "has"> = dates;
+    const widened = widenReadonly(OrderedSet.of(1, 2));
+
+    expectTypeOf(exactSet.toArray()).toEqualTypeOf<readonly number[]>();
+    expectTypeOf(firstOfSet(OrderedSet.of(1, 2))).toEqualTypeOf<number | undefined>();
+
+    expect([
+      exactSet.toArray(),
+      firstOfSet(OrderedSet.of(1, 2)),
+      pickQuery.has(new Date(0)),
+    ]).toStrictEqual([[1, 2], 1, true]);
+    expect(widened.toArray()).toStrictEqual([1, 2]);
+
+    const heap = Heap.of(1, 2);
+    const exactHeap: Readonly<Heap<number>> = heap;
+    const group = DisjointSet.of("a");
+    const exactGroup: Readonly<DisjointSet<"a">> = group;
+
+    expect([exactHeap, exactGroup]).toStrictEqual([heap, group]);
+
+    const rejected = (): readonly unknown[] => {
+      // @ts-expect-error -- a Readonly view cannot widen the item type
+      const wideRead: Readonly<OrderedSet<Date | number>> = dates;
+      // @ts-expect-error -- Omit keeps the invariant evidence
+      const wideOmit: Omit<OrderedSet<Date | number>, "size"> = dates;
+      // @ts-expect-error -- Pick keeps the invariant evidence with a writer
+      const widePick: Pick<OrderedSet<Date | number>, "~evidence" | "add"> = dates;
+      // @ts-expect-error -- a narrower query-only view that keeps evidence is still invariant
+      const wideQuery: Pick<OrderedSet<Date | number>, "~evidence" | "has"> = dates;
+
+      // @ts-expect-error -- an intersection cannot widen the item type
+      const wideIntersection: Readonly<OrderedSet<Date | number>> & { readonly extra: 1 } =
+        Object.assign(dates, { extra: 1 as const });
+
+      // @ts-expect-error -- a Readonly heap view cannot widen the item type
+      const wideHeap: Readonly<Heap<number | string>> = heap;
+      // @ts-expect-error -- Omit keeps the heap evidence invariant
+      const wideHeapOmit: Omit<Heap<number | string>, "tryPeek"> = heap;
+      // @ts-expect-error -- Pick keeps the heap evidence invariant
+      const wideHeapPick: Pick<Heap<number | string>, "~evidence" | "push"> = heap;
+      // @ts-expect-error -- a query-only heap view that keeps evidence is still invariant
+      const wideHeapQuery: Pick<Heap<number | string>, "~evidence" | "peek"> = heap;
+
+      // @ts-expect-error -- a heap intersection cannot widen the item type
+      const wideHeapIntersection: Heap<number | string> & { readonly extra: 1 } = Object.assign(
+        heap,
+        { extra: 1 as const }
+      );
+
+      // @ts-expect-error -- a Readonly disjoint set view cannot widen the item type
+      const wideGroup: Readonly<DisjointSet<"a" | "b">> = group;
+      // @ts-expect-error -- Omit keeps the disjoint set evidence invariant
+      const wideGroupOmit: Omit<DisjointSet<"a" | "b">, "size"> = group;
+      // @ts-expect-error -- Pick keeps the disjoint set evidence invariant
+      const wideGroupPick: Pick<DisjointSet<"a" | "b">, "~evidence" | "add"> = group;
+      // @ts-expect-error -- a query-only disjoint set view that keeps evidence is still invariant
+      const wideGroupQuery: Pick<DisjointSet<"a" | "b">, "~evidence" | "find"> = group;
+
+      // @ts-expect-error -- a disjoint set intersection cannot widen the item type
+      const wideGroupIntersection: DisjointSet<"a" | "b"> & { readonly extra: 1 } = Object.assign(
+        group,
+        { extra: 1 as const }
+      );
+
+      return [
+        wideRead,
+        wideOmit,
+        widePick,
+        wideQuery,
+        wideIntersection,
+        wideHeap,
+        wideHeapOmit,
+        wideHeapPick,
+        wideHeapQuery,
+        wideHeapIntersection,
+        wideGroup,
+        wideGroupOmit,
+        wideGroupPick,
+        wideGroupQuery,
+        wideGroupIntersection,
+      ];
+    };
+
+    expect(rejected).toBeTypeOf("function");
   });
 
   it("keeps ordinary intersections and refuses views that drop private class identity", () => {

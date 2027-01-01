@@ -599,10 +599,7 @@ class Pool implements ParallelPool {
 
       try {
         signal.addEventListener("abort", onAbort);
-
-        if (signal.aborted) {
-          open.fail(signal.reason);
-        }
+        this.#ready(signal);
       } catch (error) {
         open.fail(error);
       }

@@ -1524,6 +1524,167 @@ describe("parallel pool", () => {
     expect(postedJobs.size).toBe(1);
   });
 
+  it("settles a job when signal registration closes the pool, preferring abort reasons", async () => {
+    const unhandled = await collectUnhandled(async () => {
+      let created = 0;
+      let listeners = 0;
+
+      const closingPool = track(
+        createPool({
+          threads: 1,
+          createWorker: () => {
+            created += 1;
+
+            return createInProcessWorker();
+          },
+        })
+      );
+
+      const closingSignal: AbortSignalLike = {
+        aborted: false,
+        reason: undefined,
+        addEventListener: () => {
+          listeners += 1;
+          closingPool.close();
+        },
+        removeEventListener: () => {
+          listeners -= 1;
+        },
+      };
+
+      const closed = await settleAll([
+        closingPool.findWords(WordMatcher.of("a"), ["ba"], { signal: closingSignal }),
+      ]);
+
+      expect(String(settledRejection(closed[0]))).toMatch(/closed/u);
+      expect(created).toBe(0);
+      expect(listeners).toBe(0);
+
+      const reason = { cancelled: "during registration" };
+      let aborted = false;
+      let currentReason: unknown = undefined;
+      let abortListeners = 0;
+      let abortCreated = 0;
+
+      const abortingPool = track(
+        createPool({
+          threads: 1,
+          createWorker: () => {
+            abortCreated += 1;
+
+            return createInProcessWorker();
+          },
+        })
+      );
+
+      const abortingSignal: AbortSignalLike = {
+        get aborted() {
+          return aborted;
+        },
+        get reason() {
+          return currentReason;
+        },
+        addEventListener: (_type, listener) => {
+          abortListeners += 1;
+          abortingPool.close();
+          aborted = true;
+          currentReason = reason;
+          listener();
+        },
+        removeEventListener: () => {
+          abortListeners -= 1;
+        },
+      };
+
+      const abortResults = await settleAll([
+        abortingPool.findWords(WordMatcher.of("a"), ["ba"], { signal: abortingSignal }),
+      ]);
+
+      expect(settledRejection(abortResults[0])).toBe(reason);
+      expect(abortCreated).toBe(0);
+      expect(abortListeners).toBe(0);
+
+      const healthy = track(inProcessPool(1));
+      const product = await healthy.multiply(Matrix.from([[4]]), Matrix.from([[5]]));
+
+      expect(product.get(0, 0)).toBe(20);
+      await expect(healthy.findWords(WordMatcher.of("a"), ["ba"])).resolves.toStrictEqual([
+        Object.freeze([...WordMatcher.of("a").matches("ba")]),
+      ]);
+    });
+
+    expect(unhandled).toStrictEqual([]);
+  });
+
+  it("settles a job when a worker breaks during signal registration and keeps other pools usable", async () => {
+    const unhandled = await collectUnhandled(async () => {
+      let breakWorker: (reason: unknown) => void = () => undefined;
+
+      const brokenPool = track(
+        createPool({
+          threads: 1,
+          createWorker: () => {
+            const base = fakeWorker({
+              respond: (part) => ({
+                message: makeFrame(part.kind, part.job, part.part, {
+                  ints: [],
+                  floats: [new Float64Array([6])],
+                  texts: [],
+                }),
+              }),
+            });
+
+            return {
+              ...base,
+              on: (type, listener) => {
+                if (type === "error") {
+                  breakWorker = listener;
+                }
+
+                base.on?.(type, listener);
+              },
+            };
+          },
+        })
+      );
+
+      const warm = await brokenPool.multiply(Matrix.from([[2]]), Matrix.from([[3]]));
+
+      expect(warm.get(0, 0)).toBe(6);
+
+      let listeners = 0;
+
+      const breakingSignal: AbortSignalLike = {
+        aborted: false,
+        reason: undefined,
+        addEventListener: () => {
+          listeners += 1;
+          breakWorker(new Error("worker broke during registration"));
+        },
+        removeEventListener: () => {
+          listeners -= 1;
+        },
+      };
+
+      const broken = await settleAll([
+        brokenPool.findWords(WordMatcher.of("a"), ["ba"], { signal: breakingSignal }),
+      ]);
+
+      expect(String(settledRejection(broken[0]))).toMatch(/worker broke during registration/u);
+      expect(listeners).toBe(0);
+
+      const healthy = track(inProcessPool(1));
+      const product = await healthy.multiply(Matrix.from([[3]]), Matrix.from([[4]]));
+
+      expect(product.get(0, 0)).toBe(12);
+      await expect(healthy.findWords(WordMatcher.of("a"), ["ba"])).resolves.toStrictEqual([
+        Object.freeze([...WordMatcher.of("a").matches("ba")]),
+      ]);
+    });
+
+    expect(unhandled).toStrictEqual([]);
+  });
+
   it("ignores aborts after settlement and keeps the pool usable after close or abort", async () => {
     const controller = new AbortController();
     const pool = inProcessPool(1);

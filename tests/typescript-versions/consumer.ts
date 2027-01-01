@@ -1,5 +1,7 @@
 // oxlint-disable-next-line import/no-unassigned-import -- Imported for its public entry type checks.
 import "./entries.js";
+// oxlint-disable typescript/no-duplicate-enum-values, typescript/no-mixed-enums, typescript/prefer-enum-initializers, typescript/prefer-literal-enum-member, eslint/no-bitwise, oxc/no-const-enum, typescript/no-unnecessary-condition -- Version tests need implicit, mixed, repeated, computed and const enum shapes.
+// oxlint-disable vitest/require-hook, anti-slop/require-readable-spacing -- Top-level checks are type assertions, not test hooks.
 /** Exact types that a user gets from the published files. `test:versions` runs older compilers on it. */
 import {
   Graph,
@@ -46,8 +48,191 @@ export const bigintHeapIsExact: Equal<typeof bigSmallest, 1n> = true;
 const words = Trie.of("ab", "ac", "b").prefix("a");
 export const wordsAreExact: Equal<typeof words, readonly ["ab", "ac"]> = true;
 
+const stringKey = (value: string): string => value;
+
 const field = TypedMap.of({ age: 1, name: "x" }).set("age", 5).get("age");
 export const fieldIsExact: Equal<typeof field, 5> = true;
+
+declare enum Status {
+  Ready,
+  Done,
+}
+
+declare enum StringStatus {
+  Ready = "ready",
+  Done = "done",
+}
+
+declare enum MixedStatus {
+  Ready = 0,
+  Done = "done",
+}
+
+declare enum ValueStatus {
+  Minus = -1,
+  Zero = 0,
+  Again = 0,
+}
+
+declare enum ComputedStatus {
+  Four = 1 << 2,
+  Five = Four + 1,
+}
+
+declare const enum ConstStatus {
+  Ready,
+  Done,
+}
+
+const statusMap = TypedMap.of(Status);
+const aliasStatus: typeof Status = Status;
+const aliasStatusMap = TypedMap.of(aliasStatus);
+const statusReady = statusMap.get("Ready");
+const aliasStatusDone = aliasStatusMap.get("Done");
+
+export const numericEnumReadIsExact: Equal<typeof statusReady, Status.Ready> = true;
+export const numericEnumAliasReadIsExact: Equal<typeof aliasStatusDone, Status.Done> = true;
+
+const guardedNumericStatus = (key: string): boolean => {
+  if (statusMap.hasKey(key)) {
+    const exactKey: Equal<typeof key, string> = true;
+    const value = statusMap.get(key);
+    const exactValue: Equal<typeof value, unknown> = true;
+
+    return exactKey && exactValue;
+  }
+
+  return false;
+};
+
+export const numericEnumGuardIsOpen: Equal<ReturnType<typeof guardedNumericStatus>, boolean> = true;
+export const statusTypos = (): void => {
+  // @ts-expect-error -- a typo is rejected against the real enum names
+  statusMap.get("Read");
+  // @ts-expect-error -- a hidden reverse key is not a declared name
+  statusMap.get("0");
+};
+
+const stringMap = TypedMap.of(StringStatus);
+const stringReady = stringMap.get("Ready");
+
+export const stringEnumReadIsExact: Equal<typeof stringReady, StringStatus.Ready> = true;
+
+const guardedStringStatus = (key: string): boolean => {
+  if (stringMap.hasKey(key)) {
+    const exactKey: Equal<typeof key, "Ready" | "Done"> = true;
+    const value = stringMap.get(key);
+    const exactValue: Equal<typeof value, StringStatus.Ready | StringStatus.Done> = true;
+
+    return exactKey && exactValue;
+  }
+
+  return false;
+};
+
+export const stringEnumGuardIsClosed: Equal<ReturnType<typeof guardedStringStatus>, boolean> = true;
+
+const mixedMap = TypedMap.of(MixedStatus);
+const mixedReady = mixedMap.get("Ready");
+
+export const mixedEnumReadIsExact: Equal<typeof mixedReady, MixedStatus.Ready> = true;
+
+const guardedMixedStatus = (key: string): boolean => {
+  if (mixedMap.hasKey(key)) {
+    const exactKey: Equal<typeof key, string> = true;
+    const value = mixedMap.get(key);
+    const exactValue: Equal<typeof value, unknown> = true;
+
+    return exactKey && exactValue;
+  }
+
+  return false;
+};
+
+export const mixedEnumGuardIsOpen: Equal<ReturnType<typeof guardedMixedStatus>, boolean> = true;
+
+const valuesMap = TypedMap.of(ValueStatus);
+const valuesZero = valuesMap.get("Zero");
+
+export const repeatedEnumReadIsExact: Equal<typeof valuesZero, ValueStatus.Zero> = true;
+
+const valuesGuard = (key: string): boolean => {
+  if (valuesMap.hasKey(key)) {
+    const exactKey: Equal<typeof key, string> = true;
+    const value = valuesMap.get(key);
+    const exactValue: Equal<typeof value, unknown> = true;
+
+    return exactKey && exactValue;
+  }
+
+  return false;
+};
+
+export const repeatedEnumGuardIsOpen: Equal<ReturnType<typeof valuesGuard>, boolean> = true;
+
+const computedMap = TypedMap.of(ComputedStatus);
+const computedFour = computedMap.get("Four");
+
+export const computedEnumReadIsExact: Equal<typeof computedFour, ComputedStatus.Four> = true;
+
+const computedGuard = (key: string): boolean => {
+  if (computedMap.hasKey(key)) {
+    const exactKey: Equal<typeof key, string> = true;
+    const value = computedMap.get(key);
+    const exactValue: Equal<typeof value, unknown> = true;
+
+    return exactKey && exactValue;
+  }
+
+  return false;
+};
+
+export const computedEnumGuardIsOpen: Equal<ReturnType<typeof computedGuard>, boolean> = true;
+
+declare const constMap: TypedMap<typeof ConstStatus>;
+const constReady = constMap.get("Ready");
+
+export const constEnumReadIsExact: Equal<typeof constReady, ConstStatus.Ready> = true;
+
+const constGuard = (key: string): boolean => {
+  if (constMap.hasKey(key)) {
+    const exactKey: Equal<typeof key, string> = true;
+    const value = constMap.get(key);
+    const exactValue: Equal<typeof value, unknown> = true;
+
+    return exactKey && exactValue;
+  }
+
+  return false;
+};
+
+export const constEnumGuardIsOpen: Equal<ReturnType<typeof constGuard>, boolean> = true;
+
+const constNumericMap = TypedMap.of({ 0: "a", 1: "b" } as const);
+const constNumericZero = constNumericMap.get("0");
+
+export const constNumericReadIsExact: Equal<typeof constNumericZero, "a"> = true;
+
+const enumUnionOther = { label: "other" } as const;
+const enumUnionSource = (statusFirst: boolean) => (statusFirst ? Status : enumUnionOther);
+const enumUnionMap = TypedMap.of(enumUnionSource(true));
+const enumUnionReady = enumUnionMap.get(stringKey("Ready"));
+
+export const enumUnionReadIsDynamic: Equal<typeof enumUnionReady, unknown> = true;
+
+const enumUnionGuard = (key: string): boolean => {
+  if (enumUnionMap.hasKey(key)) {
+    const exactKey: Equal<typeof key, string> = true;
+    const value = enumUnionMap.get(key);
+    const exactValue: Equal<typeof value, unknown> = true;
+
+    return exactKey && exactValue;
+  }
+
+  return false;
+};
+
+export const enumUnionGuardIsOpen: Equal<ReturnType<typeof enumUnionGuard>, boolean> = true;
 
 const cell = Matrix.of([
   [1, 2],

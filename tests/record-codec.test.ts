@@ -1,3 +1,4 @@
+// oxlint-disable typescript/no-unsafe-enum-assignment -- Tests exercise enum and plain spellings.
 import { describe, expect, expectTypeOf, it } from "vite-plus/test";
 
 import { recordCodec } from "../src/threads/record-codec";
@@ -8,6 +9,16 @@ import type { RecordOf } from "../src/threads/record-codec";
 // oxlint-disable anti-slop/no-object-parameters -- Tests pass values from untyped JavaScript.
 // oxlint-disable anti-slop/no-unknown-parameters -- Tests run callbacks that may return any value.
 // oxlint-disable anti-slop/no-unknown-returns -- The callback contract uses unknown for values it inspects.
+
+declare enum EnumCodecKind {
+  Admin = "admin",
+  User = "user",
+}
+
+// oxlint-disable-next-line vitest/require-hook -- Tests install the runtime values of ambient enums.
+Object.assign(globalThis, {
+  EnumCodecKind: { Admin: "admin", User: "user" },
+});
 
 const schema = {
   kind: ["add", "remove"],
@@ -497,6 +508,44 @@ describe("record codec", () => {
     );
   });
 
+  it("rejects a schema whose fields hide, disappear or move to a prototype while copied", () => {
+    const hidden = {
+      get id(): "integer" {
+        Object.defineProperty(this, "price", { enumerable: false });
+
+        return "integer";
+      },
+      get price(): "number" {
+        return "number";
+      },
+    };
+
+    const removed = {
+      get id(): "integer" {
+        Reflect.deleteProperty(this, "price");
+
+        return "integer";
+      },
+      price: "number" as const,
+    };
+
+    const inherited = {
+      get id(): "integer" {
+        Object.setPrototypeOf(this, { price: "number" });
+        Reflect.deleteProperty(this, "price");
+
+        return "integer";
+      },
+      price: "number" as const,
+    };
+
+    const expected = "recordCodec requires enumerable string fields";
+
+    expect(messageOf(() => recordCodec(hidden))).toBe(expected);
+    expect(messageOf(() => recordCodec(removed))).toBe(expected);
+    expect(messageOf(() => recordCodec(inherited))).toBe(expected);
+  });
+
   it("reads own fields only and accepts null-prototype records", () => {
     const own = recordCodec({ x: "integer" });
 
@@ -707,5 +756,27 @@ describe("record codec", () => {
     positiveZero[1] = 0;
 
     expect(codec.unpack(positiveZero)).toStrictEqual([]);
+  });
+});
+
+describe("record codec enum kind spellings", () => {
+  it("keeps enum kinds exact and refuses plain spellings", () => {
+    const enumSchema = { kind: [EnumCodecKind.Admin, EnumCodecKind.User] } as const;
+    const enumCodec = recordCodec(enumSchema);
+    const packed = enumCodec.pack([{ kind: EnumCodecKind.Admin }, { kind: EnumCodecKind.User }]);
+    const unpacked = enumCodec.unpack(packed);
+
+    expectTypeOf(enumCodec.pack([{ kind: EnumCodecKind.Admin }])).toEqualTypeOf<
+      Float64Array<ArrayBuffer>
+    >();
+
+    expect([...unpacked]).toStrictEqual([{ kind: "admin" }, { kind: "user" }]);
+
+    const rejected = (): void => {
+      // @ts-expect-error -- a plain literal is not an enum kind
+      enumCodec.pack([{ kind: "admin" }]);
+    };
+
+    expect(rejected).toBeTypeOf("function");
   });
 });

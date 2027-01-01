@@ -594,7 +594,7 @@ lint: {
 },
 ```
 
-It reports calls on every persistent collection created in the same file, including calls whose result is a pair with a new collection. Write `void stack.push(1)` to ignore a result on purpose. It knows a collection only from a `const` that the same file creates. It misses one that comes from a function, a parameter, a field, an array, `import * as` or `const [, rest] = stack.pop()`.
+It reports calls on every persistent collection created in the same file, including calls whose result is a pair with a new collection. Write `void stack.push(1)` to ignore a result on purpose. It knows a collection only from a `const` that the same file creates. It misses one that comes from a function, a parameter, a field, an array or `const [, rest] = stack.pop()`.
 
 ## Literal inference
 

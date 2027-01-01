@@ -7,6 +7,7 @@
 import { describe, expect, expectTypeOf, it } from "vite-plus/test";
 
 import { List } from "../src";
+import { buildRadix, iterateRadix } from "../src/internal/radix";
 
 const range = (count: number): number[] => Array.from({ length: count }, (_, index) => index);
 
@@ -209,6 +210,13 @@ describe("list", () => {
     }
 
     expect(failures).toStrictEqual([]);
+  });
+
+  it("iterates a tree whose count ends one slot into a leaf", () => {
+    const tree = buildRadix(range(64));
+
+    expect([...iterateRadix(tree, 33)]).toStrictEqual(range(33));
+    expect([...List.from(range(33))]).toStrictEqual(range(33));
   });
 
   it("keeps stored undefined and lazy independent iteration", () => {

@@ -34,6 +34,8 @@ export const createCases = (count) => {
   const keys = Array.from({ length: count }, () => random() % (count * 4));
   const entries = keys.map((key) => [key, key]);
   const capacity = Math.max(1, count >> 2);
+  const dictionarySize = Math.max(1, count >> 2);
+  const dictionaryEntries = Array.from({ length: dictionarySize }, (_, index) => [index, index]);
   const fieldNames = Array.from({ length: 1000 }, (_, index) => `k${index}`);
   const record = Object.fromEntries(fieldNames.map((name, index) => [name, index]));
 
@@ -388,6 +390,34 @@ export const createCases = (count) => {
       immutable: () => {
         const map = Immutable.Map(entries);
         return () => sum((key) => map.get(key));
+      },
+    },
+    "Immutable dictionary: delete and reinsert at fixed size": {
+      typeglass: () => {
+        const start = Ours.Dictionary.from(dictionaryEntries);
+        return () => {
+          let map = start;
+          let index = 0;
+          sum(() => {
+            map = map.delete(index).set(dictionarySize + index, index);
+            index += 1;
+            return 0;
+          });
+          return map.size;
+        };
+      },
+      immutable: () => {
+        const start = Immutable.Map(dictionaryEntries);
+        return () => {
+          let map = start;
+          let index = 0;
+          sum(() => {
+            map = map.delete(index).set(dictionarySize + index, index);
+            index += 1;
+            return 0;
+          });
+          return map.size;
+        };
       },
     },
     "Immutable map of 1,000 fields: update": {

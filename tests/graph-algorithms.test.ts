@@ -1,3 +1,4 @@
+// oxlint-disable typescript/no-unsafe-enum-assignment -- Tests exercise enum and plain spellings.
 import { describe, expect, expectTypeOf, it } from "vite-plus/test";
 
 import { Graph } from "../src";
@@ -13,6 +14,16 @@ import type { AnyGraph } from "../src/persistent/graph";
 import type { Acyclic } from "../src/types/reachability";
 
 type Adjacency = Readonly<Record<string, readonly string[]>>;
+
+declare enum EnumAlgoRoute {
+  Home = "home",
+  Help = "help",
+}
+
+// oxlint-disable-next-line vitest/require-hook -- Tests install the runtime values of ambient enums.
+Object.assign(globalThis, {
+  EnumAlgoRoute: { Home: "home", Help: "help" },
+});
 
 const createRandom = (seed: number): (() => number) => {
   let state = Math.abs(seed) % 2_147_483_647;
@@ -65,6 +76,85 @@ const buildRandomAdjacency = (random: () => number, count: number): Record<strin
   }
 
   return adjacency;
+};
+
+const buildShuffledAdjacency = (random: () => number, count: number): Record<string, string[]> => {
+  const names = Array.from({ length: count }, (_, index) => `v${index}`);
+
+  for (let index = names.length - 1; index > 0; index -= 1) {
+    const swap = randomInt(random, index + 1);
+    const current = names[index];
+    const other = names[swap];
+
+    if (current !== undefined && other !== undefined) {
+      names[index] = other;
+      names[swap] = current;
+    }
+  }
+
+  const adjacency: Record<string, string[]> = {};
+
+  for (const name of names) {
+    const targets: string[] = [];
+    const targetCount = count === 0 ? 0 : randomInt(random, 4);
+
+    for (let edge = 0; edge < targetCount; edge += 1) {
+      const target = names[randomInt(random, count)];
+
+      if (target !== undefined) {
+        targets.push(target);
+      }
+    }
+
+    adjacency[name] = targets;
+  }
+
+  return adjacency;
+};
+
+const checkRandomComponentMemberOrder = (seed: number, trials: number): readonly string[] => {
+  const random = createRandom(seed);
+  const mismatches: string[] = [];
+  let grouped = 0;
+
+  for (let trial = 0; trial < trials; trial += 1) {
+    const count = 1 + randomInt(random, 8);
+    const adjacency = buildShuffledAdjacency(random, count);
+    const vertices = Object.keys(adjacency);
+    const position = new Map(vertices.map((vertex, index) => [vertex, index]));
+    const label = `member order trial ${String(trial)} ${JSON.stringify(adjacency)}`;
+    const components = stronglyConnectedComponents(Graph.from(adjacency));
+
+    for (const component of components) {
+      if (component.length > 1) {
+        grouped += 1;
+      }
+
+      for (let index = 1; index < component.length; index += 1) {
+        const previous = component[index - 1];
+        const current = component[index];
+        const previousPosition = previous === undefined ? undefined : position.get(previous);
+        const currentPosition = current === undefined ? undefined : position.get(current);
+
+        if (
+          previousPosition === undefined ||
+          currentPosition === undefined ||
+          currentPosition <= previousPosition
+        ) {
+          mismatches.push(
+            `${label}: component ${JSON.stringify(component)} is not in vertex insertion order`
+          );
+          break;
+        }
+      }
+    }
+  }
+
+  if (grouped === 0) {
+    mismatches.push("random graphs produced no multi-vertex component");
+  }
+
+  return mismatches;
 };
 
 const edgeKey = (from: string, to: string): string => `${from}\u0000${to}`;
@@ -836,6 +926,20 @@ describe("graph algorithms", () => {
     expect(Object.isFrozen(components[0])).toBe(true);
   });
 
+  it("orders newly ready components by outgoing edge discovery, not vertex insertion", () => {
+    const byInsertion = Graph.from({ a: ["b", "c"], b: [], c: [] });
+    const reversedEdges = Graph.from({ a: ["c", "b"], b: [], c: [] });
+
+    expect(byInsertion.vertices()).toStrictEqual(["a", "b", "c"]);
+    expect(reversedEdges.vertices()).toStrictEqual(["a", "b", "c"]);
+    expect(stronglyConnectedComponents(byInsertion)).toStrictEqual([["a"], ["b"], ["c"]]);
+    expect(stronglyConnectedComponents(reversedEdges)).toStrictEqual([["a"], ["c"], ["b"]]);
+  });
+
+  it("keeps the members of each component in vertex insertion order on random graphs", () => {
+    expect(checkRandomComponentMemberOrder(20_261_230, 300)).toStrictEqual([]);
+  });
+
   it("matches simple references on random graphs and collects mismatches once", () => {
     expect(checkRandomMismatches(20_261_230, 120)).toStrictEqual([]);
   });
@@ -1437,4 +1541,76 @@ export const usableInGenericCode = <S extends AnyGraph>(
 ): { readonly graph: S; readonly components: number } => ({
   graph,
   components: stronglyConnectedComponents(graph).length,
+});
+
+describe("enum vertex spellings in graph algorithms", () => {
+  it("keeps enum-only and plain graphs exact and widens mixed target spellings", () => {
+    const plainGraph = Graph.from({ home: ["help"], help: [] });
+
+    const enumGraph = Graph.from({
+      [EnumAlgoRoute.Home]: [EnumAlgoRoute.Help],
+      [EnumAlgoRoute.Help]: [],
+    });
+
+    const mixedGraph = Graph.from({ home: [EnumAlgoRoute.Help], help: [] });
+    const plainTable = allDistances(plainGraph);
+    const enumTable = allDistances(enumGraph);
+    const mixedTable = allDistances(mixedGraph);
+    const path = shortestPath(enumGraph, EnumAlgoRoute.Home, EnumAlgoRoute.Help);
+
+    expectTypeOf(plainTable.distance("home", "help")).toEqualTypeOf<number>();
+    expectTypeOf(plainTable.distance("help", "home")).toEqualTypeOf<undefined>();
+    expectTypeOf(plainGraph.vertices()).toEqualTypeOf<readonly ("home" | "help")[]>();
+    expectTypeOf(enumTable.vertices).toEqualTypeOf<
+      readonly (EnumAlgoRoute.Home | EnumAlgoRoute.Help)[]
+    >();
+    expectTypeOf(
+      enumTable.distance(EnumAlgoRoute.Home, EnumAlgoRoute.Help)
+    ).toEqualTypeOf<number>();
+    expectTypeOf(
+      enumTable.distance(EnumAlgoRoute.Help, EnumAlgoRoute.Home)
+    ).toEqualTypeOf<undefined>();
+    expectTypeOf(topologicalSort(enumGraph)).toEqualTypeOf<
+      readonly (EnumAlgoRoute.Home | EnumAlgoRoute.Help)[]
+    >();
+    expectTypeOf(findCycle(enumGraph)).toEqualTypeOf<undefined>();
+    expectTypeOf(mixedTable.distance("home", "help")).toEqualTypeOf<number | undefined>();
+
+    expect([
+      plainGraph.vertices(),
+      enumGraph.vertices(),
+      plainTable.distance("home", "help"),
+      plainTable.distance("help", "home"),
+      enumTable.distance(EnumAlgoRoute.Home, EnumAlgoRoute.Help),
+      enumTable.distance(EnumAlgoRoute.Help, EnumAlgoRoute.Home),
+      enumTable.distancesFrom(EnumAlgoRoute.Home).get(EnumAlgoRoute.Help),
+      mixedTable.distance("home", "help"),
+      path,
+      topologicalSort(enumGraph),
+      findCycle(enumGraph),
+    ]).toStrictEqual([
+      ["home", "help"],
+      ["home", "help"],
+      1,
+      undefined,
+      1,
+      undefined,
+      1,
+      1,
+      { path: ["home", "help"], distance: 1 },
+      ["home", "help"],
+      undefined,
+    ]);
+
+    // @ts-expect-error -- the reachable distance is a number, not undefined
+    const wrongDistance: undefined = plainTable.distance("home", "help");
+    // @ts-expect-error -- an unreachable pair has no number distance
+    const wrongReverse: number = plainTable.distance("help", "home");
+    // @ts-expect-error -- a plain query is refused on an enum-only graph
+    enumTable.distance("home", "help");
+    // @ts-expect-error -- mixed target spellings widen the distance
+    const mixedExact: number = mixedTable.distance("home", "help");
+
+    expect([wrongDistance, wrongReverse, mixedExact]).toHaveLength(3);
+  });
 });
