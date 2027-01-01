@@ -1,12 +1,12 @@
 <p align="center">
-  <img src="https://raw.githubusercontent.com/silverfish2525/typeglass/main/docs/assets/hero.webp" alt="typeglass: your compiler knows the answer before your code runs. Multiplying two matrices and reading a cell has the type 19. Asking whether the pay page can be reached from the home page has the type true. Peeking at an empty stack is an error that says: this stack may be empty. 36 structures, up to 7.9 times as fast on 8 threads, a queue 7 times as fast as in Immutable.js, a stack of 0.8 KB, no dependencies." width="100%">
+  <img src="https://raw.githubusercontent.com/silverfish2525/typeglass/main/docs/assets/hero.webp" alt="typeglass: your compiler knows the answer before your code runs. Multiplying two matrices and reading a cell has the type 19. Asking whether the pay page can be reached from the home page has the type true. Peeking at an empty stack is an error that says: this stack may be empty. 36 structures, up to 7.9 times as fast on 8 threads, a queue 7 times as fast as in Immutable.js, a stack of 1 KB, no dependencies." width="100%">
 </p>
 
 <p align="center">
   <img alt="TypeScript 6.0 or later" src="https://img.shields.io/badge/TypeScript-6.0%2B-3178c6?logo=typescript&logoColor=white">
   <img alt="Tested in Node, Deno, Bun, Chrome, Firefox and Safari" src="https://img.shields.io/badge/tested_in-Node_%C2%B7_Deno_%C2%B7_Bun_%C2%B7_browsers-0a7ea4">
   <img alt="No dependencies" src="https://img.shields.io/badge/dependencies-0-2ea44f">
-  <img alt="A Stack is 0.8 KB" src="https://img.shields.io/badge/Stack-0.8_KB_gzip-8250df">
+  <img alt="A Stack is 1 KB" src="https://img.shields.io/badge/Stack-1_KB_gzip-8250df">
   <img alt="MIT license" src="https://img.shields.io/badge/license-MIT-blue">
 </p>
 
@@ -24,6 +24,8 @@
 ```sh
 npm install typeglass
 ```
+
+**Get the editor extension too.** The types work without it, but with it a hover _draws_ your stack, graph, matrix or trie, with its real contents. It is free and takes a minute: [download and install it](#-see-your-data-structures).
 
 ## 🧠 TypeScript runs the algorithm
 
@@ -70,7 +72,14 @@ const age = TypedMap.of({ name: "Ada", age: 36 }).set("age", 37).get("age"); // 
 2. Download [typeglass-hover-0.2.0.vsix](https://github.com/silverfish2525/typeglass/releases/download/extension-v0.2.0/typeglass-hover-0.2.0.vsix).
 3. In the editor, run **Extensions: Install from VSIX…** and choose that file.
 
-Then hover over a stack, queue, heap, graph, matrix, list, set, typed map, trie or bits. [More about the extension](extension/README.md).
+Then hover over a name in your code:
+
+- **Collections** show their items in order, and which one comes out first.
+- **Graphs** show their arrows, and a **trie** the beginnings that words share.
+- **Matrices** show their numbers, also the result of a multiplication that has not run.
+- **Collections inside collections** and long contents are shortened, and the drawing says how much is hidden.
+
+[More about the extension](extension/README.md).
 
 ## 🛑 Mistakes do not compile
 
@@ -87,7 +96,7 @@ Can you trust the types? Every change runs thousands of random programs and comp
 
 - 🧵 **Up to 7.9× as fast on 8 threads.** Hand a heavy job to [a pool](#-work-on-several-threads). You write no worker code.
 - ⚡ **A queue 7× as fast as in Immutable.js.** [All benchmarks](docs/benchmarks.md) are published, with [the cases that we lose](docs/benchmarks.md#where-typeglass-loses).
-- 🪶 **No dependencies.** A `Stack` is 0.8 KB, a `List` 1.5 KB, everything in the main import under 25 KB.
+- 🪶 **No dependencies.** A `Stack` is 1 KB, a `List` 1.6 KB, everything in the main import 25 KB.
 - 🌍 **Runs everywhere.** Tested in Node 22.3 or later, Deno, Bun, Chrome, Firefox and Safari.
 
 ## ⚖️ How it compares
@@ -99,7 +108,7 @@ Can you trust the types? Every change runs thousands of random programs and comp
 | Every update keeps the old version | ✅ | ✅ | ❌ | ❌ | ❌ |
 | Structures that change in place | ✅ | ❌ | ✅ | ✅ | ✅ |
 | Dependencies | **0** | **0** | **0** | 1 | **0** |
-| Size of a stack alone, gzipped | 0.8 KB | 18.2 KB | 34.0 KB | 1.3 KB | **0.6 KB** |
+| Size of a stack alone, gzipped | 1.0 KB | 18.2 KB | 34.0 KB | 1.3 KB | **0.6 KB** |
 
 Sizes measured with Rolldown on 2026-12-30, with Immutable.js 5.2.1, data-structure-typed 2.6.4, mnemonist 0.40.8 and js-sdsl 4.4.2.
 
