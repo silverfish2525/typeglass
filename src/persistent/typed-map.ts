@@ -202,10 +202,21 @@ type RemovedKeyList<MapKeys extends PropertyKey, Key extends PropertyKey> =
       : Exclude<MapKeys, Key>
     : MapKeys;
 
-type MapSettledKey<Fields, Key extends string> = Settle<
-  Key & StringKeyOf<Fields>,
-  StringKeyOf<Fields>
->;
+type SettledKeyOne<Fields, Key extends string> = {
+  [Field in StringKeyOf<Fields>]: [`${Field}`] extends [`${Key}`]
+    ? [`${Key}`] extends [`${Field}`]
+      ? Field
+      : never
+    : never;
+}[StringKeyOf<Fields>];
+
+type MapSettledKey<Fields, Key extends string> = [`${Key}`] extends [Key]
+  ? Settle<Key & StringKeyOf<Fields>, StringKeyOf<Fields>>
+  : Settle<
+      ([SettledKeyOne<Fields, Key>] extends [never] ? Key : SettledKeyOne<Fields, Key>) &
+        StringKeyOf<Fields>,
+      StringKeyOf<Fields>
+    >;
 
 type PatternKey<Key> = Key extends string ? (IsOpenKey<Key> extends true ? Key : never) : never;
 
@@ -328,8 +339,9 @@ const tableFromRecord = <Fields extends object>(
  * Maps are shallowly immutable and share unchanged value references. Maps of up to 120 fields
  * copy their property table in O(n) time on `set` and `delete`. Larger maps convert lazily on
  * their first `set` or `delete` to a shared slot index and persistent 32-way value tree, so an
- * update copies O(1) small nodes and a read-only map never builds the table. `get` and `has` run
- * in O(1) expected time, bounded by the radix depth.
+ * update copies O(1) small nodes and a read-only map never builds the table. A chain of large-map
+ * updates is amortized O(1) expected time; an update that compacts takes O(n) time and space for
+ * `n` live fields. `get` and `has` run in O(1) expected time, bounded by the radix depth.
  *
  * @typeParam Fields - Object whose string keys and value types define the map.
  */
@@ -475,10 +487,11 @@ export class TypedMap<Fields extends object, Keys extends PropertyKey = FieldKey
   }
 
   /**
-   * Remove a field. Copies the property table in O(n) on small maps; on a large map copies one
-   * radix path in O(1) time and keeps the shared key index, marking the slot empty. Deleting one
-   * literal key from a closed key list removes it from that list. A dynamic key is accepted only
-   * when the record has a string index signature.
+   * Remove a field. Copies the property table in O(n) on small maps. On a large map a chain of
+   * deletes is amortized O(1) expected time: it copies one radix path and marks the slot empty,
+   * or compacts in O(n) time and space for `n` live fields when the slots exceed twice the live
+   * entries plus 32. Deleting one literal key from a closed key list removes it from that list. A
+   * dynamic key is accepted only when the record has a string index signature.
    */
   delete<S extends TypedMap<object, PropertyKey>, const Key extends string>(
     this: S,

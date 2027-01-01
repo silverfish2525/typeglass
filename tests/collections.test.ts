@@ -21,6 +21,22 @@ import {
 } from "../src";
 import { isSameOrder, requireRealOrder } from "../src/comparator";
 
+declare enum EnumSetRole {
+  Admin = "admin",
+  User = "user",
+}
+
+declare enum EnumSetOther {
+  Admin = "admin",
+  Boss = "boss",
+}
+
+// oxlint-disable-next-line vitest/require-hook -- Tests install the runtime values of ambient enums.
+Object.assign(globalThis, {
+  EnumSetRole: { Admin: "admin", User: "user" },
+  EnumSetOther: { Admin: "admin", Boss: "boss" },
+});
+
 const numbers = Array.from({ length: 127 }, (_, i) => (i * 73) % 127);
 const sorted = numbers.toSorted(compareNumbers);
 
@@ -344,5 +360,109 @@ describe("comparator identity", () => {
     expect(compareNumbers(1, 2)).toBe(-1);
     expect(requireRealOrder(compareNumbers)).toBe(true);
     expect(requireRealOrder((left: number, right: number) => left - right)).toBe(false);
+  });
+});
+
+describe("ordered set string enum spellings", () => {
+  it("keeps one enum exact and widens mixed spellings", () => {
+    const enumSet = OrderedSet.of(EnumSetRole.Admin, EnumSetRole.User);
+    const plainOne = OrderedSet.of("admin");
+    const enumOne = OrderedSet.of(EnumSetRole.Admin);
+    const mixedOne = OrderedSet.of(EnumSetRole.Admin).union(OrderedSet.of("admin"));
+    const repeatedEnum = OrderedSet.of(EnumSetRole.Admin, EnumSetRole.Admin);
+    const sortedEnum = OrderedSet.of(EnumSetRole.User, EnumSetRole.Admin);
+
+    expectTypeOf(enumSet.toArray()).toEqualTypeOf<readonly [EnumSetRole.Admin, EnumSetRole.User]>();
+    expectTypeOf(sortedEnum.toArray()).toEqualTypeOf<
+      readonly [EnumSetRole.Admin, EnumSetRole.User]
+    >();
+    expectTypeOf(enumOne.toArray()).toEqualTypeOf<readonly [EnumSetRole.Admin]>();
+    expectTypeOf(repeatedEnum.toArray()).toEqualTypeOf<readonly [EnumSetRole.Admin]>();
+    expectTypeOf(repeatedEnum.size).toEqualTypeOf<1>();
+    expectTypeOf(plainOne.add(EnumSetRole.Admin).toArray()).toEqualTypeOf<readonly ["admin"]>();
+    expectTypeOf(enumOne.add("admin").toArray()).toEqualTypeOf<
+      readonly (EnumSetRole.Admin | "admin")[]
+    >();
+    expectTypeOf(enumOne.add(EnumSetOther.Admin).toArray()).toEqualTypeOf<
+      readonly (EnumSetRole.Admin | EnumSetOther.Admin)[]
+    >();
+    expectTypeOf(enumSet.has("admin")).toEqualTypeOf<boolean>();
+    expectTypeOf(enumSet.has(EnumSetOther.Admin)).toEqualTypeOf<boolean>();
+    expectTypeOf(enumSet.has("boss")).toEqualTypeOf<false>();
+    expectTypeOf(enumSet.delete("admin").toArray()).toEqualTypeOf<
+      readonly (EnumSetRole.Admin | EnumSetRole.User)[]
+    >();
+    expectTypeOf(plainOne.delete(EnumSetRole.Admin).toArray()).toEqualTypeOf<readonly "admin"[]>();
+    expectTypeOf(enumOne.intersection(plainOne).toArray()).toEqualTypeOf<
+      readonly (EnumSetRole.Admin | "admin")[]
+    >();
+    expectTypeOf(plainOne.intersection(enumOne).toArray()).toEqualTypeOf<
+      readonly (EnumSetRole.Admin | "admin")[]
+    >();
+    expectTypeOf(enumOne.union(plainOne).toArray()).toEqualTypeOf<
+      readonly (EnumSetRole.Admin | "admin")[]
+    >();
+    expectTypeOf(plainOne.union(enumOne).toArray()).toEqualTypeOf<
+      readonly (EnumSetRole.Admin | "admin")[]
+    >();
+    expectTypeOf(enumOne.difference(plainOne).toArray()).toEqualTypeOf<
+      readonly EnumSetRole.Admin[]
+    >();
+    expectTypeOf(plainOne.difference(enumOne).toArray()).toEqualTypeOf<readonly "admin"[]>();
+    expectTypeOf(mixedOne.toArray()).toEqualTypeOf<readonly (EnumSetRole.Admin | "admin")[]>();
+
+    const repeated = OrderedSet.of("admin", EnumSetRole.Admin, EnumSetOther.Admin);
+
+    expectTypeOf(repeated.toArray()).toEqualTypeOf<
+      readonly ("admin" | EnumSetRole.Admin | EnumSetOther.Admin)[]
+    >();
+    expectTypeOf(repeated.size).toEqualTypeOf<number>();
+
+    expect([
+      enumSet.toArray(),
+      enumOne.toArray(),
+      repeatedEnum.toArray(),
+      sortedEnum.toArray(),
+      plainOne.add(EnumSetRole.Admin).toArray(),
+      enumOne.add("admin").toArray(),
+      enumSet.delete("admin").toArray(),
+      plainOne.delete(EnumSetRole.Admin).toArray(),
+      enumOne.intersection(plainOne).toArray(),
+      plainOne.intersection(enumOne).toArray(),
+      enumOne.union(plainOne).toArray(),
+      plainOne.union(enumOne).toArray(),
+      enumOne.difference(plainOne).toArray(),
+      repeated.toArray(),
+      repeated.size,
+    ]).toStrictEqual([
+      ["admin", "user"],
+      ["admin"],
+      ["admin"],
+      ["admin", "user"],
+      ["admin"],
+      ["admin"],
+      ["user"],
+      [],
+      ["admin"],
+      ["admin"],
+      ["admin"],
+      ["admin"],
+      [],
+      ["admin"],
+      1,
+    ]);
+
+    // @ts-expect-error -- the mixed union is an open list, not a fixed length
+    const wrongLength: 2 = enumOne.union(plainOne).toArray().length;
+    // @ts-expect-error -- the mixed intersection may still hold the equal item
+    const wrongEmpty: readonly [] = enumOne.intersection(plainOne).toArray();
+    // @ts-expect-error -- the equal spelling is present, so the answer is wide, not false
+    const wrongMember: false = enumSet.has("admin");
+    // @ts-expect-error -- deleting across spellings gives a wide list, not an exact empty tuple
+    const wrongKept: readonly ["admin"] = plainOne.delete(EnumSetRole.Admin).toArray();
+    // @ts-expect-error -- adding across spellings gives an open list, not a fixed length
+    const wrongAddedLength: 2 = enumOne.add("admin").toArray().length;
+
+    expect([wrongLength, wrongEmpty, wrongMember, wrongKept, wrongAddedLength]).toHaveLength(5);
   });
 });

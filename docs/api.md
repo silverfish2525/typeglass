@@ -8,7 +8,7 @@ Import from `typeglass/graph-algorithms`.
 
 ```ts
 import { AnyGraph, AnyVertex, Graph, VertexArgument } from "../graph.js";
-import { NameLookup } from "../types/fields.js";
+import { FieldKeys, NameLookup } from "../types/fields.js";
 import { IsUntyped, Settle } from "../types/literal.js";
 import { Reachability } from "../types/reachability.js";
 type Adjacency = Readonly<Record<string, readonly string[]>>;
@@ -18,7 +18,7 @@ export type ReachabilityOf<
   G extends Adjacency,
   From extends string,
   To extends string,
-  Keys extends PropertyKey = keyof G,
+  Keys extends PropertyKey = FieldKeys<G>,
 > = true extends IsUntyped<From> | IsUntyped<To>
   ? boolean
   : G extends unknown
@@ -478,11 +478,13 @@ declare const dictionaryToken: unique symbol;
  * Keys use SameValueZero, so `NaN` matches `NaN`, `-0` matches `0`, and object keys match by
  * identity. A stored `undefined` is distinguished from a missing key with {@link Dictionary.has}.
  * Iteration order is first insertion; a key that was deleted and added again may keep its old
- * position. Entries are stored in a persistent 32-way radix tree, so updates copy one tree path
+ * position or move to the end when a compaction rebuilds the table. Entries are stored in a
+ * persistent 32-way radix tree, so updates copy one tree path
  * and the shared key index only when a branch adds a key. `get` and `has` take O(1) expected
- * time, `set` and `delete` O(1) expected time for an existing key, `from` takes O(n) time and
- * space, and iteration takes O(n) time. The map never changes after creation, so iteration never
- * observes mutation.
+ * time, `from` takes O(n) time and space for `n` entries, and iteration takes time in the number
+ * of live entries. A chain of `set` or `delete` operations is amortized O(1) expected time; one
+ * that compacts takes O(n) time and space for `n` live entries. The map never changes after
+ * creation, so iteration never observes mutation.
  *
  * @typeParam K - Key type. Covariant because the map is immutable and reads widen safely.
  * @typeParam V - Value type. Covariant because the map is immutable and reads widen safely.
@@ -561,11 +563,14 @@ export declare class Dictionary<
    */
   set(key: K, value: V): Dictionary<K, V>;
   /**
-   * Remove a key. An absent or already deleted key returns this same instance.
+   * Remove a key. An absent or already deleted key returns this same instance. Deleting all keys
+   * leaves at most the compaction slack of slots, not the historical slot count.
    *
    * @param key - Key to remove.
    * @returns A new dictionary without `key`, or this dictionary when absent.
-   * @remarks Time O(1) expected, Space O(1) path copy.
+   * @remarks Time amortized O(1) expected for a chain of deletes. A single delete that compacts
+   * takes O(n) time and O(n) space for `n` live entries; other deletes take O(1) expected time
+   * and O(1) path-copy space.
    */
   delete(key: K): Dictionary<K, V>;
   /**
@@ -590,28 +595,32 @@ export declare class Dictionary<
    * Iterate keys in first-insertion order.
    *
    * @returns A lazy iterator over keys.
-   * @remarks The iterator is O(1) to create and O(n) to consume; it never mutates this version.
+   * @remarks The iterator is O(1) to create and O(live) to consume in the number of live
+   * entries; it never mutates this version.
    */
   keys(): IterableIterator<K, undefined, unknown>;
   /**
    * Iterate values in first-insertion key order.
    *
    * @returns A lazy iterator over values.
-   * @remarks The iterator is O(1) to create and O(n) to consume; it never mutates this version.
+   * @remarks The iterator is O(1) to create and O(live) to consume in the number of live
+   * entries; it never mutates this version.
    */
   values(): IterableIterator<V, undefined, unknown>;
   /**
    * Iterate entries in first-insertion order.
    *
    * @returns A lazy iterator over readonly key-value pairs.
-   * @remarks The iterator is O(1) to create and O(n) to consume; it never mutates this version.
+   * @remarks The iterator is O(1) to create and O(live) to consume in the number of live
+   * entries; it never mutates this version.
    */
   entries(): IterableIterator<readonly [K, V], undefined, unknown>;
   /**
    * Iterate entries in first-insertion order, matching {@link Dictionary.entries}.
    *
    * @returns A lazy iterator over readonly key-value pairs.
-   * @remarks The iterator is O(1) to create and O(n) to consume; it never mutates this version.
+   * @remarks The iterator is O(1) to create and O(live) to consume in the number of live
+   * entries; it never mutates this version.
    */
   [Symbol.iterator](): IterableIterator<readonly [K, V], undefined, unknown>;
   /**
@@ -667,7 +676,7 @@ type FindResult<Element, Known extends Element, Query> =
 declare const token: unique symbol;
 /** Evidence shared by every set and any view that keeps its evidence. */
 interface DisjointSetView<T, Known extends T> {
-  readonly "~evidence"?: readonly [T, (known: Known) => void];
+  readonly "~evidence"?: readonly [T, (item: T) => T, (known: Known) => void];
 }
 /** What every possible set accepts. */
 type SetItem<S> = Meet<S extends DisjointSetView<infer T, infer _Known> ? [T] : never>;
@@ -685,7 +694,7 @@ type SetFind<S, Query> =
 export declare class DisjointSet<in out T, Known extends T = never> implements Iterable<T> {
   #private;
   /** Phantom evidence, never set at runtime. A stronger `Known` claim is rejected. */
-  readonly "~evidence"?: readonly [T, (known: Known) => void];
+  readonly "~evidence"?: readonly [T, (item: T) => T, (known: Known) => void];
   /** Phantom write evidence, never set at runtime. */
   readonly "~writes"?: (item: T) => T;
   constructor(key: typeof token);
@@ -905,15 +914,17 @@ type Matches<L extends readonly string[], V extends string> = {
   [I in keyof L]: [Settle<L[I], string>] extends [V] ? ([V] extends [L[I]] ? true : false) : false;
 };
 type Includes<L extends readonly string[], V extends string> = V extends string
-  ? [V & L[number]] extends [never]
+  ? [L[number]] extends [never]
     ? false
-    : IsOpenKey<V> extends true
+    : true extends IsOpenKey<V>
       ? boolean
-      : number extends L["length"]
-        ? boolean
-        : true extends Matches<L, V>[number]
-          ? true
-          : boolean
+      : [`${V}` & `${L[number]}`] extends [never]
+        ? false
+        : number extends L["length"]
+          ? boolean
+          : true extends Matches<L, V>[number]
+            ? true
+            : boolean
   : never;
 type Edge<L extends readonly string[], V extends string> = L extends readonly string[]
   ? Includes<Neighbors<L>, V>
@@ -1271,7 +1282,10 @@ export declare function distancesFrom<S extends AnyGraph, const From extends str
  * Partition the vertices into strongly connected components in topological order.
  *
  * Each component comes before every component it can reach, and both levels are frozen.
- * Components and their members follow vertex insertion order where the partial order allows.
+ * Members of each component follow vertex insertion order, but independent components need not:
+ * components with no incoming edges come first in insertion order of their earliest member, and a
+ * component that becomes ready is appended when its last predecessor is processed, following the
+ * first-seen order of that predecessor's outgoing edges (member order, then neighbor order).
  * Iterative Tarjan traversal takes O(V + E) time and space without recursion.
  */
 export declare function stronglyConnectedComponents<S extends AnyGraph>(graph: S): ComponentsOf<S>;
@@ -1349,7 +1363,7 @@ interface HeapView<
   Values extends readonly T[],
   Order extends Direction,
 > {
-  readonly "~evidence"?: readonly [T, NonEmpty, Values, Order];
+  readonly "~evidence"?: readonly [T, (item: T) => T, NonEmpty, Values, Order];
 }
 /** What every possible heap accepts. An argument for one of several heaps must fit them all. */
 type HeapItem<S> = Meet<S extends HeapView<infer T, infer _N, infer _V, infer _O> ? [T] : never>;
@@ -1408,7 +1422,7 @@ export declare class Heap<
   Order extends Direction = Direction,
 > {
   #private;
-  readonly "~evidence"?: readonly [T, NonEmpty, Values, Order];
+  readonly "~evidence"?: readonly [T, (item: T) => T, NonEmpty, Values, Order];
   constructor(
     key: typeof construct,
     root: Branch<T> | null,
@@ -4339,7 +4353,7 @@ type SortedValues<
   : readonly T[];
 /** Evidence shared by every ordered set and any view that keeps its evidence. */
 interface SetView<T, Values extends readonly T[], Order extends Direction> {
-  readonly "~evidence"?: readonly [T, Values, Order];
+  readonly "~evidence"?: readonly [T, (item: T) => T, Values, Order];
 }
 /** What every possible set accepts. An argument for one of several sets must fit them all. */
 type SetItem<S> = Meet<S extends SetView<infer T, infer _V, infer _D> ? [T] : never>;
@@ -4429,7 +4443,7 @@ export declare class OrderedSet<
   Order extends Direction = Direction,
 > implements Iterable<T> {
   #private;
-  readonly "~evidence"?: readonly [T, Values, Order];
+  readonly "~evidence"?: readonly [T, (item: T) => T, Values, Order];
   constructor(
     key: typeof construct,
     root: Branch<T> | null,
@@ -4933,8 +4947,8 @@ export declare class Queue<Items extends readonly unknown[]> implements Iterable
    * Add an item to the back of the queue.
    * @param value - Item to enqueue.
    * @returns A new queue with `value` appended to the tuple type.
-   * @remarks Time O(1) amortized, Space O(1) amortized. Rebalances first when one side is more
-   * than three times the other plus one.
+   * @remarks Time O(1) amortized, Space O(1) amortized. Rebalances first when the back size is
+   * greater than 32 * (front size + 1).
    */
   enqueue<S extends Queue<readonly unknown[]>, const Value>(
     this: S,
@@ -4944,7 +4958,9 @@ export declare class Queue<Items extends readonly unknown[]> implements Iterable
    * Return the front item of a statically non-empty queue.
    * @returns The exact first tuple item.
    * @throws {RangeError} If an invalid empty queue reaches the implementation.
-   * @remarks Time O(1) amortized. An old version that is reused pays for moving items once.
+   * @remarks Time O(1) when the front slice holds an item. When the front is empty, as after
+   * `reverse()`, a non-empty queue reads the oldest item from the back chain in O(log n) time.
+   * Repeated peeks repeat that walk without moving items or caching the result.
    */
   peek<S extends Queue<readonly unknown[]>>(
     this: Checked<
@@ -4971,7 +4987,9 @@ export declare class Queue<Items extends readonly unknown[]> implements Iterable
    * Return the front item without requiring a statically non-empty queue.
    * @returns The front item, or `undefined` when empty or when the front item itself is
    * `undefined`; check `size` to distinguish the two cases.
-   * @remarks Time O(1) amortized. An old version that is reused pays for moving items once.
+   * @remarks Time O(1) when the front slice holds an item. When the front is empty, as after
+   * `reverse()`, a non-empty queue reads the oldest item from the back chain in O(log n) time.
+   * Repeated peeks repeat that walk without moving items or caching the result.
    */
   tryPeek<S extends Queue<readonly unknown[]>>(
     this: S
@@ -5617,13 +5635,15 @@ import {
   Settle,
 } from "./types/literal.js";
 import { DistinctOrder } from "./types/order.js";
-type HasWord<Words extends string, Known extends string, Query extends string> = [
-  Query & Words,
-] extends [never]
-  ? false
-  : [Query] extends [Known]
-    ? true
-    : boolean;
+type HasWord<Words extends string, Known extends string, Query extends string> = true extends
+  | IsOpenKey<Words>
+  | IsOpenKey<Query>
+  ? boolean
+  : [`${Query}` & `${Words}`] extends [never]
+    ? false
+    : [Query] extends [Known]
+      ? true
+      : boolean;
 /** The fixed text at the start of a pattern, or empty when a placeholder comes first. */
 type FixedPrefix<P extends string, Out extends string = ""> = P extends `${infer Head}${infer Tail}`
   ? IsOpenKey<Head> extends true
@@ -5943,10 +5963,20 @@ type RemovedKeyList<MapKeys extends PropertyKey, Key extends PropertyKey> =
       ? MapKeys
       : Exclude<MapKeys, Key>
     : MapKeys;
-type MapSettledKey<Fields, Key extends string> = Settle<
-  Key & StringKeyOf<Fields>,
-  StringKeyOf<Fields>
->;
+type SettledKeyOne<Fields, Key extends string> = {
+  [Field in StringKeyOf<Fields>]: [`${Field}`] extends [`${Key}`]
+    ? [`${Key}`] extends [`${Field}`]
+      ? Field
+      : never
+    : never;
+}[StringKeyOf<Fields>];
+type MapSettledKey<Fields, Key extends string> = [`${Key}`] extends [Key]
+  ? Settle<Key & StringKeyOf<Fields>, StringKeyOf<Fields>>
+  : Settle<
+      ([SettledKeyOne<Fields, Key>] extends [never] ? Key : SettledKeyOne<Fields, Key>) &
+        StringKeyOf<Fields>,
+      StringKeyOf<Fields>
+    >;
 type PatternKey<Key> = Key extends string ? (IsOpenKey<Key> extends true ? Key : never) : never;
 /** One tuple for each named field: its name, its type, and whether it may be missing. */
 type FieldEntries<Fields> = {
@@ -6014,8 +6044,9 @@ interface FieldReader<out Fields extends object> {
  * Maps are shallowly immutable and share unchanged value references. Maps of up to 120 fields
  * copy their property table in O(n) time on `set` and `delete`. Larger maps convert lazily on
  * their first `set` or `delete` to a shared slot index and persistent 32-way value tree, so an
- * update copies O(1) small nodes and a read-only map never builds the table. `get` and `has` run
- * in O(1) expected time, bounded by the radix depth.
+ * update copies O(1) small nodes and a read-only map never builds the table. A chain of large-map
+ * updates is amortized O(1) expected time; an update that compacts takes O(n) time and space for
+ * `n` live fields. `get` and `has` run in O(1) expected time, bounded by the radix depth.
  *
  * @typeParam Fields - Object whose string keys and value types define the map.
  */
@@ -6096,10 +6127,11 @@ export declare class TypedMap<Fields extends object, Keys extends PropertyKey = 
     ...keys: { readonly [I in keyof Keys]: MapReadKey<S, Keys[I]> }
   ): MapSelected<S, Keys>;
   /**
-   * Remove a field. Copies the property table in O(n) on small maps; on a large map copies one
-   * radix path in O(1) time and keeps the shared key index, marking the slot empty. Deleting one
-   * literal key from a closed key list removes it from that list. A dynamic key is accepted only
-   * when the record has a string index signature.
+   * Remove a field. Copies the property table in O(n) on small maps. On a large map a chain of
+   * deletes is amortized O(1) expected time: it copies one radix path and marks the slot empty,
+   * or compacts in O(n) time and space for `n` live fields when the slots exceed twice the live
+   * entries plus 32. Deleting one literal key from a closed key list removes it from that list. A
+   * dynamic key is accepted only when the record has a string index signature.
    */
   delete<S extends TypedMap<object, PropertyKey>, const Key extends string>(
     this: S,

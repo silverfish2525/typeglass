@@ -23,15 +23,17 @@ type Matches<L extends readonly string[], V extends string> = {
 };
 
 type Includes<L extends readonly string[], V extends string> = V extends string
-  ? [V & L[number]] extends [never]
+  ? [L[number]] extends [never]
     ? false
-    : IsOpenKey<V> extends true
+    : true extends IsOpenKey<V>
       ? boolean
-      : number extends L["length"]
-        ? boolean
-        : true extends Matches<L, V>[number]
-          ? true
-          : boolean
+      : [`${V}` & `${L[number]}`] extends [never]
+        ? false
+        : number extends L["length"]
+          ? boolean
+          : true extends Matches<L, V>[number]
+            ? true
+            : boolean
   : never;
 
 type Edge<L extends readonly string[], V extends string> = L extends readonly string[]

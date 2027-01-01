@@ -9,6 +9,23 @@ const bracket = (word: string): string => `[${word}]`;
 
 type BrandedString = string & { readonly brand?: "id" };
 
+declare enum EnumMatchWord {
+  Admin = "admin",
+  Alpha = "alpha",
+  Empty = "",
+}
+
+declare enum EnumMatchOther {
+  Admin = "admin",
+  Boss = "boss",
+}
+
+// oxlint-disable-next-line vitest/require-hook -- Tests install the runtime values of ambient enums.
+Object.assign(globalThis, {
+  EnumMatchWord: { Admin: "admin", Alpha: "alpha", Empty: "" },
+  EnumMatchOther: { Admin: "admin", Boss: "boss" },
+});
+
 const brandString = (value: string): BrandedString => value;
 
 const textValue = (value: string): string => value;
@@ -453,5 +470,29 @@ describe("wordMatcher mutable inputs", () => {
     expectTypeOf(fromArray.has("apple")).toEqualTypeOf<boolean>();
 
     expect(fromArray.has("apple")).toBe(true);
+  });
+});
+
+describe("word matcher string enum spellings", () => {
+  it("matches enum and plain spellings in enum-only matchers", () => {
+    const matcher = WordMatcher.of(EnumMatchWord.Admin, EnumMatchWord.Alpha);
+
+    expectTypeOf(matcher.has("admin")).toEqualTypeOf<true>();
+    expectTypeOf(matcher.has(EnumMatchOther.Admin)).toEqualTypeOf<true>();
+    expectTypeOf(matcher.has(EnumMatchOther.Boss)).toEqualTypeOf<false>();
+    expectTypeOf(matcher.has("xyz")).toEqualTypeOf<false>();
+
+    expect([
+      matcher.has("admin"),
+      matcher.has(EnumMatchOther.Admin),
+      matcher.has(EnumMatchOther.Boss),
+      matcher.has("xyz"),
+      matcher.first(EnumMatchOther.Admin),
+    ]).toStrictEqual([true, true, false, false, { word: "admin", start: 0, end: 5 }]);
+
+    // @ts-expect-error -- an unrelated spelling is absent
+    const wrong: true = matcher.has(EnumMatchOther.Boss);
+
+    expect([wrong]).toStrictEqual([false]);
   });
 });

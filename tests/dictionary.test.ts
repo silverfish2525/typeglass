@@ -570,6 +570,123 @@ describe("dictionary", () => {
     expect(failures).toStrictEqual([]);
   });
 
+  it("branches deletions around the compaction limit and preserves old versions", () => {
+    const failures: string[] = [];
+
+    const pairs: (readonly [string, Value])[] = Array.from({ length: 100 }, (_, index) => [
+      `k${index}`,
+      index,
+    ]);
+
+    const base = Dictionary.from(pairs);
+    const baseModel = new Map(pairs);
+    let boundary = base;
+    const boundaryModel = new Map(baseModel);
+
+    for (let index = 0; index < 66; index += 1) {
+      boundary = boundary.delete(`k${index}`);
+      boundaryModel.delete(`k${index}`);
+    }
+
+    // 100 slots with 34 live entries is exactly twice the live count plus 32, so no compaction.
+    compareEntries(boundary, boundaryModel, "boundary", failures);
+
+    expect(boundary.size).toBe(34);
+
+    const compactedLeft = boundary.delete("k66");
+    const leftModel = new Map(boundaryModel);
+
+    leftModel.delete("k66");
+
+    const compactedRight = boundary.delete("k99");
+    const rightModel = new Map(boundaryModel);
+
+    rightModel.delete("k99");
+    compareEntries(compactedLeft, leftModel, "compacted left", failures);
+    compareEntries(compactedRight, rightModel, "compacted right", failures);
+    compareEntries(boundary, boundaryModel, "boundary after branches", failures);
+    compareEntries(base, baseModel, "base after branches", failures);
+
+    const reinserted = compactedLeft.set("k0", 1000);
+    const reinsertedModel = new Map(leftModel);
+
+    reinsertedModel.set("k0", 1000);
+    compareEntries(reinserted, reinsertedModel, "reinserted after compaction", failures);
+    compareEntries(compactedLeft, leftModel, "compacted left after reinsert", failures);
+
+    expect([...reinserted.keys()].at(-1)).toBe("k0");
+
+    const readded = base.delete("k0").delete("k1").set("k0", 500);
+    const readdedModel = new Map(baseModel);
+
+    readdedModel.delete("k1");
+    readdedModel.set("k0", 500);
+    compareEntries(readded, readdedModel, "re-added before compaction", failures);
+
+    expect([...readded.keys()][0]).toBe("k0");
+    expect(failures).toStrictEqual([]);
+  });
+
+  it("bounds retained slots while deleting all 100,000 keys", () => {
+    const failures: string[] = [];
+
+    const pairs: (readonly [string, number])[] = Array.from({ length: 100 }, (_, index) => [
+      `k${index}`,
+      index,
+    ]);
+
+    const base = FieldTable.from(pairs);
+    let boundary = base;
+
+    for (let index = 0; index < 66; index += 1) {
+      boundary = boundary.delete(`k${index}`);
+    }
+
+    expect(boundary.size).toBe(34);
+    expect(boundary.retainedSlots()).toBe(100);
+
+    const compacted = boundary.delete("k66");
+
+    expect(compacted.size).toBe(33);
+    expect(compacted.retainedSlots()).toBe(33);
+    expect([...compacted.entries()].map(([key]) => key)).toStrictEqual(
+      Array.from({ length: 33 }, (_, index) => `k${index + 67}`)
+    );
+    expect(boundary.size).toBe(34);
+    expect(boundary.retainedSlots()).toBe(100);
+    expect(base.size).toBe(100);
+    expect(base.retainedSlots()).toBe(100);
+
+    const largePairs: (readonly [string, number])[] = Array.from(
+      { length: 100_000 },
+      (_, index) => [`k${index}`, index]
+    );
+
+    let table = FieldTable.from(largePairs);
+
+    for (let index = 0; index < 100_000; index += 1) {
+      table = table.delete(`k${index}`);
+
+      if (table.retainedSlots() > 2 * table.size + 32) {
+        failures.push(`retained ${table.retainedSlots()} slots for ${table.size} live entries`);
+      }
+    }
+
+    expect(table.size).toBe(0);
+    expect(table.retainedSlots()).toBeLessThanOrEqual(32);
+    expect([...table.entries()]).toStrictEqual([]);
+    expect(failures).toStrictEqual([]);
+
+    let dictionary = Dictionary.from<string, number>(largePairs);
+
+    for (let index = 0; index < 100_000; index += 1) {
+      dictionary = dictionary.delete(`k${index}`);
+    }
+
+    expect(dictionary.size).toBe(0);
+    expect([...dictionary.entries()]).toStrictEqual([]);
+  });
+
   it("returns lazy independent iterators and a mutable toMap copy", () => {
     const dictionary = Dictionary.from([
       ["a", 1],

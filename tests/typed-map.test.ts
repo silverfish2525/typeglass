@@ -1,15 +1,82 @@
+// oxlint-disable typescript/no-unsafe-enum-assignment -- Tests exercise enum and plain spellings.
 // oxlint-disable typescript/no-empty-object-type, typescript/ban-types -- Keyless shape tests use the empty object type.
+// oxlint-disable typescript/no-duplicate-enum-values, typescript/no-mixed-enums, typescript/prefer-enum-initializers, typescript/prefer-literal-enum-member, eslint/no-bitwise, oxc/no-const-enum -- Enum tests cover implicit, mixed, repeated, computed and const enums.
 
 import { describe, expect, expectTypeOf, it } from "vite-plus/test";
 
 import { Graph, TypedMap } from "../src";
 import { read } from "../src/internal/array";
 import { FieldTable } from "../src/internal/field-table";
-import type { FieldKeys } from "../src/types/fields";
+import type { FieldKeys, SourceFields } from "../src/types/fields";
+
+declare enum EnumMapFieldA {
+  Name = "name",
+  Age = "age",
+}
+
+declare enum EnumMapFieldB {
+  Name = "name",
+  Boss = "boss",
+}
+
+// oxlint-disable-next-line vitest/require-hook -- Tests install the runtime values of ambient enums.
+Object.assign(globalThis, {
+  EnumMapFieldA: { Name: "name", Age: "age" },
+  EnumMapFieldB: { Name: "name", Boss: "boss" },
+});
 
 type Value = number | string | undefined;
 
 type OpenFields = Record<string, Value>;
+
+// @ts-expect-error -- Runtime enum objects have hidden reverse indexes that the test exercises.
+enum Status {
+  Ready,
+  Done,
+}
+
+// @ts-expect-error -- Runtime string enums do not expose a hidden reverse index.
+enum StringStatus {
+  Ready = "ready",
+  Done = "done",
+}
+
+// @ts-expect-error -- Mixed enums still expose a hidden reverse index for their numeric members.
+enum MixedStatus {
+  Ready = 0,
+  Done = "done",
+}
+
+// @ts-expect-error -- A single numeric member still produces a numeric enum object.
+enum SingleStatus {
+  Only,
+}
+
+// @ts-expect-error -- Negative and repeated values still produce a numeric enum object.
+enum ValueStatus {
+  Minus = -1,
+  Zero = 0,
+  Again = 0,
+}
+
+// @ts-expect-error -- Computed members still produce a numeric enum object.
+enum ComputedStatus {
+  Four = 1 << 2,
+  Five = Four + 1,
+}
+
+// @ts-expect-error -- Numeric-looking member names still produce a numeric enum object.
+enum OddNameStatus {
+  "01" = 1,
+  "1e3" = 2,
+}
+
+declare const enum ConstStatus {
+  Ready,
+  Done,
+}
+
+type StatusAlias = typeof Status;
 
 const put = (record: OpenFields, key: string, value: Value): void => {
   Object.defineProperty(record, key, {
@@ -738,6 +805,127 @@ export const rejectedOpenKeys = (): void => {
   expect([readOpen, readNumeric]).toHaveLength(2);
 };
 
+describe("typedMap enum shapes", () => {
+  it("treats a numeric enum reverse index as open while literal names stay exact", () => {
+    const map = TypedMap.of(Status);
+    const aliasSource: StatusAlias = Status;
+    const aliasMap = TypedMap.of(aliasSource);
+    const ready = map.get("Ready");
+    const done = map.get("Done");
+    const aliasReady = aliasMap.get("Ready");
+    const dynamicValue = map.get(stringKey("0"));
+
+    expectTypeOf<FieldKeys<typeof Status>>().toEqualTypeOf<PropertyKey>();
+    expectTypeOf<FieldKeys<StatusAlias>>().toEqualTypeOf<PropertyKey>();
+    expectTypeOf<typeof ready>().toEqualTypeOf<Status.Ready>();
+    expectTypeOf<typeof done>().toEqualTypeOf<Status.Done>();
+    expectTypeOf(map.has("Ready")).toEqualTypeOf<true>();
+    expectTypeOf<typeof aliasReady>().toEqualTypeOf<Status.Ready>();
+    expectTypeOf<typeof dynamicValue>().toEqualTypeOf<unknown>();
+
+    expect([ready, done, map.has("Ready")]).toStrictEqual([0, 1, true]);
+    expect(aliasReady).toBe(0);
+    expect(guardOpenEnumName(map, "0")).toStrictEqual(["0", "Ready"]);
+    expect(guardOpenEnumName(map, "Ready")).toStrictEqual(["Ready", 0]);
+    expect(guardOpenEnumName(aliasMap, "1")).toStrictEqual(["1", "Done"]);
+    expect(dynamicValue).toBe("Ready");
+    expect(map.has(stringKey("0"))).toBe(true);
+    expect(map.hasKey(stringKey("0"))).toBe(true);
+
+    // @ts-expect-error -- a typo is still rejected against the real names
+    map.get("Read");
+    // @ts-expect-error -- a hidden reverse key is not a declared key name
+    map.get("0");
+  });
+
+  it("opens mixed, single-member, negative, repeated and computed enum shapes", () => {
+    const mixed = TypedMap.of(MixedStatus);
+    const single = TypedMap.of(SingleStatus);
+    const values = TypedMap.of(ValueStatus);
+    const computed = TypedMap.of(ComputedStatus);
+    const oddNames = TypedMap.of(OddNameStatus);
+    const mixedReady = mixed.get("Ready");
+    const mixedDone = mixed.get("Done");
+    const singleOnly = single.get("Only");
+    const valuesZero = values.get("Zero");
+    const computedFour = computed.get("Four");
+
+    expectTypeOf<FieldKeys<typeof MixedStatus>>().toEqualTypeOf<PropertyKey>();
+    expectTypeOf<FieldKeys<typeof SingleStatus>>().toEqualTypeOf<PropertyKey>();
+    expectTypeOf<FieldKeys<typeof ValueStatus>>().toEqualTypeOf<PropertyKey>();
+    expectTypeOf<FieldKeys<typeof ComputedStatus>>().toEqualTypeOf<PropertyKey>();
+    expectTypeOf<FieldKeys<typeof OddNameStatus>>().toEqualTypeOf<PropertyKey>();
+    expectTypeOf<typeof mixedReady>().toEqualTypeOf<MixedStatus.Ready>();
+    expectTypeOf<typeof mixedDone>().toEqualTypeOf<MixedStatus.Done>();
+    expectTypeOf<typeof singleOnly>().toEqualTypeOf<SingleStatus.Only>();
+    expectTypeOf<typeof valuesZero>().toEqualTypeOf<ValueStatus.Zero>();
+    expectTypeOf<typeof computedFour>().toEqualTypeOf<ComputedStatus.Four>();
+
+    expect(mixedDone).toBe("done");
+    expect(guardOpenEnumName(mixed, "0")).toStrictEqual(["0", "Ready"]);
+    expect(guardOpenEnumName(single, "0")).toStrictEqual(["0", "Only"]);
+    expect(guardOpenEnumName(values, "0")).toStrictEqual(["0", ValueStatus[0]]);
+    expect(guardOpenEnumName(values, "-1")).toStrictEqual(["-1", "Minus"]);
+    expect(guardOpenEnumName(computed, "4")).toStrictEqual(["4", "Four"]);
+    expect(guardOpenEnumName(computed, "5")).toStrictEqual(["5", "Five"]);
+    expect(guardOpenEnumName(oddNames, "1")).toStrictEqual(["1", "01"]);
+    expect(guardOpenEnumName(oddNames, "2")).toStrictEqual(["2", "1e3"]);
+  });
+
+  it("opens a declared const enum shape and keeps exact field reads", () => {
+    expectTypeOf<FieldKeys<typeof ConstStatus>>().toEqualTypeOf<PropertyKey>();
+    expectTypeOf<FieldKeys<SourceFields<typeof ConstStatus>>>().toEqualTypeOf<PropertyKey>();
+
+    expect(checkConstEnumMap).toBeTypeOf("function");
+  });
+
+  it("keeps string enums and numeric const objects closed and exact", () => {
+    const map = TypedMap.of(StringStatus);
+    const stringReady = map.get("Ready");
+    const stringDone = map.get("Done");
+    const numericZero = numericConstMap.get("0");
+    const numericOne = numericConstMap.get("1");
+
+    expectTypeOf<FieldKeys<typeof StringStatus>>().toEqualTypeOf<"Ready" | "Done">();
+    expectTypeOf<FieldKeys<SourceFields<typeof numericConstSource>>>().toEqualTypeOf<"0" | "1">();
+    expectTypeOf<typeof stringReady>().toEqualTypeOf<StringStatus.Ready>();
+    expectTypeOf<typeof stringDone>().toEqualTypeOf<StringStatus.Done>();
+    expectTypeOf<typeof numericZero>().toEqualTypeOf<"a">();
+    expectTypeOf<typeof numericOne>().toEqualTypeOf<"b">();
+    expectTypeOf(numericConstMap.has("0")).toEqualTypeOf<true>();
+
+    expect([stringReady, stringDone]).toStrictEqual(["ready", "done"]);
+    expect(guardStringEnumName(map, "Ready")).toBe("Ready");
+    expect(guardStringEnumName(map, "ready")).toBeUndefined();
+    expect([numericZero, numericOne, numericConstMap.has("0")]).toStrictEqual(["a", "b", true]);
+    expect(numericConstKey("1")).toBe("1");
+    expect(numericConstKey("2")).toBeUndefined();
+
+    // @ts-expect-error -- a value spelling is not a field name
+    map.get("ready");
+    // @ts-expect-error -- a noncanonical numeric spelling is not a field name
+    numericConstMap.get("01");
+  });
+
+  it("opens a union that includes an enum object", () => {
+    const first = TypedMap.of(enumUnionSource(true));
+    const second = TypedMap.of(enumUnionSource(false));
+    const firstDynamic = first.get(stringKey("0"));
+    const secondDynamic = second.get(stringKey("label"));
+
+    expectTypeOf<FieldKeys<ReturnType<typeof enumUnionSource>>>().toEqualTypeOf<PropertyKey>();
+    expectTypeOf<typeof firstDynamic>().toEqualTypeOf<unknown>();
+    expectTypeOf<typeof secondDynamic>().toEqualTypeOf<unknown>();
+
+    expect(firstDynamic).toBe("Ready");
+    expect(secondDynamic).toBe("other");
+    expect(guardOpenEnumName(first, "0")).toStrictEqual(["0", "Ready"]);
+    expect(guardOpenEnumName(second, "0")).toBeUndefined();
+    expect(first.hasKey(stringKey("0"))).toBe(true);
+    expect(second.hasKey(stringKey("label"))).toBe(true);
+  });
+});
+
 describe("typedMap delete key lists and default key rules", () => {
   it("removes one deleted literal key and keeps union-deleted keys", () => {
     const deleted = TypedMap.of({ a: 1, b: 2 }).delete("a");
@@ -824,6 +1012,68 @@ const f = <const A extends { readonly a: 1; readonly b: 2 }>(x: A, k: "a" | "b")
 const stringKey = (value: string): string => value;
 const templateIdKey = (value: `id${number}`): `id${number}` => value;
 const numberPatternKey = (value: `${number}`): `${number}` => value;
+
+const guardOpenEnumName = <Fields extends object>(
+  map: TypedMap<Fields, PropertyKey>,
+  key: string
+): readonly [string, unknown] | undefined => {
+  if (map.hasKey(key)) {
+    expectTypeOf(key).toEqualTypeOf<string>();
+
+    return [key, map.get(key)];
+  }
+
+  return undefined;
+};
+
+const guardStringEnumName = (
+  map: TypedMap<typeof StringStatus>,
+  key: string
+): "Ready" | "Done" | undefined => {
+  if (map.hasKey(key)) {
+    expectTypeOf(key).toEqualTypeOf<"Ready" | "Done">();
+
+    const value = map.get(key);
+
+    expectTypeOf<typeof value>().toEqualTypeOf<StringStatus.Ready | StringStatus.Done>();
+
+    return key;
+  }
+
+  return undefined;
+};
+
+const enumUnionOther = { label: "other" } as const;
+const enumUnionSource = (statusFirst: boolean) => (statusFirst ? Status : enumUnionOther);
+const numericConstSource = { 0: "a", 1: "b" } as const;
+const numericConstMap = TypedMap.of(numericConstSource);
+
+const numericConstKey = (key: string): "0" | "1" | undefined => {
+  if (numericConstMap.hasKey(key)) {
+    expectTypeOf(key).toEqualTypeOf<"0" | "1">();
+
+    return key;
+  }
+
+  return undefined;
+};
+
+const checkConstEnumMap = (map: TypedMap<SourceFields<typeof ConstStatus>>, key: string): void => {
+  const ready = map.get("Ready");
+
+  expectTypeOf<typeof ready>().toEqualTypeOf<ConstStatus.Ready>();
+  expectTypeOf(map.has("Ready")).toEqualTypeOf<true>();
+
+  if (map.hasKey(key)) {
+    const dynamic = map.get(key);
+
+    expectTypeOf(key).toEqualTypeOf<string>();
+    expectTypeOf<typeof dynamic>().toEqualTypeOf<unknown>();
+  }
+
+  // @ts-expect-error -- a typo is still rejected against the real names
+  map.get("Read");
+};
 
 const keylessUnionSource = (flag: boolean): { readonly a: number } | {} => (flag ? { a: 1 } : {});
 
@@ -1342,5 +1592,89 @@ describe("typedMap generic shape access", () => {
 
     expect(f({ a: 1, b: 2 }, "a")).toBe(1);
     expect(f({ a: 1, b: 2 }, "b")).toBe(2);
+  });
+});
+
+describe("typedMap string enum key spellings", () => {
+  it("replaces plain fields from enum keys and keeps enum fields refused to plain keys", () => {
+    const plain = TypedMap.of({ name: "Ada", [EnumMapFieldA.Age]: 36 });
+    const enumFields = TypedMap.of({ [EnumMapFieldA.Name]: "Ada", [EnumMapFieldA.Age]: 36 });
+    const changedPlain = plain.set(EnumMapFieldB.Name, "Grace");
+
+    expectTypeOf(plain.get("name")).toEqualTypeOf<"Ada">();
+    expectTypeOf(plain.get(EnumMapFieldB.Name)).toEqualTypeOf<"Ada">();
+    expectTypeOf(plain.get(EnumMapFieldA.Age)).toEqualTypeOf<36>();
+    expectTypeOf(plain.has(EnumMapFieldB.Name)).toEqualTypeOf<true>();
+    expectTypeOf(plain.getMany("name", EnumMapFieldB.Name)).toEqualTypeOf<
+      readonly ["Ada", "Ada"]
+    >();
+    expectTypeOf(changedPlain.get("name")).toEqualTypeOf<"Grace">();
+    expectTypeOf(changedPlain.get(EnumMapFieldB.Name)).toEqualTypeOf<"Grace">();
+    expectTypeOf(
+      changedPlain.delete(EnumMapFieldB.Name).has(EnumMapFieldA.Age)
+    ).toEqualTypeOf<true>();
+    expectTypeOf(enumFields.get(EnumMapFieldA.Name)).toEqualTypeOf<"Ada">();
+    expectTypeOf(enumFields.get(EnumMapFieldA.Age)).toEqualTypeOf<36>();
+    expectTypeOf(enumFields.has(EnumMapFieldA.Name)).toEqualTypeOf<true>();
+    expectTypeOf(enumFields.getMany(EnumMapFieldA.Name, EnumMapFieldA.Age)).toEqualTypeOf<
+      readonly ["Ada", 36]
+    >();
+
+    expect([
+      plain.get("name"),
+      plain.get(EnumMapFieldB.Name),
+      plain.get(EnumMapFieldA.Age),
+      plain.has(EnumMapFieldB.Name),
+      plain.getMany("name", EnumMapFieldB.Name),
+      changedPlain.get("name"),
+      changedPlain.get(EnumMapFieldB.Name),
+      changedPlain.delete(EnumMapFieldB.Name).has(EnumMapFieldA.Age),
+      enumFields.get(EnumMapFieldA.Name),
+      enumFields.get(EnumMapFieldA.Age),
+      enumFields.getMany(EnumMapFieldA.Name, EnumMapFieldA.Age),
+    ]).toStrictEqual([
+      "Ada",
+      "Ada",
+      36,
+      true,
+      ["Ada", "Ada"],
+      "Grace",
+      "Grace",
+      true,
+      "Ada",
+      36,
+      ["Ada", 36],
+    ]);
+
+    // @ts-expect-error -- a plain key is refused on an enum field
+    plain.get("age");
+    // @ts-expect-error -- a plain key is refused on an enum field
+    enumFields.get("name");
+    // @ts-expect-error -- another enum declaration is refused on a different enum field
+    enumFields.get(EnumMapFieldB.Name);
+    // @ts-expect-error -- a plain key write is refused on an enum field
+    enumFields.set("name", "Grace");
+    // @ts-expect-error -- an enum spelling does not read a plain field through an enum type
+    changedPlain.delete(EnumMapFieldB.Name).get("name");
+    // @ts-expect-error -- an unrelated spelling is still rejected
+    plain.get("boss");
+
+    const checkKey = (map: typeof enumFields, key: string): string => {
+      // oxlint-disable-next-line vitest/no-conditional-in-test -- Checks both guard branches.
+      if (map.hasKey(key)) {
+        const stored: EnumMapFieldA = key;
+
+        return stored;
+      }
+
+      expectTypeOf(key).toEqualTypeOf<string>();
+
+      return key;
+    };
+
+    expect([checkKey(enumFields, "name"), checkKey(enumFields, "missing")]).toStrictEqual([
+      "name",
+      "missing",
+    ]);
   });
 });

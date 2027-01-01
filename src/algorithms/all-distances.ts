@@ -2,7 +2,7 @@ import { compareNumbers } from "../comparator";
 import { missingTypedValue, read } from "../internal/array";
 import { IndexedHeap } from "../mutable/indexed-heap";
 import type { AnyGraph, AnyVertex, Graph, VertexArgument } from "../persistent/graph";
-import type { NameLookup } from "../types/fields";
+import type { FieldKeys, NameLookup } from "../types/fields";
 import type { IsUntyped, Settle } from "../types/literal";
 import type { Reachability } from "../types/reachability";
 
@@ -15,7 +15,7 @@ export type ReachabilityOf<
   G extends Adjacency,
   From extends string,
   To extends string,
-  Keys extends PropertyKey = keyof G,
+  Keys extends PropertyKey = FieldKeys<G>,
 > = true extends IsUntyped<From> | IsUntyped<To>
   ? boolean
   : G extends unknown

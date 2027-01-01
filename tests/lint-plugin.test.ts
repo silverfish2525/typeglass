@@ -67,6 +67,17 @@ const invalid = [
   "T.Stack.of(1).push(2);",
   'const namespaced = T.Stack.of(1); namespaced["push"](2);',
   "const renamed = S.of(1); renamed.push(2);",
+  "const checked = S.of(1) satisfies typeof stack; checked.push(2);",
+  "const asserted = S.of(1) as typeof stack; asserted.push(2);",
+  "const asserted = <typeof stack>S.of(1); asserted.push(2);",
+  "const definite = S.of(1)!; definite.push(2);",
+  "const wrapped = (S.of(1)); wrapped.push(2);",
+  "const current = S.of(1); (current satisfies typeof stack).push(2);",
+  "const current = S.of(1); (current as typeof stack).push(2);",
+  "const current = S.of(1); (<typeof stack>current).push(2);",
+  "const current = S.of(1); (current!).push(2);",
+  "const current = S.of(1); ((current)).push(2);",
+  "(S satisfies typeof S).empty().push(1);",
 ];
 
 const valid = [
@@ -98,6 +109,10 @@ const valid = [
   "const instance = Stack.of(1); instance.of(2).push(3);",
   "Stack.push();",
   "T.Stack.push();",
+  "const mutable = MutableStack.of(1); (mutable satisfies object).push(2);",
+  "const mutable = MutableStack.of(1) satisfies object; mutable.push(2);",
+  "async () => { const awaited = await S.of(1); awaited.push(2); };",
+  "async () => { const current = S.of(1); (await current).push(2); };",
 ];
 
 const exportedName = (match: RegExpMatchArray): string => match.groups?.["name"] ?? "";
@@ -126,10 +141,23 @@ tester.run("no-ignored-result", noIgnoredResult, {
         { message: /Use the result of push\(\)/u, line: 8 },
       ],
     },
+    {
+      code: 'import { Stack } from "typeglass"; const root = Stack.of(1); root.push(2);',
+      errors: 1,
+    },
+    {
+      code: 'import { Stack } from "typeglass/stack"; const sub = Stack.of(1); sub.push(2);',
+      errors: 1,
+    },
   ],
   valid: [
     ...valid.map((code) => `${start} ${code}`),
     'import { Stack } from "other"; Stack.of(1).push(2);',
+    'import { Stack } from "./src/index"; const local = Stack.of(1); local.push(2);',
+    'import { Stack } from "../src/index"; Stack.of(1).push(2);',
+    'import { Stack } from "@other/typeglass"; Stack.of(1).push(2);',
+    'import { Stack } from "@other/typeglass/list"; Stack.of(1).push(2);',
+    'import { Stack } from "typeglass-extra"; Stack.of(1).push(2);',
     ...docPrograms(),
   ],
 });

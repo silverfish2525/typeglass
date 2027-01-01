@@ -1,9 +1,20 @@
+// oxlint-disable typescript/no-unsafe-enum-assignment -- Tests exercise enum and plain spellings.
 import { describe, expect, expectTypeOf, it } from "vite-plus/test";
 
-import { Graph } from "../src";
+import { Graph, findCycle, topologicalSort } from "../src";
 import { read } from "../src/internal/array";
 import { ReachIndex } from "../src/internal/reach-index";
 import type { IndexNode } from "../src/internal/reach-index";
+
+declare enum EnumGraphRoute {
+  Home = "home",
+  Help = "help",
+}
+
+// oxlint-disable-next-line vitest/require-hook -- Tests install the runtime values of ambient enums.
+Object.assign(globalThis, {
+  EnumGraphRoute: { Home: "home", Help: "help" },
+});
 
 interface VertexPair {
   readonly from: string;
@@ -643,6 +654,107 @@ describe("union graph sources and mixed guards", () => {
     expect(emptyGraph.hasVertex(name("missing"))).toBe(false);
     expect(unionGraph.vertices()).toStrictEqual(["a", "b"]);
     expect(unionGraph.canReach(name("a"), name("b"))).toBe(true);
+  });
+});
+
+describe("string enum vertex spellings", () => {
+  it("keeps enum-only graphs exact and widens mixed spellings", () => {
+    const enumGraph = Graph.from({
+      [EnumGraphRoute.Home]: [EnumGraphRoute.Help],
+      [EnumGraphRoute.Help]: [],
+    });
+
+    const plain = Graph.from({ home: ["help"], help: [] });
+
+    const mixed = Graph.from({
+      home: [EnumGraphRoute.Help],
+      help: [],
+    });
+
+    expectTypeOf(enumGraph.vertices()).toEqualTypeOf<
+      readonly (EnumGraphRoute.Home | EnumGraphRoute.Help)[]
+    >();
+    expectTypeOf(enumGraph.neighbors(EnumGraphRoute.Home)).toEqualTypeOf<
+      readonly [EnumGraphRoute.Help]
+    >();
+    expectTypeOf(
+      enumGraph.canReach(EnumGraphRoute.Home, EnumGraphRoute.Help)
+    ).toEqualTypeOf<true>();
+    expectTypeOf(
+      enumGraph.canReach(EnumGraphRoute.Help, EnumGraphRoute.Home)
+    ).toEqualTypeOf<false>();
+    expectTypeOf(enumGraph.hasEdge(EnumGraphRoute.Home, EnumGraphRoute.Help)).toEqualTypeOf<true>();
+    expectTypeOf(
+      enumGraph.hasEdge(EnumGraphRoute.Help, EnumGraphRoute.Home)
+    ).toEqualTypeOf<false>();
+    expectTypeOf(topologicalSort(enumGraph)).toEqualTypeOf<
+      readonly (EnumGraphRoute.Home | EnumGraphRoute.Help)[]
+    >();
+    expectTypeOf(findCycle(enumGraph)).toEqualTypeOf<undefined>();
+
+    expectTypeOf(plain.neighbors("home")).toEqualTypeOf<readonly ["help"]>();
+    expectTypeOf(plain.hasEdge("home", "help")).toEqualTypeOf<true>();
+    expectTypeOf(plain.hasEdge(EnumGraphRoute.Home, EnumGraphRoute.Help)).toEqualTypeOf<boolean>();
+
+    expectTypeOf(mixed.canReach("home", "help")).toEqualTypeOf<boolean>();
+    expectTypeOf(mixed.hasEdge("home", "help")).toEqualTypeOf<boolean>();
+    expectTypeOf(topologicalSort(mixed)).toEqualTypeOf<readonly ("home" | "help")[] | undefined>();
+    expectTypeOf(findCycle(mixed)).toEqualTypeOf<
+      readonly ["home" | "help", ...("home" | "help")[]] | undefined
+    >();
+
+    expect([
+      enumGraph.vertices(),
+      enumGraph.neighbors(EnumGraphRoute.Home),
+      enumGraph.canReach(EnumGraphRoute.Home, EnumGraphRoute.Help),
+      enumGraph.canReach(EnumGraphRoute.Help, EnumGraphRoute.Home),
+      plain.hasEdge(EnumGraphRoute.Home, EnumGraphRoute.Help),
+      mixed.canReach("home", "help"),
+      mixed.hasEdge("home", "help"),
+      topologicalSort(enumGraph),
+      findCycle(enumGraph),
+    ]).toStrictEqual([
+      ["home", "help"],
+      ["help"],
+      true,
+      false,
+      true,
+      true,
+      true,
+      ["home", "help"],
+      undefined,
+    ]);
+
+    const checkVertex = (graph: typeof enumGraph, name: string): string => {
+      // oxlint-disable-next-line vitest/no-conditional-in-test -- Checks both guard branches.
+      if (graph.hasVertex(name)) {
+        const stored: EnumGraphRoute = name;
+
+        return stored;
+      }
+
+      expectTypeOf(name).toEqualTypeOf<string>();
+
+      return name;
+    };
+
+    expect([checkVertex(enumGraph, "home"), checkVertex(enumGraph, "missing")]).toStrictEqual([
+      "home",
+      "missing",
+    ]);
+
+    // @ts-expect-error -- enum-only reachability is true, not false
+    const wrongReach: false = enumGraph.canReach(EnumGraphRoute.Home, EnumGraphRoute.Help);
+    // @ts-expect-error -- a plain spelling is refused on an enum-only graph
+    enumGraph.hasEdge("home", "help");
+    // @ts-expect-error -- a mixed spelling graph gives a wide boolean, not false
+    const wrongMixed: false = mixed.canReach("home", "help");
+    // @ts-expect-error -- an enum target in a plain graph gives a wide boolean, not false
+    const wrongEdge: false = plain.hasEdge(EnumGraphRoute.Home, EnumGraphRoute.Help);
+    // @ts-expect-error -- a plain graph keeps its plain neighbor, not an enum member
+    const wrongNeighbor: readonly [EnumGraphRoute.Help] = plain.neighbors("home");
+
+    expect([wrongReach, wrongMixed, wrongEdge, wrongNeighbor]).toHaveLength(4);
   });
 });
 

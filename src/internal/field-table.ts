@@ -4,6 +4,9 @@ import type { RadixTree } from "./radix";
 const token: unique symbol = Symbol("FieldTable");
 const EMPTY: unique symbol = Symbol("FieldTable empty");
 
+/** Compact once the allocated slots outgrow twice the live entries plus a small slack. */
+const needsCompact = (count: number, live: number): boolean => count > 2 * live + 32;
+
 /**
  * Versions share one slot map, so an old version would keep every key added later in memory.
  * Copying the map at 0 and at 64, 256, 1024 and so on limits that to about four times its own keys
@@ -34,10 +37,10 @@ type Slot<Value> = Value | typeof EMPTY;
  *
  * Keys share an append-only slot map, guarded by a per-version count, and values live in a
  * persistent 32-way radix tree. A visible update copies one root-to-leaf path in O(1) small
- * arrays. A table with more deleted than live slots is rebuilt when a key is added, so that it
- * stays in proportion to its live fields. Adding a new key appends its slot to the shared map,
- * copying at geometric checkpoints and when another version is newer. `from` builds all leaves
- * and inner levels in O(n).
+ * arrays. A table whose allocated slots exceed twice its live entries plus 32 is rebuilt when a
+ * new key is added or a delete crosses that bound, so it stays in proportion to its live fields.
+ * Adding a new key appends its slot to the shared map, copying at geometric checkpoints and when
+ * another version is newer. `from` builds all leaves and inner levels in O(n).
  *
  * @typeParam Key - Key type, compared with JavaScript Map SameValueZero semantics.
  * @typeParam Value - Stored value type.
@@ -167,7 +170,7 @@ export class FieldTable<Key, Value> {
     }
 
     // Without this, a map that keeps adding and removing different keys would grow forever.
-    if (this.#count > 2 * this.#live + 32) {
+    if (needsCompact(this.#count, this.#live)) {
       return this.#compact().set(key, value);
     }
 
@@ -187,6 +190,9 @@ export class FieldTable<Key, Value> {
 
   /**
    * Mark a visible slot deleted. An absent or already deleted key returns this same table.
+   * A chain of deletes is amortized O(1) expected time; a delete that crosses the compaction
+   * bound rebuilds the table in O(n) time and space for `n` live entries. Older versions keep
+   * their own slots and are not changed.
    *
    * @param key - Field name to delete.
    * @returns A new table with the slot marked empty, or this table.
@@ -198,14 +204,22 @@ export class FieldTable<Key, Value> {
       return this;
     }
 
+    const live = this.#live - 1;
     const tree = setRadix<Slot<Value>>(this.#tree, slot, EMPTY);
 
-    return new FieldTable<Key, Value>(token, this.#slots, this.#count, this.#live - 1, tree);
+    if (needsCompact(this.#count, live)) {
+      return this.#compact(tree);
+    }
+
+    return new FieldTable<Key, Value>(token, this.#slots, this.#count, live, tree);
   }
 
   /**
-   * Iterate live entries in first-insertion slot order. The iterator is lazy and reads this
-   * immutable version only; a key deleted and added again may keep its old position.
+   * Iterate live entries in first-insertion slot order. The table keeps at most twice as many
+   * slots as live entries plus 32, so iteration scans O(live) slots and takes time in the number
+   * of live entries. The iterator is lazy and reads this immutable version only; a key deleted
+   * and added again may keep its old position, or moves to the end when a compaction rebuilt the
+   * table.
    *
    * @returns An iterator over live key-value pairs.
    */
@@ -233,7 +247,7 @@ export class FieldTable<Key, Value> {
   }
 
   /** The same live fields without the deleted slots. */
-  #compact(): FieldTable<Key, Value> {
+  #compact(tree: RadixTree<Slot<Value>> = this.#tree): FieldTable<Key, Value> {
     const entries: (readonly [Key, Value])[] = [];
 
     for (const [key, slot] of this.#slots) {
@@ -241,7 +255,7 @@ export class FieldTable<Key, Value> {
         break;
       }
 
-      const value = this.#read(slot);
+      const value = readRadix(tree, slot);
 
       if (value !== EMPTY) {
         entries.push([key, value]);

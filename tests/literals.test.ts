@@ -1,3 +1,4 @@
+// oxlint-disable typescript/no-unsafe-enum-assignment -- Tests exercise enum and plain spellings.
 import { describe, expect, expectTypeOf, it } from "vite-plus/test";
 
 import {
@@ -16,6 +17,22 @@ import {
   compareStrings,
   reverseOrder,
 } from "../src";
+
+declare enum EnumTrieWord {
+  Admin = "admin",
+  Alpha = "alpha",
+}
+
+declare enum EnumTrieOther {
+  Admin = "admin",
+  Boss = "boss",
+}
+
+// oxlint-disable-next-line vitest/require-hook -- Tests install the runtime values of ambient enums.
+Object.assign(globalThis, {
+  EnumTrieWord: { Admin: "admin", Alpha: "alpha" },
+  EnumTrieOther: { Admin: "admin", Boss: "boss" },
+});
 
 const numberPrefix = (value: `${number}`): `${number}` => value;
 const bigintPrefix = (value: `${bigint}`): `${bigint}` => value;
@@ -692,5 +709,83 @@ describe("scientific notation literals", () => {
     expectTypeOf(plainMin).toEqualTypeOf<1.25>();
 
     expect([plain, plainMin]).toStrictEqual([[1.25, 3], 1.25]);
+  });
+});
+
+describe("trie string enum spellings", () => {
+  it("keeps an enum-only trie exact and widens mixed spellings", () => {
+    const repeated = Trie.of(EnumTrieWord.Admin, "admin", EnumTrieOther.Admin);
+    const plainFirst = Trie.of("admin", EnumTrieWord.Admin);
+    const mixed = Trie.of(EnumTrieWord.Alpha, EnumTrieOther.Admin);
+    const words = Trie.of(EnumTrieWord.Admin, EnumTrieWord.Alpha);
+    const repeatedEnum = Trie.of(EnumTrieWord.Admin, EnumTrieWord.Admin);
+
+    expectTypeOf(repeatedEnum.prefix("a")).toEqualTypeOf<readonly [EnumTrieWord.Admin]>();
+    expectTypeOf(repeated.prefix("a")).toEqualTypeOf<
+      readonly [
+        EnumTrieWord.Admin | "admin" | EnumTrieOther.Admin,
+        ...(EnumTrieWord.Admin | "admin" | EnumTrieOther.Admin)[],
+      ]
+    >();
+    expectTypeOf(plainFirst.prefix(EnumTrieOther.Admin)).toEqualTypeOf<
+      readonly [EnumTrieWord.Admin | "admin", ...(EnumTrieWord.Admin | "admin")[]]
+    >();
+    expectTypeOf(mixed.prefix("a")).toEqualTypeOf<
+      readonly [EnumTrieOther.Admin, EnumTrieWord.Alpha]
+    >();
+    expectTypeOf(mixed.prefix("admin")).toEqualTypeOf<readonly [EnumTrieOther.Admin]>();
+    expectTypeOf(repeated.has("admin")).toEqualTypeOf<true>();
+    expectTypeOf(repeated.has(EnumTrieOther.Admin)).toEqualTypeOf<true>();
+    expectTypeOf(repeated.has("boss")).toEqualTypeOf<false>();
+    expectTypeOf(mixed.has(EnumTrieWord.Admin)).toEqualTypeOf<boolean>();
+    expectTypeOf(mixed.has(EnumTrieWord.Alpha)).toEqualTypeOf<true>();
+
+    const checkWord = (text: string): string => {
+      // oxlint-disable-next-line vitest/no-conditional-in-test -- Checks both guard branches.
+      if (words.hasWord(text)) {
+        const stored: EnumTrieWord = text;
+
+        return stored;
+      }
+
+      expectTypeOf(text).toEqualTypeOf<string>();
+
+      return text;
+    };
+
+    expect([
+      repeatedEnum.prefix("a"),
+      repeated.prefix("a"),
+      plainFirst.prefix(EnumTrieOther.Admin),
+      mixed.prefix("a"),
+      mixed.prefix("admin"),
+      repeated.has(EnumTrieOther.Admin),
+      repeated.has("boss"),
+      mixed.has(EnumTrieWord.Admin),
+      mixed.has(EnumTrieWord.Alpha),
+      checkWord("admin"),
+      checkWord("missing"),
+    ]).toStrictEqual([
+      ["admin"],
+      ["admin"],
+      ["admin"],
+      ["admin", "alpha"],
+      ["admin"],
+      true,
+      false,
+      true,
+      true,
+      "admin",
+      "missing",
+    ]);
+
+    // @ts-expect-error -- mixed spellings give an open list, not a fixed length
+    const wrongCount: 2 = Trie.of("admin", EnumTrieWord.Admin).prefix("a").length;
+    // @ts-expect-error -- a different enum with the same spelling is wide, not false
+    const wrongMixed: false = mixed.has(EnumTrieWord.Admin);
+    // @ts-expect-error -- the mixed prefix tuple is open, not the exact two-word tuple
+    const wrongPrefix: readonly [EnumTrieWord.Admin, EnumTrieWord.Alpha] = repeated.prefix("a");
+
+    expect([wrongCount, wrongMixed, wrongPrefix]).toHaveLength(3);
   });
 });

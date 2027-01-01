@@ -680,7 +680,10 @@ export function distancesFrom(
  * Partition the vertices into strongly connected components in topological order.
  *
  * Each component comes before every component it can reach, and both levels are frozen.
- * Components and their members follow vertex insertion order where the partial order allows.
+ * Members of each component follow vertex insertion order, but independent components need not:
+ * components with no incoming edges come first in insertion order of their earliest member, and a
+ * component that becomes ready is appended when its last predecessor is processed, following the
+ * first-seen order of that predecessor's outgoing edges (member order, then neighbor order).
  * Iterative Tarjan traversal takes O(V + E) time and space without recursion.
  */
 export function stronglyConnectedComponents<S extends AnyGraph>(graph: S): ComponentsOf<S>;

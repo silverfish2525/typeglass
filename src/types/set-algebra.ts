@@ -2,6 +2,7 @@ import type { Direction } from "../comparator";
 import type { UnsignedIntegerLess } from "./integer";
 import type { IsUnion } from "./literal";
 import type {
+  HasAlias,
   InvalidSlots,
   IsKnownDirection,
   MergeDistinct,
@@ -91,12 +92,14 @@ export type CombinedValues<
   ? CombineEmpty<Op, Left, Right> extends infer Result extends readonly T[]
     ? Result
     : readonly T[]
-  : false extends IsExact<Left> | IsExact<Right> | IsKnownDirection<D>
+  : true extends HasAlias<readonly [Left[number], Right[number]]>
     ? Remaining<Op, Left, Right>
-    : Combine<Op, Extract<Left, Run>, Extract<Right, Run>, D> extends infer Result extends
-          readonly T[]
-      ? Result
-      : readonly T[];
+    : false extends IsExact<Left> | IsExact<Right> | IsKnownDirection<D>
+      ? Remaining<Op, Left, Right>
+      : Combine<Op, Extract<Left, Run>, Extract<Right, Run>, D> extends infer Result extends
+            readonly T[]
+        ? Result
+        : readonly T[];
 
 /** Whether the set certainly holds the value. A comparator always finds a value equal to itself. */
 type IsMember<Values extends readonly unknown[], Value> = [
@@ -133,7 +136,9 @@ export type HasValue<Values extends readonly unknown[], Query, D extends Directi
 type HasEach<Values extends readonly unknown[], Query, D extends Direction> = Query extends unknown
   ? IsMember<Values, Query> extends true
     ? true
-    : false extends IsExact<Values> | IsExact<readonly [Query]> | IsKnownDirection<D>
+    : true extends HasAlias<readonly [Values[number], Query]>
       ? boolean
-      : false
+      : false extends IsExact<Values> | IsExact<readonly [Query]> | IsKnownDirection<D>
+        ? boolean
+        : false
   : never;

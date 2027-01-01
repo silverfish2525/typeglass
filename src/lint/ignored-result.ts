@@ -58,7 +58,36 @@ const factories = new Set(["empty", "from", "full", "of", "zeros"]);
 const isPersistentClass = (name: string): name is PersistentClassName =>
   Object.hasOwn(persistentMethods, name);
 
-const packagePattern = /^typeglass(?:\/|$)|\/src\/index$/u;
+const packagePattern = /^typeglass(?:\/|$)/u;
+
+type TransparentExpression =
+  | ESTree.TSAsExpression
+  | ESTree.TSSatisfiesExpression
+  | ESTree.TSTypeAssertion
+  | ESTree.TSNonNullExpression
+  | ESTree.ParenthesizedExpression;
+
+const transparentExpressions = new Set([
+  "TSAsExpression",
+  "TSSatisfiesExpression",
+  "TSTypeAssertion",
+  "TSNonNullExpression",
+  "ParenthesizedExpression",
+]);
+
+const isTransparentExpression = (node: ESTree.Node): node is TransparentExpression =>
+  transparentExpressions.has(node.type);
+
+/** Remove wrappers that only affect types and keep the expression's value. */
+const unwrapTransparent = (node: ESTree.Node): ESTree.Node => {
+  let current = node;
+
+  while (isTransparentExpression(current)) {
+    current = current.expression;
+  }
+
+  return current;
+};
 
 const definitionOf = (
   context: Context,
@@ -96,25 +125,28 @@ const isPackage = (node: ESTree.Node | null): node is ESTree.ImportDeclaration =
 
 /** The persistent class named directly or through a namespace import, if any. */
 const importedClass = (context: Context, node: ESTree.Node): PersistentClassName | undefined => {
-  if (node.type === "MemberExpression") {
-    const name = propertyName(node);
+  const expression = unwrapTransparent(node);
 
-    if (name === undefined || !isPersistentClass(name) || node.object.type !== "Identifier") {
+  if (expression.type === "MemberExpression") {
+    const name = propertyName(expression);
+    const object = unwrapTransparent(expression.object);
+
+    if (name === undefined || !isPersistentClass(name) || object.type !== "Identifier") {
       return undefined;
     }
 
-    const definition = definitionOf(context, node.object.name, node.object);
+    const definition = definitionOf(context, object.name, object);
 
     return definition?.type === "ImportNamespaceSpecifier" && isPackage(definition.parent)
       ? name
       : undefined;
   }
 
-  if (node.type !== "Identifier") {
+  if (expression.type !== "Identifier") {
     return undefined;
   }
 
-  const definition = definitionOf(context, node.name, node);
+  const definition = definitionOf(context, expression.name, expression);
 
   if (definition?.type !== "ImportSpecifier" || !isPackage(definition.parent)) {
     return undefined;
@@ -157,27 +189,29 @@ const classOf = (
   node: ESTree.Node,
   seen: Set<ESTree.Node> = new Set<ESTree.Node>()
 ): PersistentClassName | undefined => {
-  if (node.type === "Identifier") {
-    const init = aliasInitializer(context, node.name, node, seen);
+  const expression = unwrapTransparent(node);
+
+  if (expression.type === "Identifier") {
+    const init = aliasInitializer(context, expression.name, expression, seen);
 
     return init === undefined ? undefined : classOf(context, init, seen);
   }
 
-  if (node.type !== "CallExpression" || node.callee.type !== "MemberExpression") {
+  if (expression.type !== "CallExpression" || expression.callee.type !== "MemberExpression") {
     return undefined;
   }
 
-  const method = propertyName(node.callee);
+  const method = propertyName(expression.callee);
 
   if (method === undefined) {
     return undefined;
   }
 
   if (factories.has(method)) {
-    return importedClass(context, node.callee.object);
+    return importedClass(context, expression.callee.object);
   }
 
-  const receiver = classOf(context, node.callee.object, seen);
+  const receiver = classOf(context, expression.callee.object, seen);
 
   return receiver !== undefined && persistentMethods[receiver].includes(method)
     ? receiver

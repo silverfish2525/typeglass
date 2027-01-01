@@ -43,7 +43,7 @@ const token: unique symbol = Symbol("DisjointSet");
 
 /** Evidence shared by every set and any view that keeps its evidence. */
 interface DisjointSetView<T, Known extends T> {
-  readonly "~evidence"?: readonly [T, (known: Known) => void];
+  readonly "~evidence"?: readonly [T, (item: T) => T, (known: Known) => void];
 }
 
 /** What every possible set accepts. */
@@ -63,7 +63,7 @@ type SetFind<S, Query> =
  */
 export class DisjointSet<in out T, Known extends T = never> implements Iterable<T> {
   /** Phantom evidence, never set at runtime. A stronger `Known` claim is rejected. */
-  declare readonly "~evidence"?: readonly [T, (known: Known) => void];
+  declare readonly "~evidence"?: readonly [T, (item: T) => T, (known: Known) => void];
   /** Phantom write evidence, never set at runtime. */
   declare readonly "~writes"?: (item: T) => T;
   readonly #ids: Map<T, number> = new Map<T, number>();

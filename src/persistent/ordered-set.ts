@@ -42,7 +42,18 @@ type SortedValues<
 
 /** Evidence shared by every ordered set and any view that keeps its evidence. */
 interface SetView<T, Values extends readonly T[], Order extends Direction> {
-  readonly "~evidence"?: readonly [T, Values, Order];
+  readonly "~evidence"?: readonly [T, (item: T) => T, Values, Order];
+}
+
+/** Erased evidence shared by every ordered set result, including a union of receivers. */
+interface AnySetView {
+  readonly "~evidence"?: readonly [
+    unknown,
+    // oxlint-disable-next-line anti-slop/no-unknown-returns -- The erased view accepts any item type.
+    (item: never) => unknown,
+    readonly unknown[],
+    Direction,
+  ];
 }
 
 /** What every possible set accepts. An argument for one of several sets must fit them all. */
@@ -509,7 +520,7 @@ export class OrderedSet<
   Values extends readonly T[] = readonly T[],
   Order extends Direction = Direction,
 > implements Iterable<T> {
-  declare readonly "~evidence"?: readonly [T, Values, Order];
+  declare readonly "~evidence"?: readonly [T, (item: T) => T, Values, Order];
   readonly #root: Branch<T> | null;
   readonly #compare: Comparator<T>;
   readonly #size: number;
@@ -852,7 +863,7 @@ export class OrderedSet<
     this: Checked<ViewEvidence<S>, S>,
     value: Value
   ): SetAdd<S, Value>;
-  add(value: T): SetView<unknown, readonly unknown[], Direction> | never {
+  add(value: T): AnySetView | never {
     const root = insertNode(this.#root, value, this.#compare);
 
     return new OrderedSet<T>(construct, root, this.#compare, sizeOf(root), this.#indexable);
@@ -874,7 +885,7 @@ export class OrderedSet<
     this: Checked<ViewEvidence<S>, S>,
     value: Value
   ): SetDelete<S, Value>;
-  delete(value: T): SetView<unknown, readonly unknown[], Direction> | never {
+  delete(value: T): AnySetView | never {
     const root = removeNode(this.#root, value, this.#compare);
 
     return new OrderedSet<T>(construct, root, this.#compare, sizeOf(root), this.#indexable);
@@ -897,7 +908,7 @@ export class OrderedSet<
     this: Checked<ViewEvidence<S>, S>,
     other: Other & Checked<SetPairGuard<S, Other>, Other>
   ): SetCombined<S, Other, "union">;
-  union(other: OrderedSet<T>): SetView<unknown, readonly unknown[], Direction> | never {
+  union(other: OrderedSet<T>): AnySetView | never {
     this.#assertSameCompare(other);
     const root = unionNodes(this.#root, other.#root, this.#compare);
 
@@ -920,7 +931,7 @@ export class OrderedSet<
     this: Checked<ViewEvidence<S>, S>,
     other: Other & Checked<SetPairGuard<S, Other>, Other>
   ): SetCombined<S, Other, "intersection">;
-  intersection(other: OrderedSet<T>): SetView<unknown, readonly unknown[], Direction> | never {
+  intersection(other: OrderedSet<T>): AnySetView | never {
     this.#assertSameCompare(other);
     const root = intersectNodes(this.#root, other.#root, this.#compare);
 
@@ -943,7 +954,7 @@ export class OrderedSet<
     this: Checked<ViewEvidence<S>, S>,
     other: Other & Checked<SetPairGuard<S, Other>, Other>
   ): SetCombined<S, Other, "difference">;
-  difference(other: OrderedSet<T>): SetView<unknown, readonly unknown[], Direction> | never {
+  difference(other: OrderedSet<T>): AnySetView | never {
     this.#assertSameCompare(other);
     const root = differenceNodes(this.#root, other.#root, this.#compare);
 

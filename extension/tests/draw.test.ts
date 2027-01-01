@@ -1049,6 +1049,29 @@ describe("draw", () => {
     );
   });
 
+  it("shows a single hidden item", () => {
+    expect(draw({ kind: "stack", contents: { items: ["1"], more: 1 } })).toBe(
+      [
+        "Stack, last in is first out:",
+        "push ↓  ↑ pop",
+        "     │ 1 │ ← top",
+        "     └───┘",
+        "     … 1 more",
+      ].join("\n")
+    );
+    expect(
+      draw({
+        kind: "graph",
+        vertices: [
+          { name: "home", targets: ["shop"] },
+          { name: "shop", targets: ["pay"] },
+          { name: "pay", targets: [] },
+        ],
+        more: 1,
+      })
+    ).toBe(["Graph:", "  home → shop", "  shop → pay", "  pay", "  … 1 more"].join("\n"));
+  });
+
   it("draws bit flags and skips empty lines", () => {
     expect(draw({ kind: "bits", on: [0, 3, 31], offCount: 29, unknown: [] })).toBe(
       ["Bits:", "  on: 0, 3, 31", "  off: the other 29"].join("\n")

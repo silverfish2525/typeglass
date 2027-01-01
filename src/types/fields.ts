@@ -76,9 +76,43 @@ type SourceFieldsOne<Fields> = RelaxInheritedFields<NormalizedSourceFields<Field
 /** Normalize each shape when a numeric or `__proto__` key needs it, keeping other field types untouched. */
 export type SourceFields<Fields> = Fields extends unknown ? SourceFieldsOne<Fields> : never;
 
+type IsCanonicalNumericName<Name extends string> =
+  Name extends `${infer NumberValue extends number}`
+    ? `${NumberValue}` extends Name
+      ? true
+      : false
+    : false;
+
+type HasCanonicalNumericKey<Fields> = true extends {
+  [Key in Extract<keyof Fields, string>]: IsCanonicalNumericName<Key>;
+}[Extract<keyof Fields, string>]
+  ? true
+  : false;
+
+type NumericIndexValue<Fields> = Fields extends Record<number, infer Value> ? Value : never;
+
+/**
+ * A numeric enum object exposes string reverse lookups through a number index that `keyof` hides.
+ * Infer that index value while the shape has no numeric key of its own. A shape without such an
+ * index infers `unknown` or `never` here, and a plain object with canonical numeric keys is not an
+ * enum shape.
+ */
+type HasHiddenNumericIndex<Fields> =
+  HasNumericKey<Fields> extends true
+    ? false
+    : HasCanonicalNumericKey<Fields> extends true
+      ? false
+      : [NumericIndexValue<Fields>] extends [never]
+        ? false
+        : unknown extends NumericIndexValue<Fields>
+          ? false
+          : true;
+
 type HasKnownFields<Fields> = [Extract<keyof Fields, string | number>] extends [never]
   ? false
-  : true;
+  : HasHiddenNumericIndex<Fields> extends true
+    ? false
+    : true;
 
 type FieldKeysOne<Fields extends object> =
   HasOpenStringKey<Fields> extends true

@@ -200,19 +200,32 @@ type LiteralOrder<
             : Items
           : Sort<Items, Unique, D>;
 
+/** Whether two different string types among the items share one spelling. */
+export type HasAlias<Items extends readonly unknown[]> = {
+  [Key in Extract<Items[number], string> as `${Key}`]: Key;
+} extends infer Buckets
+  ? true extends {
+      [Key in keyof Buckets]: true extends IsUnion<Buckets[Key]> ? true : false;
+    }[keyof Buckets]
+    ? true
+    : false
+  : never;
+
 /** Sort and remove duplicates. Fall back to a dynamic list of the possible members. */
 export type DistinctOrder<
   Items extends Run,
   Member extends Scalar,
   D extends Direction = "ascending",
 > =
-  LiteralOrder<Items, D, true> extends infer Sorted extends Run
-    ? number extends Sorted["length"]
-      ? readonly (Items[number] & Member)[]
-      : Sorted extends readonly Member[]
-        ? Sorted
-        : readonly Member[]
-    : readonly Member[];
+  true extends HasAlias<Items>
+    ? readonly (Items[number] & Member)[]
+    : LiteralOrder<Items, D, true> extends infer Sorted extends Run
+      ? number extends Sorted["length"]
+        ? readonly (Items[number] & Member)[]
+        : Sorted extends readonly Member[]
+          ? Sorted
+          : readonly Member[]
+      : readonly Member[];
 
 /** With an opaque comparator, each remaining position can hold any input member. */
 export type PossibleOrder<Items extends readonly unknown[], Member = Items[number]> = {

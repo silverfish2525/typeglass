@@ -80,6 +80,15 @@ const observe = (expression: string): void => {
   observed.push(`export const v${observed.length} = ${expression};`);
 };
 
+/** Name a value without exporting it, so related observations can share one instance. */
+const declare = (expression: string): string => {
+  const name = `d${observed.length}`;
+
+  observed.push(`const ${name} = ${expression};`);
+
+  return name;
+};
+
 const sequence = (name: "Queue" | "Stack"): void => {
   const [add, remove] = name === "Stack" ? ["push", "tryPop"] : ["enqueue", "tryDequeue"];
   const item = (): string => blur(random(2) === 0 ? integer : word);
@@ -544,6 +553,30 @@ const typedMap = (): void => {
     observe(`${inheritedMap}.getMany("toString")`);
     observe(`TypedMap.of(ownToStringRecord()).get("toString")?.()`);
   }
+
+  const enumMap = "TypedMap.of(numericEnum)";
+
+  observe(`guardNumericEnum(${enumMap}, widen("0"))`);
+  observe(`guardNumericEnum(${enumMap}, widen("Ready"))`);
+  observe(`${enumMap}.get("Ready")`);
+
+  const enumVariant = random(6);
+
+  if (enumVariant === 0) {
+    observe(`guardMixedEnum(TypedMap.of(mixedEnum), widen("0"))`);
+  } else if (enumVariant === 1) {
+    observe(`guardValuesEnum(TypedMap.of(valuesEnum), widen("0"))`);
+    observe(`guardValuesEnum(TypedMap.of(valuesEnum), widen("-1"))`);
+  } else if (enumVariant === 2) {
+    observe(`guardNumericAlias(TypedMap.of(numericAlias), widen("0"))`);
+  } else if (enumVariant === 3) {
+    observe(`guardSingleEnum(TypedMap.of(singleEnum), widen("0"))`);
+  } else if (enumVariant === 4) {
+    observe(`guardComputedEnum(TypedMap.of(computedEnum), widen("4"))`);
+  } else {
+    observe(`guardStringEnumName(TypedMap.of(stringEnum), widen("Ready"))`);
+    observe(`TypedMap.of(stringEnum).get("Ready") === stringEnum.Ready`);
+  }
 };
 
 const dictionaryKey = (): string => blur(() => choose(['"a"', '"b"', '"c"']));
@@ -743,6 +776,131 @@ const bits = (): void => {
   observe(`${highMixed}.complement().value`);
 };
 
+const mixValues = ["admin", "alpha", "apple", "bat"];
+
+const mixExpr = (value: string): string => {
+  const options = [JSON.stringify(value)];
+
+  if (value === "admin") {
+    options.push("MixA.Admin", "MixB.Admin");
+  } else if (value === "alpha") {
+    options.push("MixA.Alpha", "MixB.Alpha");
+  } else if (value === "apple") {
+    options.push("MixA.Apple");
+  } else {
+    options.push("MixB.Bat");
+  }
+
+  return choose(options);
+};
+
+const mixPrefix = (): string =>
+  choose([
+    ...mixValues.map(mixExpr),
+    '"a"',
+    '"ad"',
+    '"ap"',
+    '"b"',
+    JSON.stringify(mixValues[random(mixValues.length)] ?? "admin"),
+  ]);
+
+const repeatedItems = (): string => {
+  const repeated = mixValues[random(mixValues.length)] ?? "admin";
+
+  return [
+    mixExpr(repeated),
+    mixExpr(repeated),
+    ...list(random(4), () => mixExpr(choose(mixValues))),
+  ].join(", ");
+};
+
+const enumMix = (): void => {
+  const adjacency = mixValues
+    .map((value, position) => {
+      const targets =
+        position === 0
+          ? [mixExpr(choose(mixValues)), mixExpr(choose(mixValues))]
+          : list(random(3), () => mixExpr(choose(mixValues)));
+
+      return `${JSON.stringify(value)}: [${targets.join(", ")}]`;
+    })
+    .join(", ");
+
+  const enumGraph = declare(`Graph.from({ ${adjacency} })`);
+  const from = JSON.stringify(mixValues[random(mixValues.length)] ?? "admin");
+  const to = JSON.stringify(mixValues[random(mixValues.length)] ?? "alpha");
+
+  observe(`${enumGraph}.canReach(${from}, ${to})`);
+  observe(`${enumGraph}.canReach(${to}, ${from})`);
+  observe(`${enumGraph}.hasEdge(${from}, ${to})`);
+  observe(`${enumGraph}.hasEdge(${to}, ${from})`);
+  observe(`${enumGraph}.neighbors(${from})`);
+  observe(`${enumGraph}.vertices()`);
+  observe(`${enumGraph}.hasVertex(${to})`);
+  observe(`topologicalSort(${enumGraph})`);
+  observe(`findCycle(${enumGraph})`);
+  observe(`shortestPath(${enumGraph}, ${from}, ${to})`);
+  observe(`allDistances(${enumGraph}).distance(${from}, ${to})`);
+  observe(`[...distancesFrom(${enumGraph}, ${from})]`);
+
+  const firstSet = declare(`OrderedSet.of(${repeatedItems()})`);
+  const secondSet = declare(`OrderedSet.of(${repeatedItems()})`);
+  const fromSet = declare(`OrderedSet.from([${repeatedItems()}], compareStrings)`);
+  const item = mixExpr(choose(mixValues));
+
+  observe(`${fromSet}.toArray()`);
+  observe(`${firstSet}.toArray()`);
+  observe(`${firstSet}.first()`);
+  observe(`${firstSet}.last()`);
+  observe(`${firstSet}.at(${index()})`);
+  observe(`${firstSet}.has(${item})`);
+  observe(`${firstSet}.size`);
+  observe(`${firstSet}.add(${item}).toArray()`);
+  observe(`${firstSet}.delete(${item}).toArray()`);
+  observe(`${firstSet}.union(${secondSet}).toArray()`);
+  observe(`${secondSet}.union(${firstSet}).toArray()`);
+  observe(`${firstSet}.intersection(${secondSet}).toArray()`);
+  observe(`${secondSet}.intersection(${firstSet}).toArray()`);
+  observe(`${firstSet}.difference(${secondSet}).toArray()`);
+  observe(`${secondSet}.difference(${firstSet}).toArray()`);
+
+  const repeatedWord = mixValues[random(mixValues.length)] ?? "admin";
+
+  const words = [
+    mixExpr(repeatedWord),
+    mixExpr(repeatedWord),
+    ...list(1 + random(4), () => mixExpr(choose(mixValues))),
+  ];
+
+  const enumTrie = declare(`Trie.of(${words.join(", ")})`);
+  const query = mixExpr(choose(mixValues));
+
+  observe(`${enumTrie}.has(${query})`);
+  observe(`${enumTrie}.has(${mixExpr(choose(mixValues))})`);
+  observe(`${enumTrie}.prefix(${mixPrefix()})`);
+  observe(`${enumTrie}.prefix(${mixPrefix()})`);
+
+  const entries = mixValues.map((value) => `${JSON.stringify(value)}: ${blur(integer)}`).join(", ");
+  const map = declare(`TypedMap.of({ ${entries} })`);
+  const firstIndex = random(mixValues.length);
+  const firstValue = mixValues[firstIndex] ?? "admin";
+
+  const secondValue =
+    mixValues[(firstIndex + 1 + random(mixValues.length - 1)) % mixValues.length] ?? "alpha";
+
+  const firstKey = mixExpr(firstValue);
+  const secondKey = mixExpr(secondValue);
+
+  observe(`${map}.get(${firstKey})`);
+  observe(`${map}.has(${secondKey})`);
+  observe(`${map}.getMany(${firstKey}, ${secondKey})`);
+  observe(`${map}.getMany(${secondKey}, ${firstKey})`);
+  observe(`${map}.set(${firstKey}, ${blur(word)}).get(${secondKey})`);
+  observe(`${map}.set(${secondKey}, ${blur(integer)}).get(${firstKey})`);
+  observe(`${map}.delete(${firstKey}).has(${secondKey})`);
+  observe(`${map}.delete(${firstKey}).getMany(${secondKey}, ${secondKey})`);
+};
+
 /** Type checking slows down sharply with file size, so each file holds a limited number of programs. */
 const PROGRAMS_PER_FILE = 50;
 const starts: number[] = [];
@@ -767,10 +925,11 @@ for (let count = 0; count < programs; count += 1) {
   network();
   rangeTrees();
   bits();
+  enumMix();
 }
 
 const names =
-  "Bits, Dictionary, DisjointSet, FenwickTree, Graph, Heap, List, Matrix, OrderedSet, Queue, SegmentTree, Stack, Trie, TypedMap, WordMatcher, compareBigInts, compareNumbers, compareStrings, distancesFrom, findCycle, reverseOrder, shortestPath, stronglyConnectedComponents, topologicalSort";
+  "Bits, Dictionary, DisjointSet, FenwickTree, Graph, Heap, List, Matrix, OrderedSet, Queue, SegmentTree, Stack, Trie, TypedMap, WordMatcher, allDistances, compareBigInts, compareNumbers, compareStrings, distancesFrom, findCycle, reverseOrder, shortestPath, stronglyConnectedComponents, topologicalSort";
 
 const helpers = `
 let turn = 0;
@@ -796,6 +955,13 @@ function widen(value: string): string;
 function widen(value: bigint): bigint;
 function widen(value: number | string | bigint): number | string | bigint { return value; }
 const untyped = (value: unknown): any => value;
+declare enum MixA { Admin = "admin", Apple = "apple", Alpha = "alpha" }
+declare enum MixB { Admin = "admin", Bat = "bat", Alpha = "alpha" }
+Object.assign(globalThis, {
+  MixA: { Admin: "admin", Apple: "apple", Alpha: "alpha" },
+  MixB: { Admin: "admin", Bat: "bat", Alpha: "alpha" },
+});
+export const usedImports = { Bits, Dictionary, DisjointSet, FenwickTree, Graph, Heap, List, Matrix, OrderedSet, Queue, SegmentTree, Stack, Trie, TypedMap, WordMatcher, allDistances, compareBigInts, compareNumbers, compareStrings, distancesFrom, findCycle, reverseOrder, shortestPath, stronglyConnectedComponents, topologicalSort };
 type Brand<T> = T & { readonly brand?: "id" };
 function brand(value: number): Brand<number>;
 function brand(value: string): Brand<string>;
@@ -898,7 +1064,82 @@ export const guardSegmentGet3 = (value: SegmentTree<number, 3>, index: number): 
   if (value.hasIndex(index)) { return value.get(index); }
   return undefined;
 };
+declare enum NumericEnum { Ready, Done }
+declare enum MixedEnum { Ready = 0, Done = "done" }
+declare enum ValuesEnum { Minus = -1, Zero = 0, Again = 0 }
+declare enum SingleEnum { Only }
+declare enum ComputedEnum { Four = 1 << 2, Five = Four + 1 }
+declare enum StringEnum { Ready = "ready", Done = "done" }
+type NumericAlias = typeof NumericEnum;
+const enumValue = <Value extends object>(value: object): Value => value as unknown as Value;
+const numericEnum = enumValue<typeof NumericEnum>({ 0: "Ready", 1: "Done", Ready: 0, Done: 1 });
+const mixedEnum = enumValue<typeof MixedEnum>({ 0: "Ready", Ready: 0, Done: "done" });
+const valuesEnum = enumValue<typeof ValuesEnum>({ "-1": "Minus", 0: "Again", Minus: -1, Zero: 0, Again: 0 });
+const singleEnum = enumValue<typeof SingleEnum>({ 0: "Only", Only: 0 });
+const computedEnum = enumValue<typeof ComputedEnum>({ 4: "Four", 5: "Five", Four: 4, Five: 5 });
+const stringEnum = enumValue<typeof StringEnum>({ Ready: "ready", Done: "done" });
+const numericAlias: NumericAlias = numericEnum;
+export const guardNumericEnum = (value: TypedMap<typeof NumericEnum>, key: string) => {
+  if (value.hasKey(key)) { return [key, value.get(key)]; }
+  return undefined;
+};
+export const guardMixedEnum = (value: TypedMap<typeof MixedEnum>, key: string) => {
+  if (value.hasKey(key)) { return [key, value.get(key)]; }
+  return undefined;
+};
+export const guardValuesEnum = (value: TypedMap<typeof ValuesEnum>, key: string) => {
+  if (value.hasKey(key)) { return [key, value.get(key)]; }
+  return undefined;
+};
+export const guardNumericAlias = (value: TypedMap<NumericAlias>, key: string) => {
+  if (value.hasKey(key)) { return [key, value.get(key)]; }
+  return undefined;
+};
+export const guardSingleEnum = (value: TypedMap<typeof SingleEnum>, key: string) => {
+  if (value.hasKey(key)) { return [key, value.get(key)]; }
+  return undefined;
+};
+export const guardComputedEnum = (value: TypedMap<typeof ComputedEnum>, key: string) => {
+  if (value.hasKey(key)) { return [key, value.get(key)]; }
+  return undefined;
+};
+export const guardStringEnumName = (value: TypedMap<typeof StringEnum>, key: string) => {
+  if (value.hasKey(key)) { return key; }
+  return undefined;
+};
 `;
+
+/** Replace exact string spellings so enum members and plain literals compare by value. */
+const spelled = `
+type CheckUntyped<Value> = unknown extends Value ? true : false;
+type CheckOpenKey<K extends string> = K extends string
+  ? Record<never, never> extends Record<K, 1>
+    ? true
+    : false
+  : never;
+type SpelledString<S extends string> = CheckUntyped<S> extends true
+  ? S
+  : true extends CheckOpenKey<S>
+    ? S
+    : \`\${S}\`;
+export type Spelled<T> = CheckUntyped<T> extends true
+  ? T
+  : [T] extends [never]
+    ? never
+    : T extends string
+      ? SpelledString<T>
+      : T extends readonly unknown[]
+        ? number extends T["length"]
+          ? readonly Spelled<T[number]>[]
+          : { readonly [I in keyof T]: Spelled<T[I]> }
+        : T extends object
+          ? { readonly [K in keyof T]: Spelled<T[K]> }
+          : T;
+`;
+
+FileSystem.mkdirSync(directory, { recursive: true });
+
+FileSystem.writeFileSync(`${directory}/spelled.ts`, spelled);
 
 /** Runs as its own process and writes one literal for each value. Negative zero has the type 0. */
 const report = `
@@ -906,12 +1147,10 @@ const literal = (value) =>
   Array.isArray(value) ? "[" + value.map(literal).join(", ") + "]" : typeof value === "bigint" ? String(value) + "n" : value === undefined ? "undefined" : JSON.stringify(value === 0 ? 0 : value);
 for (let part = 0; part < ${starts.length}; part += 1) {
   const values = await import("./program-" + part + ".ts");
-  const lines = Object.entries(values).filter(([name]) => name.startsWith("v")).map(([name, value]) => "export const " + name + ": typeof program." + name + " = " + literal(value) + ";");
-  writeFileSync(new URL("checks-" + part + ".ts", import.meta.url), ['import type * as program from "./program-' + part + '.ts";', ...lines, ""].join("\\n"));
+  const lines = Object.entries(values).filter(([name]) => name.startsWith("v")).map(([name, value]) => "export const " + name + ": Spelled<typeof program." + name + "> = " + literal(value) + ";");
+  writeFileSync(new URL("checks-" + part + ".ts", import.meta.url), ['import type * as program from "./program-' + part + '.ts";', 'import type { Spelled } from "./spelled.ts";', ...lines, ""].join("\\n"));
 }
 `;
-
-FileSystem.mkdirSync(directory, { recursive: true });
 
 for (const [part, start] of starts.entries()) {
   const lines = observed.slice(start, starts[part + 1]);

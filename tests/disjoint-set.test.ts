@@ -1,8 +1,25 @@
+// oxlint-disable typescript/no-unsafe-enum-assignment -- Tests exercise enum and plain spellings.
 import { describe, expect, expectTypeOf, it } from "vite-plus/test";
 
 import { DisjointSet } from "../src/mutable/disjoint-set";
 
 const accept = <T>(value: T): T => value;
+
+declare enum EnumDisjointA {
+  Admin = "admin",
+  User = "user",
+}
+
+declare enum EnumDisjointB {
+  Admin = "admin",
+  Boss = "boss",
+}
+
+// oxlint-disable-next-line vitest/require-hook -- Tests install the runtime values of ambient enums.
+Object.assign(globalThis, {
+  EnumDisjointA: { Admin: "admin", User: "user" },
+  EnumDisjointB: { Admin: "admin", Boss: "boss" },
+});
 
 const chooseWord = (): "a" | "b" => (Math.random() < 0.5 ? "a" : "b");
 
@@ -421,5 +438,29 @@ describe("disjoint set", () => {
     expectTypeOf(missing).toEqualTypeOf<(string & { readonly brand?: "id" }) | undefined>();
 
     expect(missing).toBeUndefined();
+  });
+});
+
+describe("disjoint set enum spellings", () => {
+  it("keeps enum queries exact and refuses plain spellings", () => {
+    const set = DisjointSet.of(EnumDisjointA.Admin, EnumDisjointA.User);
+    const plain = DisjointSet.of("admin");
+
+    expectTypeOf(set.find(EnumDisjointA.Admin)).toEqualTypeOf<EnumDisjointA>();
+    expectTypeOf(plain.find(EnumDisjointA.Admin)).toEqualTypeOf<"admin">();
+
+    expect([set.find(EnumDisjointA.Admin), plain.find(EnumDisjointA.Admin)]).toStrictEqual([
+      "admin",
+      "admin",
+    ]);
+
+    const rejected = (): void => {
+      // @ts-expect-error -- a plain spelling is refused for an enum item type
+      set.find("admin");
+      // @ts-expect-error -- another enum spelling is refused too
+      set.find(EnumDisjointB.Admin);
+    };
+
+    expect(rejected).toBeTypeOf("function");
   });
 });
