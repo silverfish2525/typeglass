@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- The formula of a calculated matrix is drawn only with typeglass 0.4 or later.
+
 ## 0.2.0
 
 - Items use the width of the hover, up to 70 characters, and are no longer cut at 16.
