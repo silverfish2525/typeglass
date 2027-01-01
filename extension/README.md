@@ -25,7 +25,7 @@ The normal TypeScript hover stays below the drawing.
 ## Install
 
 1. Install Microsoft's [TypeScript 7 extension](https://marketplace.visualstudio.com/items?itemName=TypeScriptTeam.native-preview) and switch it on.
-2. Download [typeglass-hover-0.1.1.vsix](https://github.com/silverfish2525/typeglass/releases/download/extension-v0.1.1/typeglass-hover-0.1.1.vsix).
+2. Download [typeglass-hover-0.2.0.vsix](https://github.com/silverfish2525/typeglass/releases/download/extension-v0.2.0/typeglass-hover-0.2.0.vsix).
 3. In the editor, run **Extensions: Install from VSIX…** and choose that file.
 4. Add the library to your project: `npm install typeglass`
 
