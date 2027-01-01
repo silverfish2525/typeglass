@@ -134,7 +134,7 @@ export default defineConfig({
       },
       // The published types must also work for users who have not upgraded their compiler.
       "test:versions": {
-        command: ["typescript-6.0"].map(
+        command: ["typescript-5.9", "typescript-6.0"].map(
           (compiler) => `node node_modules/${compiler}/bin/tsc -p tests/typescript-versions`
         ),
         dependsOn: ["build"],

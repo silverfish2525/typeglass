@@ -1,8 +1,8 @@
 import { computeGraphRows, makeTable, snapshotGraph } from "../../algorithms/all-distances";
 import type { DistanceTable } from "../../algorithms/all-distances";
-import { read } from "../../internal/array";
+import { at, read } from "../../internal/array";
 import type { AnyGraph } from "../../persistent/graph";
-import { at, check, checkViews, sizeAt, splitRanges } from "../parallel-protocol";
+import { check, checkViews, sizeAt, splitRanges } from "../parallel-protocol";
 import type { FrameData, Split } from "../parallel-protocol";
 
 export const limit = { value: 5_000_000 };

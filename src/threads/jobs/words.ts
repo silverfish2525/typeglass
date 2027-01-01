@@ -1,6 +1,6 @@
-import { read } from "../../internal/array";
+import { at, read } from "../../internal/array";
 import { WordMatcher, readWords } from "../../persistent/word-matcher";
-import { at, check, checkViews, countMatches, sizeAt, splitRanges } from "../parallel-protocol";
+import { check, checkViews, countMatches, sizeAt, splitRanges } from "../parallel-protocol";
 import type { FrameData, Split } from "../parallel-protocol";
 
 export const limit = { value: 200_000 };

@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, expectTypeOf, it } from "vite-
 
 import { Graph, KdTree, Matrix, WordMatcher, allDistances as directDistances } from "../src";
 import { distancesFrom, shortestPath } from "../src/algorithms/graph";
+import { at } from "../src/internal/array";
 import type { AnyGraph } from "../src/persistent/graph";
 import * as graphJob from "../src/threads/jobs/graph";
 import * as matrixJob from "../src/threads/jobs/matrix";
@@ -20,7 +21,6 @@ import type {
 import {
   PARALLEL_PROTOCOL,
   PARALLEL_VERSION,
-  at,
   describeError,
   listen,
   makeFrame,

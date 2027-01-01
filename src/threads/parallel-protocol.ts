@@ -1,7 +1,5 @@
 import manifest from "../../package.json" with { type: "json" };
-import { at as readAt } from "../internal/array";
-
-export { at } from "../internal/array";
+import { at } from "../internal/array";
 
 export const PARALLEL_PROTOCOL = "typeglass/parallel";
 export const PARALLEL_VERSION: string = manifest.version;
@@ -102,7 +100,7 @@ const integerField = (values: Fields, key: string, minimum: number): number => {
 };
 
 export const sizeAt = (view: Int32Array, index: number, message: string): number => {
-  const value = readAt(view, index);
+  const value = at(view, index);
 
   check(value >= 0, message);
 

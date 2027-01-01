@@ -37,6 +37,6 @@ What typeglass does not do well, or does not do at all.
 
 ## Project
 
-- Needs TypeScript 6.0 or later. Tested with 6.0 and 7.1.
+- Needs TypeScript 5.9 or later. Tested with 5.9, 6.0 and 7.1.
 - In Node, it needs version 22.3 or later. The tests run in Node 22, 24 and 26, Deno, Bun, and the engines of Chrome, Firefox and Safari.
 - It is new, so the interface can still change before version 1.0. The [changelog](../CHANGELOG.md) lists every change.
