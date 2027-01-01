@@ -17,7 +17,7 @@
       "platformAutomerge": true
     },
     {
-      "matchPackageNames": ["vite-plus", "vitest", "@vitest/coverage-v8", "typescript"],
+      "matchPackageNames": ["vite-plus", "tsrs", "vitest", "@vitest/coverage-v8", "typescript"],
       "automerge": false,
       "labels": ["needs-review"],
       "reviewers": ["silverfish2525"],

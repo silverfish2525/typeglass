@@ -25,7 +25,7 @@ export const drawingAt = async (
 
   const type = await project.checker.getTypeAtPosition(document, offset);
 
-  const model = type === undefined ? null : await readModel(type, project.checker, signal);
+  const model = type === undefined ? null : await readModel(type, project, signal);
 
   return model === null ? undefined : draw(model);
 };

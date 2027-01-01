@@ -109,7 +109,6 @@ const buildRandomMatrixComparison = async (): Promise<{
       throw new Error("Missing generated project");
     }
 
-    const generatedChecker = generatedProject.checker;
     const actual: (readonly (readonly string[])[])[] = [];
 
     for (let index = 0; index < 200; index += 1) {
@@ -122,7 +121,7 @@ const buildRandomMatrixComparison = async (): Promise<{
         throw new Error(`Missing type for case${index}`);
       }
 
-      const model = await readModel(type, generatedChecker, signal);
+      const model = await readModel(type, generatedProject, signal);
 
       if (model?.kind !== "matrix" || !("cells" in model) || model.cells === null) {
         actual.push([["invalid"]]);
@@ -146,21 +145,21 @@ describe("readModel with the real TypeScript 7.1 API", () => {
   });
 
   it("reads stack, queue, heap and graph models", async () => {
-    await expect(readModel(await typeFor("stack"), checker, signal)).resolves.toStrictEqual({
+    await expect(readModel(await typeFor("stack"), project, signal)).resolves.toStrictEqual({
       kind: "stack",
       contents: {
         items: ["1", "2", '"three"'],
         more: 0,
       },
     });
-    await expect(readModel(await typeFor("queue"), checker, signal)).resolves.toStrictEqual({
+    await expect(readModel(await typeFor("queue"), project, signal)).resolves.toStrictEqual({
       kind: "queue",
       contents: {
         items: ["1", "2", "3"],
         more: 0,
       },
     });
-    await expect(readModel(await typeFor("heap"), checker, signal)).resolves.toStrictEqual({
+    await expect(readModel(await typeFor("heap"), project, signal)).resolves.toStrictEqual({
       kind: "heap",
       order: "smallest",
       contents: {
@@ -169,7 +168,7 @@ describe("readModel with the real TypeScript 7.1 API", () => {
       },
     });
     await expect(
-      readModel(await typeFor("descendingHeap"), checker, signal)
+      readModel(await typeFor("descendingHeap"), project, signal)
     ).resolves.toStrictEqual({
       kind: "heap",
       order: "largest",
@@ -178,7 +177,7 @@ describe("readModel with the real TypeScript 7.1 API", () => {
         more: 0,
       },
     });
-    await expect(readModel(await typeFor("graph"), checker, signal)).resolves.toStrictEqual({
+    await expect(readModel(await typeFor("graph"), project, signal)).resolves.toStrictEqual({
       kind: "graph",
       vertices: [
         { name: "home", targets: ["shop"] },
@@ -187,7 +186,7 @@ describe("readModel with the real TypeScript 7.1 API", () => {
       ],
       more: 0,
     });
-    await expect(readModel(await typeFor("pathGraph"), checker, signal)).resolves.toStrictEqual({
+    await expect(readModel(await typeFor("pathGraph"), project, signal)).resolves.toStrictEqual({
       kind: "graph",
       vertices: [
         { name: "home", targets: ["shop"] },
@@ -196,7 +195,7 @@ describe("readModel with the real TypeScript 7.1 API", () => {
       ],
       more: 0,
     });
-    await expect(readModel(await typeFor("cycleGraph"), checker, signal)).resolves.toStrictEqual({
+    await expect(readModel(await typeFor("cycleGraph"), project, signal)).resolves.toStrictEqual({
       kind: "graph",
       vertices: [
         { name: "home", targets: ["shop"] },
@@ -206,20 +205,20 @@ describe("readModel with the real TypeScript 7.1 API", () => {
       more: 0,
     });
     await expect(
-      readModel(await typeFor("oneVertexGraph"), checker, signal)
+      readModel(await typeFor("oneVertexGraph"), project, signal)
     ).resolves.toStrictEqual({
       kind: "graph",
       vertices: [{ name: "pay", targets: [] }],
       more: 0,
     });
-    await expect(readModel(await typeFor("emptyGraph"), checker, signal)).resolves.toStrictEqual({
+    await expect(readModel(await typeFor("emptyGraph"), project, signal)).resolves.toStrictEqual({
       kind: "graph",
       itemType: "unknown",
     });
     await expect(
       readModel(
         await typeAt(positionOfDeclaredExport(fixtureText, "closedEmptyGraph"), "closedEmptyGraph"),
-        checker,
+        project,
         signal
       )
     ).resolves.toStrictEqual({
@@ -227,7 +226,7 @@ describe("readModel with the real TypeScript 7.1 API", () => {
       vertices: [],
       more: 0,
     });
-    await expect(readModel(await typeFor("openGraph"), checker, signal)).resolves.toStrictEqual({
+    await expect(readModel(await typeFor("openGraph"), project, signal)).resolves.toStrictEqual({
       kind: "graph",
       vertices: [
         { name: "home", targets: ["shop"] },
@@ -237,7 +236,7 @@ describe("readModel with the real TypeScript 7.1 API", () => {
       maybeMore: true,
     });
     await expect(
-      readModel(await typeFor("emptyObjectGraph"), checker, signal)
+      readModel(await typeFor("emptyObjectGraph"), project, signal)
     ).resolves.toStrictEqual({
       kind: "graph",
       itemType: "unknown",
@@ -245,7 +244,7 @@ describe("readModel with the real TypeScript 7.1 API", () => {
   });
 
   it("marks unknown graph targets and caps the targets read per vertex", async () => {
-    await expect(readModel(await typeFor("dynamicGraph"), checker, signal)).resolves.toStrictEqual({
+    await expect(readModel(await typeFor("dynamicGraph"), project, signal)).resolves.toStrictEqual({
       kind: "graph",
       vertices: [
         { name: "a", targets: null },
@@ -253,7 +252,7 @@ describe("readModel with the real TypeScript 7.1 API", () => {
       ],
       more: 0,
     });
-    await expect(readModel(await typeFor("crowdedGraph"), checker, signal)).resolves.toStrictEqual({
+    await expect(readModel(await typeFor("crowdedGraph"), project, signal)).resolves.toStrictEqual({
       kind: "graph",
       vertices: [
         { name: "a", targets: ["b", "c", "d", "e", "f", "g", "h", "i"], moreTargets: 1 },
@@ -270,28 +269,28 @@ describe("readModel with the real TypeScript 7.1 API", () => {
   });
 
   it("reads stack limits, wide text and dynamic content", async () => {
-    await expect(readModel(await typeFor("bigStack"), checker, signal)).resolves.toStrictEqual({
+    await expect(readModel(await typeFor("bigStack"), project, signal)).resolves.toStrictEqual({
       kind: "stack",
       contents: {
         items: [3, 4, 5, 6, 7, 8, 9, 10].map(String),
         more: 2,
       },
     });
-    await expect(readModel(await typeFor("wideStack"), checker, signal)).resolves.toStrictEqual({
+    await expect(readModel(await typeFor("wideStack"), project, signal)).resolves.toStrictEqual({
       kind: "stack",
       contents: {
         items: ['"界"', '"😀"'],
         more: 0,
       },
     });
-    await expect(readModel(await typeFor("longStack"), checker, signal)).resolves.toStrictEqual({
+    await expect(readModel(await typeFor("longStack"), project, signal)).resolves.toStrictEqual({
       kind: "stack",
       contents: {
         items: ['"abcdefghijklmnopqrstuvwxyz"'],
         more: 0,
       },
     });
-    await expect(readModel(await typeFor("dynamicStack"), checker, signal)).resolves.toStrictEqual({
+    await expect(readModel(await typeFor("dynamicStack"), project, signal)).resolves.toStrictEqual({
       kind: "stack",
 
       contents: { itemType: "number" },
@@ -302,7 +301,7 @@ describe("readModel with the real TypeScript 7.1 API", () => {
           positionOfDeclaredExport(fixtureText, "mutableArrayStack"),
           "mutableArrayStack"
         ),
-        checker,
+        project,
         signal
       )
     ).resolves.toStrictEqual({
@@ -310,22 +309,22 @@ describe("readModel with the real TypeScript 7.1 API", () => {
 
       contents: { itemType: "number" },
     });
-    await expect(readModel(await typeFor("dynamicQueue"), checker, signal)).resolves.toStrictEqual({
+    await expect(readModel(await typeFor("dynamicQueue"), project, signal)).resolves.toStrictEqual({
       kind: "queue",
 
       contents: { itemType: "string" },
     });
-    await expect(readModel(await typeFor("dynamicMatrix"), checker, signal)).resolves.toBeNull();
+    await expect(readModel(await typeFor("dynamicMatrix"), project, signal)).resolves.toBeNull();
     await expect(
-      readModel(await typeFor("oneSidedMatrix"), checker, signal)
+      readModel(await typeFor("oneSidedMatrix"), project, signal)
     ).resolves.toStrictEqual({
       kind: "matrix",
       rows: 2,
       cols: null,
       itemType: "number",
     });
-    await expect(readModel(await typeFor("dynamicHeap"), checker, signal)).resolves.toBeNull();
-    await expect(readModel(await typeFor("emptyHeap"), checker, signal)).resolves.toStrictEqual({
+    await expect(readModel(await typeFor("dynamicHeap"), project, signal)).resolves.toBeNull();
+    await expect(readModel(await typeFor("emptyHeap"), project, signal)).resolves.toStrictEqual({
       kind: "heap",
       order: "smallest",
       contents: { items: [], more: 0 },
@@ -333,12 +332,12 @@ describe("readModel with the real TypeScript 7.1 API", () => {
   });
 
   it("ignores unions and other types", async () => {
-    await expect(readModel(await typeFor("unionStack"), checker, signal)).resolves.toBeNull();
-    await expect(readModel(await typeFor("plain"), checker, signal)).resolves.toBeNull();
+    await expect(readModel(await typeFor("unionStack"), project, signal)).resolves.toBeNull();
+    await expect(readModel(await typeFor("plain"), project, signal)).resolves.toBeNull();
   });
 
   it("reads plain, zero and formula matrices", async () => {
-    await expect(readModel(await typeFor("matrix"), checker, signal)).resolves.toStrictEqual({
+    await expect(readModel(await typeFor("matrix"), project, signal)).resolves.toStrictEqual({
       kind: "matrix",
       rows: 2,
       cols: 2,
@@ -347,7 +346,7 @@ describe("readModel with the real TypeScript 7.1 API", () => {
         ["10", "11"],
       ],
     });
-    await expect(readModel(await typeFor("zeros"), checker, signal)).resolves.toStrictEqual({
+    await expect(readModel(await typeFor("zeros"), project, signal)).resolves.toStrictEqual({
       kind: "matrix",
       rows: 2,
       cols: 3,
@@ -356,7 +355,7 @@ describe("readModel with the real TypeScript 7.1 API", () => {
         ["0", "0", "0"],
       ],
     });
-    await expect(readModel(await typeFor("added"), checker, signal)).resolves.toStrictEqual({
+    await expect(readModel(await typeFor("added"), project, signal)).resolves.toStrictEqual({
       kind: "matrix",
       rows: 2,
       cols: 2,
@@ -365,7 +364,7 @@ describe("readModel with the real TypeScript 7.1 API", () => {
         ["33", "44"],
       ],
     });
-    await expect(readModel(await typeFor("multiplied"), checker, signal)).resolves.toStrictEqual({
+    await expect(readModel(await typeFor("multiplied"), project, signal)).resolves.toStrictEqual({
       kind: "matrix",
       rows: 2,
       cols: 2,
@@ -374,7 +373,7 @@ describe("readModel with the real TypeScript 7.1 API", () => {
         ["43", "50"],
       ],
     });
-    await expect(readModel(await typeFor("transposed"), checker, signal)).resolves.toStrictEqual({
+    await expect(readModel(await typeFor("transposed"), project, signal)).resolves.toStrictEqual({
       kind: "matrix",
       rows: 3,
       cols: 2,
@@ -384,7 +383,7 @@ describe("readModel with the real TypeScript 7.1 API", () => {
         ["3", "6"],
       ],
     });
-    await expect(readModel(await typeFor("nested"), checker, signal)).resolves.toStrictEqual({
+    await expect(readModel(await typeFor("nested"), project, signal)).resolves.toStrictEqual({
       kind: "matrix",
       rows: 2,
       cols: 2,
@@ -393,7 +392,7 @@ describe("readModel with the real TypeScript 7.1 API", () => {
         ["8", "12"],
       ],
     });
-    await expect(readModel(await typeFor("unknownCell"), checker, signal)).resolves.toStrictEqual({
+    await expect(readModel(await typeFor("unknownCell"), project, signal)).resolves.toStrictEqual({
       kind: "matrix",
       rows: 2,
       cols: 2,
@@ -403,7 +402,7 @@ describe("readModel with the real TypeScript 7.1 API", () => {
       ],
     });
     await expect(
-      readModel(await typeFor("unknownFormula"), checker, signal)
+      readModel(await typeFor("unknownFormula"), project, signal)
     ).resolves.toStrictEqual({
       kind: "matrix",
       rows: 2,
@@ -425,7 +424,7 @@ describe("readModel with the real TypeScript 7.1 API", () => {
       "13436928",
     ];
 
-    await expect(readModel(await typeFor("oversized"), checker, signal)).resolves.toStrictEqual({
+    await expect(readModel(await typeFor("oversized"), project, signal)).resolves.toStrictEqual({
       kind: "matrix",
       rows: 8,
       cols: 8,
@@ -437,7 +436,7 @@ describe("readModel with the real TypeScript 7.1 API", () => {
     const repeatedType = await typeFor("addEleven");
     const budget = new Budget();
 
-    await expect(readModel(repeatedType, checker, signal, budget)).resolves.toStrictEqual({
+    await expect(readModel(repeatedType, project, signal, budget)).resolves.toStrictEqual({
       kind: "matrix",
       rows: 1,
       cols: 1,
@@ -447,7 +446,7 @@ describe("readModel with the real TypeScript 7.1 API", () => {
 
     const small = new Budget(10);
 
-    await expect(readModel(repeatedType, checker, signal, small)).resolves.toStrictEqual({
+    await expect(readModel(repeatedType, project, signal, small)).resolves.toStrictEqual({
       kind: "matrix",
       rows: 1,
       cols: 1,
@@ -458,7 +457,7 @@ describe("readModel with the real TypeScript 7.1 API", () => {
     const multiplyBudget = new Budget(10);
 
     await expect(
-      readModel(await typeFor("multiplied"), checker, signal, multiplyBudget)
+      readModel(await typeFor("multiplied"), project, signal, multiplyBudget)
     ).resolves.toStrictEqual({
       kind: "matrix",
       rows: 2,
@@ -469,7 +468,7 @@ describe("readModel with the real TypeScript 7.1 API", () => {
   });
 
   it("draws numbers for a calculated matrix", async () => {
-    const model = await readModel(await typeFor("multiplied"), checker, signal);
+    const model = await readModel(await typeFor("multiplied"), project, signal);
 
     expect(model).toStrictEqual({
       kind: "matrix",
@@ -484,31 +483,31 @@ describe("readModel with the real TypeScript 7.1 API", () => {
 
   it("stops reading when the signal has expired", async () => {
     await expect(
-      readModel(await typeFor("addEleven"), checker, AbortSignal.abort())
+      readModel(await typeFor("addEleven"), project, AbortSignal.abort())
     ).rejects.toThrow("aborted");
   });
 
   it("reads lists, ordered sets, typed maps, tries, bits and mutable structures", async () => {
-    await expect(readModel(await typeFor("list"), checker, signal)).resolves.toStrictEqual({
+    await expect(readModel(await typeFor("list"), project, signal)).resolves.toStrictEqual({
       kind: "list",
       contents: {
         items: ['"a"', '"b"', '"c"'],
         more: 0,
       },
     });
-    await expect(readModel(await typeFor("emptyList"), checker, signal)).resolves.toStrictEqual({
+    await expect(readModel(await typeFor("emptyList"), project, signal)).resolves.toStrictEqual({
       kind: "list",
       contents: {
         items: [],
         more: 0,
       },
     });
-    await expect(readModel(await typeFor("dynamicList"), checker, signal)).resolves.toStrictEqual({
+    await expect(readModel(await typeFor("dynamicList"), project, signal)).resolves.toStrictEqual({
       kind: "list",
 
       contents: { itemType: "number" },
     });
-    await expect(readModel(await typeFor("orderedSet"), checker, signal)).resolves.toStrictEqual({
+    await expect(readModel(await typeFor("orderedSet"), project, signal)).resolves.toStrictEqual({
       kind: "ordered-set",
       order: "smallest",
       contents: {
@@ -517,7 +516,7 @@ describe("readModel with the real TypeScript 7.1 API", () => {
       },
     });
     await expect(
-      readModel(await typeFor("orderedDescending"), checker, signal)
+      readModel(await typeFor("orderedDescending"), project, signal)
     ).resolves.toStrictEqual({
       kind: "ordered-set",
       order: "largest",
@@ -526,13 +525,13 @@ describe("readModel with the real TypeScript 7.1 API", () => {
         more: 0,
       },
     });
-    await expect(readModel(await typeFor("dynamicSet"), checker, signal)).resolves.toStrictEqual({
+    await expect(readModel(await typeFor("dynamicSet"), project, signal)).resolves.toStrictEqual({
       kind: "ordered-set",
       order: "smallest",
 
       contents: { itemType: "number" },
     });
-    await expect(readModel(await typeFor("typedMap"), checker, signal)).resolves.toStrictEqual({
+    await expect(readModel(await typeFor("typedMap"), project, signal)).resolves.toStrictEqual({
       kind: "typed-map",
       entries: [
         { name: "name", value: '"Ada"' },
@@ -540,7 +539,7 @@ describe("readModel with the real TypeScript 7.1 API", () => {
       ],
       more: 0,
     });
-    await expect(readModel(await typeFor("recordMap"), checker, signal)).resolves.toStrictEqual({
+    await expect(readModel(await typeFor("recordMap"), project, signal)).resolves.toStrictEqual({
       kind: "typed-map",
       keyType: "string",
       itemType: "number",
@@ -548,7 +547,7 @@ describe("readModel with the real TypeScript 7.1 API", () => {
     await expect(
       readModel(
         await typeAt(positionOfDeclaredExport(fixtureText, "closedEmptyMap"), "closedEmptyMap"),
-        checker,
+        project,
         signal
       )
     ).resolves.toStrictEqual({
@@ -556,7 +555,7 @@ describe("readModel with the real TypeScript 7.1 API", () => {
       entries: [],
       more: 0,
     });
-    await expect(readModel(await typeFor("openMap"), checker, signal)).resolves.toStrictEqual({
+    await expect(readModel(await typeFor("openMap"), project, signal)).resolves.toStrictEqual({
       kind: "typed-map",
       entries: [{ name: "name", value: "string" }],
       more: 0,
@@ -564,44 +563,44 @@ describe("readModel with the real TypeScript 7.1 API", () => {
     });
 
     for (const name of ["objectMap", "emptyObjectMap", "emptyLiteralMap"]) {
-      await expect(readModel(await typeFor(name), checker, signal)).resolves.toStrictEqual({
+      await expect(readModel(await typeFor(name), project, signal)).resolves.toStrictEqual({
         kind: "typed-map",
         keyType: "unknown",
         itemType: "unknown",
       });
     }
 
-    await expect(readModel(await typeFor("otherStack"), checker, signal)).resolves.toBeNull();
-    await expect(readModel(await typeFor("trie"), checker, signal)).resolves.toStrictEqual({
+    await expect(readModel(await typeFor("otherStack"), project, signal)).resolves.toBeNull();
+    await expect(readModel(await typeFor("trie"), project, signal)).resolves.toStrictEqual({
       kind: "trie",
       words: ["car", "cart", "cat", "dog"],
       more: 0,
     });
-    await expect(readModel(await typeFor("triePossible"), checker, signal)).resolves.toStrictEqual({
+    await expect(readModel(await typeFor("triePossible"), project, signal)).resolves.toStrictEqual({
       kind: "trie",
       words: ["dog"],
       more: 0,
       mayAlsoHold: '"car", "cart"',
     });
-    await expect(readModel(await typeFor("trieMixed"), checker, signal)).resolves.toStrictEqual({
+    await expect(readModel(await typeFor("trieMixed"), project, signal)).resolves.toStrictEqual({
       kind: "trie",
       words: ["car"],
       more: 0,
       mayAlsoHold: "string",
     });
-    await expect(readModel(await typeFor("trieEmpty"), checker, signal)).resolves.toStrictEqual({
+    await expect(readModel(await typeFor("trieEmpty"), project, signal)).resolves.toStrictEqual({
       kind: "trie",
       words: [""],
       more: 0,
     });
     await expect(
-      readModel(await typeFor("trieEmptyWithWord"), checker, signal)
+      readModel(await typeFor("trieEmptyWithWord"), project, signal)
     ).resolves.toStrictEqual({
       kind: "trie",
       words: ["", "car"],
       more: 0,
     });
-    await expect(readModel(await typeFor("specialMap"), checker, signal)).resolves.toStrictEqual({
+    await expect(readModel(await typeFor("specialMap"), project, signal)).resolves.toStrictEqual({
       kind: "typed-map",
       entries: [
         { name: "", value: "1" },
@@ -610,7 +609,7 @@ describe("readModel with the real TypeScript 7.1 API", () => {
       ],
       more: 0,
     });
-    await expect(readModel(await typeFor("specialGraph"), checker, signal)).resolves.toStrictEqual({
+    await expect(readModel(await typeFor("specialGraph"), project, signal)).resolves.toStrictEqual({
       kind: "graph",
       vertices: [
         { name: "", targets: ["x"] },
@@ -620,65 +619,65 @@ describe("readModel with the real TypeScript 7.1 API", () => {
       ],
       more: 0,
     });
-    await expect(readModel(await typeFor("longTrie"), checker, signal)).resolves.toStrictEqual({
+    await expect(readModel(await typeFor("longTrie"), project, signal)).resolves.toStrictEqual({
       kind: "trie",
       words: ["customer-000000001", "customer-000000002"],
       more: 0,
     });
-    await expect(readModel(await typeFor("trieMany"), checker, signal)).resolves.toStrictEqual({
+    await expect(readModel(await typeFor("trieMany"), project, signal)).resolves.toStrictEqual({
       kind: "trie",
       words: ["a", "b", "c", "d", "e", "f", "g", "h"],
       more: 4,
     });
-    await expect(readModel(await typeFor("bits"), checker, signal)).resolves.toStrictEqual({
+    await expect(readModel(await typeFor("bits"), project, signal)).resolves.toStrictEqual({
       kind: "bits",
       on: [0, 3, 31],
       offCount: 29,
       unknown: [],
     });
-    await expect(readModel(await typeFor("bitsEmpty"), checker, signal)).resolves.toStrictEqual({
+    await expect(readModel(await typeFor("bitsEmpty"), project, signal)).resolves.toStrictEqual({
       kind: "bits",
       on: [],
       offCount: 32,
       unknown: [],
     });
-    await expect(readModel(await typeFor("bitsUnknown"), checker, signal)).resolves.toStrictEqual({
+    await expect(readModel(await typeFor("bitsUnknown"), project, signal)).resolves.toStrictEqual({
       kind: "bits",
       on: [],
       offCount: 0,
       unknown: Array.from({ length: 32 }, (_, index) => index),
     });
-    await expect(readModel(await typeFor("mutableStack"), checker, signal)).resolves.toStrictEqual({
+    await expect(readModel(await typeFor("mutableStack"), project, signal)).resolves.toStrictEqual({
       kind: "stack",
       label: "MutableStack",
 
       contents: { itemType: "number" },
     });
-    await expect(readModel(await typeFor("mutableQueue"), checker, signal)).resolves.toStrictEqual({
+    await expect(readModel(await typeFor("mutableQueue"), project, signal)).resolves.toStrictEqual({
       kind: "queue",
       label: "MutableQueue",
 
       contents: { itemType: "number" },
     });
-    await expect(readModel(await typeFor("mutableHeap"), checker, signal)).resolves.toBeNull();
+    await expect(readModel(await typeFor("mutableHeap"), project, signal)).resolves.toBeNull();
   });
 
   it("reads bigint literals with order and direction", async () => {
-    await expect(readModel(await typeFor("bigintStack"), checker, signal)).resolves.toStrictEqual({
+    await expect(readModel(await typeFor("bigintStack"), project, signal)).resolves.toStrictEqual({
       kind: "stack",
       contents: {
         items: ["1n", "2n", "3n"],
         more: 0,
       },
     });
-    await expect(readModel(await typeFor("bigintQueue"), checker, signal)).resolves.toStrictEqual({
+    await expect(readModel(await typeFor("bigintQueue"), project, signal)).resolves.toStrictEqual({
       kind: "queue",
       contents: {
         items: ["1n", "2n", "3n"],
         more: 0,
       },
     });
-    await expect(readModel(await typeFor("bigintList"), checker, signal)).resolves.toStrictEqual({
+    await expect(readModel(await typeFor("bigintList"), project, signal)).resolves.toStrictEqual({
       kind: "list",
       contents: {
         items: ["1n", "2n", "3n"],
@@ -686,7 +685,7 @@ describe("readModel with the real TypeScript 7.1 API", () => {
       },
     });
     await expect(
-      readModel(await typeFor("bigintOrderedSet"), checker, signal)
+      readModel(await typeFor("bigintOrderedSet"), project, signal)
     ).resolves.toStrictEqual({
       kind: "ordered-set",
       order: "smallest",
@@ -696,7 +695,7 @@ describe("readModel with the real TypeScript 7.1 API", () => {
       },
     });
     await expect(
-      readModel(await typeFor("bigintDescendingSet"), checker, signal)
+      readModel(await typeFor("bigintDescendingSet"), project, signal)
     ).resolves.toStrictEqual({
       kind: "ordered-set",
       order: "largest",
@@ -705,7 +704,7 @@ describe("readModel with the real TypeScript 7.1 API", () => {
         more: 0,
       },
     });
-    await expect(readModel(await typeFor("bigintHeap"), checker, signal)).resolves.toStrictEqual({
+    await expect(readModel(await typeFor("bigintHeap"), project, signal)).resolves.toStrictEqual({
       kind: "heap",
       order: "smallest",
       contents: {
@@ -714,7 +713,7 @@ describe("readModel with the real TypeScript 7.1 API", () => {
       },
     });
     await expect(
-      readModel(await typeFor("bigintDescendingHeap"), checker, signal)
+      readModel(await typeFor("bigintDescendingHeap"), project, signal)
     ).resolves.toStrictEqual({
       kind: "heap",
       order: "largest",
@@ -724,7 +723,7 @@ describe("readModel with the real TypeScript 7.1 API", () => {
       },
     });
     await expect(
-      readModel(await typeFor("bigintTypedMap"), checker, signal)
+      readModel(await typeFor("bigintTypedMap"), project, signal)
     ).resolves.toStrictEqual({
       kind: "typed-map",
       entries: [
@@ -736,7 +735,7 @@ describe("readModel with the real TypeScript 7.1 API", () => {
   });
 
   it("prints nested collections as values and stops at the depth limit", async () => {
-    await expect(readModel(await typeFor("stackOfLists"), checker, signal)).resolves.toStrictEqual({
+    await expect(readModel(await typeFor("stackOfLists"), project, signal)).resolves.toStrictEqual({
       kind: "stack",
       contents: {
         items: ["List(1, 2, 3)", 'List("a")'],
@@ -744,7 +743,7 @@ describe("readModel with the real TypeScript 7.1 API", () => {
       },
     });
     await expect(
-      readModel(await typeFor("nestedCollections"), checker, signal)
+      readModel(await typeFor("nestedCollections"), project, signal)
     ).resolves.toStrictEqual({
       kind: "stack",
       contents: {
@@ -753,7 +752,7 @@ describe("readModel with the real TypeScript 7.1 API", () => {
       },
     });
 
-    const deep = await readModel(await typeFor("deepCollections"), checker, signal);
+    const deep = await readModel(await typeFor("deepCollections"), project, signal);
 
     expect(deep).toStrictEqual({
       kind: "stack",
@@ -762,7 +761,7 @@ describe("readModel with the real TypeScript 7.1 API", () => {
         more: 0,
       },
     });
-    await expect(readModel(await typeFor("nestedMore"), checker, signal)).resolves.toStrictEqual({
+    await expect(readModel(await typeFor("nestedMore"), project, signal)).resolves.toStrictEqual({
       kind: "stack",
       contents: {
         items: [

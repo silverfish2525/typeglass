@@ -297,6 +297,14 @@ describe("inspection", () => {
     expect(inspect(list, { maxArrayLength: 0 })).toBe("List(5) [ ... 5 more items ]");
     expect(inspect(list, { maxArrayLength: null })).toBe("List(5) [ 1, 2, 3, 4, 5 ]");
     expect(inspect(list, { maxArrayLength: Infinity })).toBe("List(5) [ 1, 2, 3, 4, 5 ]");
+
+    // Each runtime prints these in its own way, so a list must match an array.
+    for (const maxArrayLength of [-1, 1.5, Number.NaN]) {
+      expect(inspect(list, { maxArrayLength })).toBe(
+        `List(5) ${inspect([1, 2, 3, 4, 5], { maxArrayLength })}`
+      );
+    }
+
     expect(
       inspect(
         exported.Matrix.of([
