@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <img alt="TypeScript 6.0 or later" src="https://img.shields.io/badge/TypeScript-6.0%2B-3178c6?logo=typescript&logoColor=white">
+  <img alt="TypeScript 5.9 or later" src="https://img.shields.io/badge/TypeScript-5.9%2B-3178c6?logo=typescript&logoColor=white">
   <img alt="Tested in Node, Deno, Bun, Chrome, Firefox and Safari" src="https://img.shields.io/badge/tested_in-Node_%C2%B7_Deno_%C2%B7_Bun_%C2%B7_browsers-0a7ea4">
   <img alt="No dependencies" src="https://img.shields.io/badge/dependencies-0-2ea44f">
   <img alt="A Stack is 1 KB" src="https://img.shields.io/badge/Stack-1_KB_gzip-8250df">
@@ -179,7 +179,7 @@ const [first] = orders.unpack(received); // { kind: "buy" | "sell"; id: number; 
 
 ## 📦 Install
 
-Needs TypeScript 6.0 or later and ES modules. Bundlers drop what you do not import. Without a bundler, load one structure at a time: `import { LruCache } from "typeglass/lru-cache"`.
+Needs TypeScript 5.9 or later and ES modules. Bundlers drop what you do not import. Without a bundler, load one structure at a time: `import { LruCache } from "typeglass/lru-cache"`.
 
 ## 🗂️ What is in it
 

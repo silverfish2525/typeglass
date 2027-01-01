@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **TypeScript 5.9 works too**, and every change is now tested with it.
+
 ## v0.4.1
 
 ### v0.4.1 Wrong types that are now right

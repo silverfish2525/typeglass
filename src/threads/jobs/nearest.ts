@@ -1,7 +1,7 @@
-import { read } from "../../internal/array";
+import { at, read } from "../../internal/array";
 import { KdTree, readKdTree } from "../../persistent/kd-tree";
 import type { KdTreeData } from "../../persistent/kd-tree";
-import { at, check, checkViews, countMatches, sizeAt, splitRanges } from "../parallel-protocol";
+import { check, checkViews, countMatches, sizeAt, splitRanges } from "../parallel-protocol";
 import type { FrameData, Split } from "../parallel-protocol";
 
 export const limit = { value: 5000 };
