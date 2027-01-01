@@ -35,9 +35,7 @@ const exportEntries: readonly ApiEntry[] = packageExports().map((entry) => ({
   name: entry.name,
 }));
 
-const isAlias = (symbol: CompilerSymbol): boolean =>
-  // oxlint-disable-next-line no-bitwise -- SymbolFlags is a bit mask.
-  (symbol.flags & SymbolFlags.Alias) !== 0;
+const isAlias = (symbol: CompilerSymbol): boolean => (symbol.flags & SymbolFlags.Alias) !== 0;
 
 const resolveAlias = (checker: Checker, symbol: CompilerSymbol): CompilerSymbol =>
   isAlias(symbol) ? checker.getAliasedSymbol(symbol) : symbol;
@@ -271,7 +269,7 @@ const renderDocs = (program: Program, checker: Checker): readonly string[] => {
     ...program.getProgramDiagnostics(),
     ...program.getSyntacticDiagnostics(),
     ...program.getSemanticDiagnostics(),
-  ].filter(isErrorDiagnostic);
+  ].filter((diagnostic) => isErrorDiagnostic(diagnostic));
 
   if (diagnostics.length > 0) {
     for (const diagnostic of diagnostics) {

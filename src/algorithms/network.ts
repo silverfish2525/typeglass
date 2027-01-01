@@ -321,9 +321,7 @@ export const maximumMatching = <const Pairs extends readonly (readonly [unknown,
   const adjacency: (readonly [number, Pairs[number]])[][] = [];
 
   for (const pair of pairs) {
-    // oxlint-disable-next-line eslint/prefer-destructuring -- Reading positions must not run a pair's iterator.
     const leftValue = pair[0];
-    // oxlint-disable-next-line eslint/prefer-destructuring -- Reading positions must not run a pair's iterator.
     const rightValue = pair[1];
     const left = leftIds.get(leftValue);
     const leftId = left ?? leftIds.size;

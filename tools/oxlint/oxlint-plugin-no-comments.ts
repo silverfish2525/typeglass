@@ -108,7 +108,7 @@ const lastParagraph = (lines: readonly string[]) => {
 const isSentenceEnd = (line: string) => line.endsWith(".") || line === "";
 
 const firstSentence = (lines: readonly string[]) => {
-  const end = lines.findIndex(isSentenceEnd);
+  const end = lines.findIndex((line) => isSentenceEnd(line));
   const taken = end === -1 ? lines : lines.slice(0, end + 1);
 
   return taken

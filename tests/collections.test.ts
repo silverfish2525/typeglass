@@ -1,5 +1,3 @@
-// oxlint-disable vitest/no-conditional-in-test -- The comparator-throw table loops over failure positions.
-
 import { describe, expect, expectTypeOf, it } from "vite-plus/test";
 
 import { compareNumbers, compareStrings, isSameOrder, reverseOrder } from "../src/comparator";
@@ -27,7 +25,6 @@ declare enum EnumSetOther {
   Boss = "boss",
 }
 
-// oxlint-disable-next-line vitest/require-hook -- Tests install the runtime values of ambient enums.
 Object.assign(globalThis, {
   EnumSetRole: { Admin: "admin", User: "user" },
   EnumSetOther: { Admin: "admin", Boss: "boss" },

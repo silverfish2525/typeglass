@@ -1,6 +1,4 @@
-// oxlint-disable vitest/no-conditional-in-test -- Edge-case loops and the randomized model need branch checks.
 // oxlint-disable eslint/complexity -- Edge-case loops and the randomized model cover every method.
-// oxlint-disable eslint/no-underscore-dangle -- The type-only wider alias is intentionally unused.
 
 import { describe, expect, expectTypeOf, it } from "vite-plus/test";
 

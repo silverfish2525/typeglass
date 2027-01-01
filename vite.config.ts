@@ -232,7 +232,10 @@ export default defineConfig({
         specifier: "./tools/oxlint/landmines/index.ts",
       },
     ],
+    // A test group may be named by the function that it tests.
+    settings: { vitest: { typecheck: true } },
     options: {
+      reportUnusedDisableDirectives: "error",
       typeAware: true,
       typeCheck: true,
     },
@@ -250,45 +253,27 @@ export default defineConfig({
         },
       },
       {
-        // Build and verification scripts, not library code.
-        files: [
-          "tools/api-docs.ts",
-          "tools/bundle-size.ts",
-          "tools/bundler.ts",
-          "tools/compiler.ts",
-          "tools/doc-examples.ts",
-          "tools/package-exports.ts",
-          "tools/type-assignability.ts",
-          "tools/type-limits.ts",
-          "tools/type-soundness.ts",
-          "tests/printing.ts",
-          "tests/parallel/run.ts",
-          "extension/tests/read.test.ts",
-          "extension/tests/real-api.ts",
-        ],
+        // The code that people run must not block, and states what it returns.
+        files: ["src/**", "extension/src/**"],
         rules: {
-          "import/no-nodejs-modules": "off",
-          "node/no-sync": "off",
-          "node/no-top-level-await": "off",
-          "oxc/no-async-await": "off",
-          "typescript/promise-function-async": "off",
-          "vitest/require-hook": "off",
+          "node/no-sync": "error",
+          "node/no-top-level-await": "error",
+          "node/no-process-env": "error",
+          "typescript/explicit-function-return-type": "error",
         },
       },
       {
-        // Capacities are powers of two, so masks and shifts replace a division on every step.
-        // The bit sets work on whole 32-bit words.
-        files: [
-          "src/mutable/bit-set.ts",
-          "src/mutable/bloom-filter.ts",
-          "src/mutable/deque.ts",
-          "src/mutable/heap.ts",
-          "src/mutable/sequence.ts",
-          "src/mutable/segment-tree.ts",
-          "src/persistent/bits.ts",
-        ],
+        // The library runs everywhere. The extension runs in Node.
+        files: ["src/**"],
+        rules: { "import/no-nodejs-modules": "error" },
+      },
+      {
+        // Random data needs conditions, and real workers and compilers need a cleanup.
+        files: ["tests/**", "extension/tests/**", "tools/**"],
         rules: {
-          "no-bitwise": "off",
+          "typescript/promise-function-async": "off",
+          "vitest/no-conditional-in-test": "off",
+          "vitest/no-hooks": "off",
         },
       },
       {
@@ -296,11 +281,11 @@ export default defineConfig({
         files: ["extension/**/*.ts"],
         rules: {
           "no-await-in-loop": "off",
-          "oxc/no-async-await": "off",
           "typescript/promise-function-async": "off",
         },
       },
       {
+        // Library source omits public accessibility modifiers.
         files: ["src/**"],
         rules: {
           "typescript/explicit-member-accessibility": ["error", { accessibility: "no-public" }],

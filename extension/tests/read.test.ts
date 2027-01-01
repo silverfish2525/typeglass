@@ -15,7 +15,6 @@ import {
   startRealProject,
 } from "./real-api";
 
-// oxlint-disable-next-line node/no-top-level-await -- The test module starts the shared TypeScript API.
 const { api, snapshot, project } = await startRealProject();
 const { checker } = project;
 const { signal } = new AbortController();
@@ -138,7 +137,6 @@ const buildRandomMatrixComparison = async (): Promise<{
 };
 
 describe("readModel with the real TypeScript 7.1 API", () => {
-  // oxlint-disable-next-line vitest/no-hooks -- The real TypeScript API server is shared by the assertions.
   afterAll(async () => {
     await snapshot.dispose();
     await api.close();

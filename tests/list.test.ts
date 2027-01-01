@@ -1,6 +1,3 @@
-// oxlint-disable typescript/no-unsafe-argument -- Tests intentionally exercise any values from callers.
-// oxlint-disable typescript/consistent-generic-constructors -- Tests keep annotations that provide contextual types.
-// oxlint-disable vitest/no-conditional-in-test -- Randomized version trees and branch checks need conditionals.
 // oxlint-disable unicorn/prefer-spread -- List exposes concat and slice as collection methods.
 // oxlint-disable unicorn/no-confusing-array-with -- List exposes with as a collection method.
 

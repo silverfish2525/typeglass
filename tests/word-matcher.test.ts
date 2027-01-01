@@ -1,4 +1,3 @@
-// oxlint-disable vitest/no-conditional-in-test -- Randomized matches compare against a simple double loop.
 // oxlint-disable typescript/no-explicit-any -- The any guard is part of the public type contract.
 
 import { describe, expect, expectTypeOf, it } from "vite-plus/test";
@@ -20,7 +19,6 @@ declare enum EnumMatchOther {
   Boss = "boss",
 }
 
-// oxlint-disable-next-line vitest/require-hook -- Tests install the runtime values of ambient enums.
 Object.assign(globalThis, {
   EnumMatchWord: { Admin: "admin", Alpha: "alpha", Empty: "" },
   EnumMatchOther: { Admin: "admin", Boss: "boss" },

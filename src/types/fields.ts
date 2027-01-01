@@ -1,10 +1,8 @@
 import type { IsOpenKey, IsUnion, IsUntyped } from "./literal";
 
 /** Fields with their current modifiers; comparing these detects readonly, which assignability ignores. */
-// oxlint-disable-next-line typescript/consistent-indexed-object-style -- The mapped type preserves property modifiers.
 type MutableFields<Fields> = { [Property in keyof Fields]: Fields[Property] };
 
-// oxlint-disable-next-line typescript/consistent-indexed-object-style -- The mapped type preserves property modifiers.
 type ReadonlyFields<Fields> = { readonly [Property in keyof Fields]: Fields[Property] };
 
 /** The usual equal-type test, which notices readonly modifiers. */

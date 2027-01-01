@@ -87,7 +87,7 @@ export interface KdTreeData {
 }
 
 /** @internal */
-// oxlint-disable-next-line import/no-mutable-exports, init-declarations -- Filled by the class static block.
+// oxlint-disable-next-line import/no-mutable-exports -- Filled by the class static block.
 export let readKdTree: (tree: KdTree<readonly number[], unknown>) => KdTreeData;
 
 /** Two infinite distances subtract to NaN, which passes the decision on like an exact tie. */

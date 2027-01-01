@@ -1,4 +1,3 @@
-// oxlint-disable-next-line import/no-nodejs-modules -- The extension runs in Node.js.
 import { once } from "node:events";
 
 import { API } from "tsrs/async";

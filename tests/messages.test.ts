@@ -1,4 +1,3 @@
-// oxlint-disable import/no-nodejs-modules, node/no-sync -- This test runs the installed TypeScript compiler on a fixture.
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 

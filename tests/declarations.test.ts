@@ -1,4 +1,3 @@
-// oxlint-disable import/no-nodejs-modules, node/no-sync -- The consumer declaration check runs compiler binaries.
 import { spawnSync } from "node:child_process";
 import * as FileSystem from "node:fs";
 import * as OperatingSystem from "node:os";

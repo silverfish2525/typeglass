@@ -198,7 +198,6 @@ const errorOf = (value: unknown): Error =>
 
 const noop = (): void => undefined;
 
-// oxlint-disable-next-line oxc/no-async-await -- Cleanup awaits termination so a rejection is observed.
 const stopWorker = async (item: PoolWorker): Promise<void> => {
   try {
     await item.terminate?.();
@@ -207,7 +206,6 @@ const stopWorker = async (item: PoolWorker): Promise<void> => {
   }
 };
 
-// oxlint-disable-next-line only-throw-error -- An abort signal's reason may be any value.
 const throwIfAborted = (signal: AbortSignalLike | undefined): void => {
   if (signal?.aborted === true) {
     throw signal.reason;
@@ -517,7 +515,6 @@ class Pool implements ParallelPool {
     }
   }
 
-  // oxlint-disable-next-line oxc/no-async-await -- The pool settles promises from worker messages instead of awaiting inside callers.
   async #run<Input, Snapshot, Result>(
     kind: string,
     split: (input: Input, parts: number) => Split<Snapshot>,
@@ -639,7 +636,6 @@ class Pool implements ParallelPool {
     right: Checked<MultiplyPairGuard<S, Other>, Other>,
     options?: JobOptions
   ): Promise<MatrixMultiply<S, Other>>;
-  // oxlint-disable-next-line oxc/no-async-await -- The pool API returns promises settled by worker messages.
   async multiply(left: Matrix, right: Matrix, options?: JobOptions): Promise<Matrix> {
     this.#ready(options?.signal);
 
@@ -670,7 +666,6 @@ class Pool implements ParallelPool {
     options?: JobOptions
   ): Promise<PoolDistanceTable<S>>;
   allDistances<S extends AnyGraph>(graph: S, options: JobOptions): Promise<PoolDistanceTable<S>>;
-  // oxlint-disable-next-line oxc/no-async-await -- The pool API returns promises settled by worker messages.
   async allDistances(
     graph: AnyGraph,
     weightOrOptions?: ((from: string, to: string) => number) | JobOptions,
@@ -703,7 +698,6 @@ class Pool implements ParallelPool {
     texts: readonly string[],
     options?: JobOptions
   ): Promise<readonly (readonly WordMatch<WordOf<S>>[])[]>;
-  // oxlint-disable-next-line oxc/no-async-await -- The pool API returns promises settled by worker messages.
   async findWords(
     matcher: WordMatcher,
     texts: readonly string[],
@@ -732,7 +726,6 @@ class Pool implements ParallelPool {
     count: number,
     options?: JobOptions
   ): Promise<readonly (readonly NearestHit<S>[])[]>;
-  // oxlint-disable-next-line oxc/no-async-await -- The pool API returns promises settled by worker messages.
   async nearest(
     tree: KdTree<readonly number[], unknown>,
     points: readonly (readonly number[])[],

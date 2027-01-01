@@ -165,7 +165,7 @@ const badLength = () => maximumMatching([["a"]]);
 // @ts-expect-error -- Pairs must have exactly two elements.
 const badExtra = () => maximumMatching([["a", 1, 2]]);
 
-describe("maximumMatching", () => {
+describe(maximumMatching, () => {
   it("handles empty, repeated, greedy-wrong and shared-side inputs", () => {
     const empty = maximumMatching([]);
 

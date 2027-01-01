@@ -5,7 +5,6 @@ import type { Checked, Settle } from "../types/literal";
 /** Bitwise operators read 32-bit integers, so a larger index would not advance. */
 const MAX_SIZE = 2_147_483_647;
 
-// oxlint-disable-next-line no-bitwise -- The lowest set bit is the Fenwick block length.
 const lowbit = (index: number): number => index & -index;
 
 const isNumberArray = (value: readonly number[]): boolean => Array.isArray(value);

@@ -137,9 +137,7 @@ export function findPath<State>(
     }
 
     for (const edge of options.neighbors(current)) {
-      // oxlint-disable-next-line eslint/prefer-destructuring -- Reading positions must not run an edge's iterator.
       const next = edge[0];
-      // oxlint-disable-next-line eslint/prefer-destructuring -- Reading positions must not run an edge's iterator.
       const cost = edge[1];
 
       if (!(cost >= 0)) {

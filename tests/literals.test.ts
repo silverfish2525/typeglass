@@ -24,7 +24,6 @@ declare enum EnumTrieOther {
   Boss = "boss",
 }
 
-// oxlint-disable-next-line vitest/require-hook -- Tests install the runtime values of ambient enums.
 Object.assign(globalThis, {
   EnumTrieWord: { Admin: "admin", Alpha: "alpha" },
   EnumTrieOther: { Admin: "admin", Boss: "boss" },
@@ -737,7 +736,6 @@ describe("trie string enum spellings", () => {
     expectTypeOf(mixed.has(EnumTrieWord.Alpha)).toEqualTypeOf<true>();
 
     const checkWord = (text: string): string => {
-      // oxlint-disable-next-line vitest/no-conditional-in-test -- Checks both guard branches.
       if (words.hasWord(text)) {
         const stored: EnumTrieWord = text;
 

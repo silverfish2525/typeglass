@@ -1,6 +1,5 @@
-// oxlint-disable import/no-nodejs-modules, promise/avoid-new, vitest/no-conditional-in-test, oxc/no-async-await -- These worker lifecycle tests use real Node workers.
-
 import Path from "node:path";
+import { setImmediate } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 import { Worker } from "node:worker_threads";
 
@@ -114,9 +113,7 @@ describe("parallel node workers", () => {
         after.close();
       }
 
-      await new Promise<void>((resolve) => {
-        setImmediate(resolve);
-      });
+      await setImmediate();
     } finally {
       pool.close();
       process.off("unhandledRejection", record);

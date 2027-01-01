@@ -12,6 +12,19 @@ export type Contents =
 
 export type HeapOrder = "smallest" | "largest";
 
+interface BoxRow {
+  readonly top: string;
+  readonly middle: string;
+  readonly bottom: string;
+  readonly centers: readonly number[];
+  readonly width: number;
+}
+
+interface HeapLayout {
+  readonly positions: number[];
+  readonly maxLevel: number;
+}
+
 interface StackModel {
   readonly kind: "stack";
   readonly label?: string;
@@ -215,7 +228,7 @@ const renderBoxRow = (
   labels: readonly string[],
   mode: "grid" | "open" | "separate",
   connectors: readonly string[] = []
-) => {
+): BoxRow => {
   if (mode === "open") {
     const core = labels.join("  │  ");
     const innerWidth = labels.length === 0 ? 9 : stringWidth(core) + 2;
@@ -390,7 +403,7 @@ const drawQueue = (model: QueueModel): string => {
   return lines.join("\n");
 };
 
-const layoutHeap = (labels: readonly string[]) => {
+const layoutHeap = (labels: readonly string[]): HeapLayout => {
   const unit = Math.max(1, ...labels.map((label) => stringWidth(label))) + 3;
   const positions: number[] = [];
   let nextLeaf = 0;
@@ -838,7 +851,7 @@ const drawGraphList = (
     }
 
     const labels = fitLabels(
-      [quoteName(vertex.name), ...vertex.targets.map(quoteName)],
+      [quoteName(vertex.name), ...vertex.targets.map((name) => quoteName(name))],
       (items) => {
         const [name, ...targets] = items;
 
@@ -944,7 +957,7 @@ const drawGraph = (model: GraphModel): string => {
   }
 
   const labels = fitLabels(
-    path.map(quoteName),
+    path.map((name) => quoteName(name)),
     (pathLabels) => 2 + renderBoxRow(pathLabels, "separate", connectors).width
   );
 
@@ -969,7 +982,7 @@ const drawGraph = (model: GraphModel): string => {
 
   if (unconnectedNames.length > 0) {
     const unconnected = fitLabels(
-      unconnectedNames.map(quoteName),
+      unconnectedNames.map((name) => quoteName(name)),
       (items) => stringWidth("  unconnected: ") + stringWidth(items.join(", "))
     );
 

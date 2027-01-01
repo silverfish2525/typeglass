@@ -76,7 +76,7 @@ interface MatcherNode {
 const matcherToken: unique symbol = Symbol("WordMatcher");
 
 /** @internal */
-// oxlint-disable-next-line import/no-mutable-exports, init-declarations -- Filled by the class static block.
+// oxlint-disable-next-line import/no-mutable-exports -- Filled by the class static block.
 export let readWords: (matcher: WordMatcher) => readonly string[];
 
 /**

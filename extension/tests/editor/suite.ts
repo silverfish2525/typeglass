@@ -1,4 +1,3 @@
-// oxlint-disable import/no-nodejs-modules, node/no-process-env, node/no-sync -- The editor test reads the sample file and receives its path from the runner.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
@@ -41,7 +40,7 @@ const hoverAt = async (uri: vscode.Uri, position: vscode.Position): Promise<stri
     position
   );
 
-  return hovers.map(hoverText).join("\n");
+  return hovers.map((hover) => hoverText(hover)).join("\n");
 };
 
 const waitForDiagnostics = (uri: vscode.Uri): Promise<boolean> => {

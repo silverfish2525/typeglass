@@ -1,8 +1,5 @@
 // oxlint-disable typescript/no-unsafe-argument -- Tests intentionally pass widened values from callers.
-// oxlint-disable typescript/consistent-generic-constructors -- Tests keep annotations that provide contextual types.
-// oxlint-disable vitest/no-conditional-in-test -- Randomized version trees need branch assertions inside tests.
 // oxlint-disable unicorn/no-immediate-mutation -- Test models clone Maps and then update them.
-// oxlint-disable unicorn/prefer-spread -- Tests also exercise spread comparisons around Map values.
 
 import { describe, expect, expectTypeOf, it } from "vite-plus/test";
 

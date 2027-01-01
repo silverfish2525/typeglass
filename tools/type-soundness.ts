@@ -796,7 +796,7 @@ const mixExpr = (value: string): string => {
 
 const mixPrefix = (): string =>
   choose([
-    ...mixValues.map(mixExpr),
+    ...mixValues.map((value) => mixExpr(value)),
     '"a"',
     '"ad"',
     '"ap"',

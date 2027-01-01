@@ -12,7 +12,6 @@ declare enum EnumGraphRoute {
   Help = "help",
 }
 
-// oxlint-disable-next-line vitest/require-hook -- Tests install the runtime values of ambient enums.
 Object.assign(globalThis, {
   EnumGraphRoute: { Home: "home", Help: "help" },
 });
@@ -727,7 +726,6 @@ describe("string enum vertex spellings", () => {
     ]);
 
     const checkVertex = (graph: typeof enumGraph, name: string): string => {
-      // oxlint-disable-next-line vitest/no-conditional-in-test -- Checks both guard branches.
       if (graph.hasVertex(name)) {
         const stored: EnumGraphRoute = name;
 

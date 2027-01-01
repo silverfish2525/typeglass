@@ -2,7 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { createConnection } from "../src/connection";
 
-describe("createConnection", () => {
+describe(createConnection, () => {
   it("forgets a failed connection and connects again", async () => {
     let attempts = 0;
 

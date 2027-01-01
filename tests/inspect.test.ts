@@ -1,4 +1,3 @@
-// oxlint-disable-next-line import/no-nodejs-modules -- Node's util.inspect is the subject of these tests.
 import { inspect } from "node:util";
 
 import { describe, expect, it } from "vite-plus/test";
@@ -278,7 +277,7 @@ describe("inspection", () => {
       "Dictionary(1) { 'items' => List(2) [ 'a', 'b' ] }"
     );
     expect(inspect(List.of("a b", "it's", "line\n"))).toBe(
-      "List(3) [ 'a b', \"it's\", 'line\\n' ]"
+      String.raw`List(3) [ 'a b', "it's", 'line\n' ]`
     );
     expect(
       inspect(

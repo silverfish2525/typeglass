@@ -1,4 +1,4 @@
-// oxlint-disable vitest/no-conditional-in-test, eslint/max-depth -- The overflow table compares against a BigInt reference.
+// oxlint-disable eslint/max-depth -- The overflow table compares against a BigInt reference.
 
 import { describe, expect, expectTypeOf, it } from "vite-plus/test";
 

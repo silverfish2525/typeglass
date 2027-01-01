@@ -220,7 +220,7 @@ const classOf = (
 
 export const noIgnoredResult: Rule = {
   create: (context) => ({
-    ExpressionStatement({ expression }) {
+    ExpressionStatement({ expression }): void {
       if (expression.type === "CallExpression" && expression.callee.type === "MemberExpression") {
         const method = propertyName(expression.callee);
         const receiver = classOf(context, expression.callee.object);

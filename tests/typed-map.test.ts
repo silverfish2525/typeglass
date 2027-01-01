@@ -1,6 +1,6 @@
 // oxlint-disable typescript/no-unsafe-enum-assignment -- Tests exercise enum and plain spellings.
 // oxlint-disable typescript/no-empty-object-type, typescript/ban-types -- Keyless shape tests use the empty object type.
-// oxlint-disable typescript/no-duplicate-enum-values, typescript/no-mixed-enums, typescript/prefer-enum-initializers, typescript/prefer-literal-enum-member, eslint/no-bitwise, oxc/no-const-enum -- Enum tests cover implicit, mixed, repeated, computed and const enums.
+// oxlint-disable typescript/no-duplicate-enum-values, typescript/no-mixed-enums, typescript/prefer-enum-initializers, typescript/prefer-literal-enum-member, oxc/no-const-enum -- Enum tests cover implicit, mixed, repeated, computed and const enums.
 
 import { describe, expect, expectTypeOf, it } from "vite-plus/test";
 
@@ -20,7 +20,6 @@ declare enum EnumMapFieldB {
   Boss = "boss",
 }
 
-// oxlint-disable-next-line vitest/require-hook -- Tests install the runtime values of ambient enums.
 Object.assign(globalThis, {
   EnumMapFieldA: { Name: "name", Age: "age" },
   EnumMapFieldB: { Name: "name", Boss: "boss" },
@@ -1661,7 +1660,6 @@ describe("typedMap string enum key spellings", () => {
     plain.get("boss");
 
     const checkKey = (map: typeof enumFields, key: string): string => {
-      // oxlint-disable-next-line vitest/no-conditional-in-test -- Checks both guard branches.
       if (map.hasKey(key)) {
         const stored: EnumMapFieldA = key;
 

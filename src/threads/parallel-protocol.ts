@@ -189,7 +189,7 @@ export const listen = (port: EventPort, handlers: ListenHandlers): (() => void) 
 
     const listener: Listener = node
       ? handler
-      : (event) => {
+      : (event): void => {
           if (typeof event === "object" && event !== null && "data" in event) {
             handler(event.data);
           } else {
@@ -201,7 +201,7 @@ export const listen = (port: EventPort, handlers: ListenHandlers): (() => void) 
     pairs.push([type, listener]);
   }
 
-  return () => {
+  return (): void => {
     for (const [type, listener] of pairs.splice(0)) {
       remove(type, listener);
     }

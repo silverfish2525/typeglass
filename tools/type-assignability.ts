@@ -129,7 +129,7 @@ const bigintPool = [
 ];
 
 const wordPool = ["a", "ab", "b", "ba"];
-const quotedWords = wordPool.map(quote);
+const quotedWords = wordPool.map((word) => quote(word));
 const graphPool = ["a", "b", "c", "1"];
 const mapPool = ["a", "b", "c", "42"];
 
@@ -771,7 +771,10 @@ if (!probeErrors.has(trustFalseLine)) {
 
 for (const [line, diagnostics] of probeErrors) {
   if (line !== trustFalseLine && !probeLineInfo.has(line)) {
-    const details = diagnostics.map(formatCompilerDiagnostic).join("\n");
+    const details = diagnostics
+      .map((diagnostic) => formatCompilerDiagnostic(diagnostic))
+      .join("\n");
+
     throw new Error(`unexpected probe diagnostic: ${details}`);
   }
 
@@ -812,7 +815,8 @@ for (const pair of pairs) {
   }
 }
 
-const quotes = (values: readonly string[]): readonly string[] => values.map(quote);
+const quotes = (values: readonly string[]): readonly string[] =>
+  values.map((value) => quote(value));
 
 const queriesFor = (pair: PairInfo, wName: string): readonly string[] => {
   const { b } = pair;

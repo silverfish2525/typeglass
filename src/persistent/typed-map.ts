@@ -301,7 +301,7 @@ interface TypedMapData {
 }
 
 /** @internal */
-// oxlint-disable-next-line import/no-mutable-exports, init-declarations -- Filled by the class static block.
+// oxlint-disable-next-line import/no-mutable-exports -- Filled by the class static block.
 export let readTypedMap: <Fields extends object, Keys extends PropertyKey>(
   map: TypedMap<Fields, Keys>
 ) => TypedMapData;
@@ -358,7 +358,7 @@ export class TypedMap<Fields extends object, Keys extends PropertyKey = FieldKey
     ): TypedMapData => ({
       size: map.#count,
       entries: {
-        *[Symbol.iterator]() {
+        *[Symbol.iterator](): Generator<readonly [string, unknown], void, unknown> {
           const source = map.#source;
 
           if (source !== undefined) {

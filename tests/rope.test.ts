@@ -1,4 +1,3 @@
-// oxlint-disable vitest/no-conditional-in-test -- Randomized ropes compare against a plain string model.
 // oxlint-disable unicorn/prefer-spread -- Rope exposes concat as a collection method.
 
 import { describe, expect, it } from "vite-plus/test";
