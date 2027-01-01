@@ -13,9 +13,8 @@ const itemLimit = 8;
 const workLimit = 100_000;
 const valueDepthLimit = 3;
 
-/** The field that holds the formula of a calculated matrix. Before typeglass 0.4 it was a symbol. */
-const isExpressionName = (name: string): boolean =>
-  name === "~expression" || name.startsWith("__@expression@");
+/** The field that holds the formula of a calculated matrix. */
+const expressionName = "~expression";
 
 // oxlint-disable-next-line unicorn/custom-error-definition -- The budget error is named OverBudget.
 export class OverBudget extends Error {
@@ -752,7 +751,7 @@ const formulaOperation = async (
 
   const expressionProperty = propertyLists
     .flat()
-    .find((property) => isExpressionName(property.name));
+    .find((property) => property.name === expressionName);
 
   return expressionProperty === undefined
     ? undefined
